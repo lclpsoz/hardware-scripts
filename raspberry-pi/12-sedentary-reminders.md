@@ -38,6 +38,21 @@ Shows the sitting timer with the reminder levels, the mode (watching, snoozed, q
 - **Debug tools** (collapsed, at the bottom): *Add steps* sends a fake phone report with the counter raised by N (drawn as a hollow dot, so walking detection and the timer reset run for real), and *Set sitting time* pretends you have been sitting M minutes so the reminder levels fire without waiting, (the Test button of each level plays that level's phone alarm). Both act on the live service.
 - The card on [home.lan](http://home.lan) shows whether it answers.
 
+## Desktop notifications
+
+The switch is the first card on the page. It is saved in the browser (so each computer chooses for itself) and the browser asks for permission when it is turned on. The page itself raises the notifications, so it has to be open in a tab (it may be in the background; a small worker keeps the 10 s check running while the tab is hidden). Escalation follows the phone's levels and each level's *Repeat every* setting:
+
+| Level | Desktop |
+| --- | --- |
+| 1 | silent pop-up that closes itself after 15 s |
+| 2 | pop-up with the system sound, closes after 30 s |
+| 3 | stays until closed, with sound, two soft beeps from the page and a flashing tab title |
+| 4 | the same with three louder beeps; repeats back off like on the phone, and after the loud phase (*Level 4 stays loud for*) only a silent *Still sitting* pop-up repeats |
+
+Moving, a snooze, going away or quiet hours close the pop-up and clear the title; moving shows a silent "Good". Clicking a notification brings the page to the front. The four *Try* buttons preview each level; *Beep from the page* turns the beeps off. Texts are the ones of the levels in the Notifications settings.
+
+**Browsers only allow notifications on https or localhost, and `steps.lan` is plain http.** Chrome/Edge: `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://steps.lan`, enable, relaunch. Firefox and Safari have no working switch (Firefox ignored `dom.webnotifications.allowinsecure` = true when tested, 2026-11-23); they need https. The card has a collapsible *Not working?* section next to the switch with these steps (and a note for macOS and Windows notification settings); it opens by itself when the browser refuses. With no tab open nothing is sent, because a push without a page needs a service worker and https.
+
 ## Files
 
 | File | Purpose |

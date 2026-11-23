@@ -124,6 +124,30 @@
   </div>
 
   <div id="app" class="hidden">
+    <div class="card" id="deskCard" style="margin-bottom:12px">
+      <div class="row" style="justify-content:space-between;margin:0">
+        <label class="check"><input type="checkbox" id="dk_on"> <b>Desktop notifications on this computer</b></label>
+        <span class="pill" id="dk_state">off</span>
+      </div>
+      <div class="hint" id="dk_hint">Quiet pop-up first, then sound, then ones that stay until you move. Works while this page is open in a tab (it can be in the background).</div>
+      <details id="dk_help" style="margin-top:8px">
+        <summary class="hint" style="cursor:pointer;margin:0">Not working? Allow notifications on http://steps.lan</summary>
+        <div class="hint" style="margin-top:6px">Browsers only allow notifications on https or localhost, and this page is plain http, so you have to allow it once per browser:
+          <ul style="margin:6px 0 0;padding-left:20px">
+            <li><b>Chrome / Edge / Brave</b> (Mac, Windows, Linux): open <code>chrome://flags/#unsafely-treat-insecure-origin-as-secure</code> (Edge: <code>edge://flags/…</code>), type <code>http://steps.lan</code> in the box, set it to <i>Enabled</i> and press <i>Relaunch</i>. Then turn the switch above on and allow the permission.</li>
+            <li><b>Firefox</b>: the <code>dom.webnotifications.allowinsecure</code> setting is ignored by current versions, so it does not work (tested). Use Chrome/Edge, or https.</li>
+            <li><b>Safari</b>: no such switch; use Chrome or Firefox for this page.</li>
+            <li><b>macOS</b>: also allow the browser in System Settings → Notifications (style <i>Alerts</i> keeps levels 3 and 4 on screen until closed; Do Not Disturb hides everything).</li>
+            <li><b>Windows</b>: Focus assist / Do Not Disturb hides them. <b>Linux</b>: depends on your desktop's notification daemon.</li>
+          </ul>
+          Keep a steps.lan tab open (it can be in the background); nothing is sent without one.</div>
+      </details>
+      <div class="row" id="dk_more" style="margin-top:10px">
+        <label class="check" style="font-size:14px"><input type="checkbox" id="dk_beep" checked> Beep from the page at levels 3 and 4</label>
+        <span class="hint" style="margin:0 0 0 8px">Try:</span>
+        <button data-dk="1">1 · silent</button><button data-dk="2">2 · sound</button><button data-dk="3">3 · stays</button><button data-dk="4">4 · loud</button>
+      </div>
+    </div>
     <div class="card" id="heroCard">
       <div id="awayBanner" class="away-banner hidden">
         <div class="ic">🚪</div>
@@ -403,6 +427,7 @@ async function testNotif(key, name) {
 function render(d) {
   const st = d.status, s = d.settings, t = d.today;
   settings = s; defaults = d.defaults;
+  dkTick(d);
   if (!formDirty) fillForm(s);
   $('sit').textContent = Math.floor(st.sitting_min);
   const m = $('mode'); m.textContent = MODES[st.mode] || st.mode; m.className = 'pill ' + st.mode;
@@ -676,6 +701,126 @@ async function debugCall(path, body) {
 $('dbgStepsGo').onclick = () => debugCall('/api/debug/steps', { n: Number($('dbgSteps').value) });
 $('dbgDismissGo').onclick = () => debugCall('/api/debug/dismiss', {});
 $('dbgSitGo').onclick = () => debugCall('/api/debug/sitting', { min: Number($('dbgSit').value) });
+
+// ---------- desktop notifications (this browser only; escalates like the phone) ----------
+// Level 1 silent pop-up, 2 with the system sound, 3 stays until closed + soft beeps, 4 the same + louder beeps and
+// a flashing tab title. Repeats follow each level's "repeat every" setting; level 4 backs off like on the phone and
+// goes quiet after the loud phase. Clicking a notification brings this page to the front.
+const DK = { on: false, beep: true, shown: 0, lvl: 0, gap: 0, last: 0, quiet: false, ac: null, title: document.title, flash: null, worker: null };
+try { Object.assign(DK, JSON.parse(localStorage.getItem('stepsDesktop') || '{}'), { shown: 0, lvl: 0, last: 0, quiet: false }); } catch (e) {}
+function dkSave() { try { localStorage.setItem('stepsDesktop', JSON.stringify({ on: DK.on, beep: DK.beep })); } catch (e) {} }
+function dkSupport() {
+  if (!('Notification' in window)) return 'This browser has no desktop notifications.';
+  return '';
+}
+function dkUi() {
+  const bad = dkSupport(), perm = bad ? 'unsupported' : Notification.permission;
+  if (bad || (perm === 'denied' && !window.isSecureContext)) $('dk_help').open = true;
+  $('dk_on').checked = DK.on; $('dk_beep').checked = DK.beep;
+  const st = $('dk_state');
+  st.textContent = !DK.on ? 'off' : perm === 'granted' ? 'on' : perm === 'denied' ? 'blocked' : 'needs permission';
+  st.className = 'pill' + (DK.on && perm === 'granted' ? ' watching' : DK.on ? ' no-data' : '');
+  $('dk_hint').textContent = bad || (perm === 'denied' ? (window.isSecureContext ? 'Notifications are blocked for this site: allow them in the browser (and in System Settings → Notifications on macOS).' : 'The browser refused because this page is http: follow the instructions below, then reload.')
+    : 'Quiet pop-up first, then sound, then ones that stay until you move. Works while this page is open in a tab (it can be in the background).');
+}
+function dkBeep(n, loud) {
+  if (!DK.beep) return;
+  try {
+    DK.ac = DK.ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (DK.ac.state === 'suspended') DK.ac.resume();
+    const t0 = DK.ac.currentTime + 0.02;
+    for (let i = 0; i < n; i++) {
+      const o = DK.ac.createOscillator(), g = DK.ac.createGain(), t = t0 + i * 0.28;
+      o.type = loud ? 'square' : 'sine'; o.frequency.value = (loud ? 880 : 660) + (loud ? i * 110 : 0);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(loud ? 0.35 : 0.12, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      o.connect(g); g.connect(DK.ac.destination); o.start(t); o.stop(t + 0.25);
+    }
+  } catch (e) {}
+}
+function dkClose() { if (DK.shown && DK.shown.close) try { DK.shown.close(); } catch (e) {} DK.shown = 0; }
+function dkShow(lvl, title, body, quiet) {
+  if (dkSupport() || Notification.permission !== 'granted') return;
+  const loud = !quiet && lvl >= 2;
+  dkClose();
+  try {
+    const n = new Notification(title, { body, tag: 'steps', renotify: loud, silent: !loud, requireInteraction: !quiet && lvl >= 3 });
+    n.onclick = () => { window.focus(); n.close(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    if (quiet || lvl < 3) setTimeout(() => { try { n.close(); } catch (e) {} }, lvl <= 1 ? 15000 : 30000);
+    DK.shown = n;
+  } catch (e) {}
+  if (!quiet && lvl >= 3) dkBeep(lvl === 3 ? 2 : 3, lvl === 4);
+}
+function dkFmt(txt, min) { return String(txt || '').replace('{min}', min); }
+function dkFlash(on, text) {
+  clearInterval(DK.flash); DK.flash = null;
+  if (!on) { document.title = DK.title; return; }
+  let k = 0; document.title = text;
+  DK.flash = setInterval(() => { document.title = (k++ % 2) ? text : '⚠ ' + DK.title; }, 1000);
+}
+function dkTick(d) {
+  if (!DK.on || !d || dkSupport()) return;
+  const st = d.status, s = d.settings, lvl = st.mode === 'watching' ? st.level : 0, now = Date.now() / 1000, mins = Math.floor(st.sitting_min);
+  if (lvl === 0) {
+    if (DK.lvl > 0) {                                  // moved, snoozed, away or quiet hours: clear everything
+      dkClose(); dkFlash(false);
+      if (st.mode === 'watching' && Notification.permission === 'granted') {
+        const m = s.notif.moved; dkShow(0, m.title, dkFmt(m.msg, mins), true);
+      }
+    }
+    DK.lvl = 0; return;
+  }
+  const cfg = s.notif['level' + lvl], quiet = lvl === 4 && st.quiet_phase;
+  if (lvl !== DK.lvl || (quiet && !DK.quiet)) {       // a new level (or the loud phase just ended): show it now
+    DK.lvl = lvl; DK.quiet = quiet; DK.last = now;
+    DK.gap = lvl === 4 && !quiet ? cfg.repeat_s : 0;
+    if (quiet) { const g = s.notif.giveup; dkShow(lvl, g.title, dkFmt(g.msg, mins), true); DK.gap = g.repeat_s; }
+    else dkShow(lvl, cfg.title, dkFmt(cfg.msg, mins), false);
+    dkFlash(lvl >= 3 && !quiet, (lvl === 4 ? '🚨 ' : '⚠ ') + 'Move! ' + mins + ' min');
+    if (!quiet && lvl < 4) DK.gap = cfg.repeat_s;
+    return;
+  }
+  if (lvl >= 3 && !quiet) dkFlash(true, (lvl === 4 ? '🚨 ' : '⚠ ') + 'Move! ' + mins + ' min');
+  if (DK.gap && now - DK.last >= DK.gap) {            // repeat
+    DK.last = now;
+    if (quiet) { const g = s.notif.giveup; dkShow(lvl, g.title, dkFmt(g.msg, mins), true); }
+    else {
+      dkShow(lvl, cfg.title, dkFmt(cfg.msg, mins), false);
+      if (lvl === 4) DK.gap = Math.min(DK.gap * 2, Math.max(s.notif_backoff_max_s, cfg.repeat_s));
+    }
+  }
+}
+async function dkPoll() {                              // background tabs: the page's own timers are throttled, a worker's are not
+  if (!DK.on || !document.hidden || !token) return;
+  try { dkTick(await api('/api/state')); } catch (e) {}
+}
+function dkWorker(on) {
+  if (on && !DK.worker) {
+    try {
+      DK.worker = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),10000)'], { type: 'text/javascript' })));
+      DK.worker.onmessage = dkPoll;
+    } catch (e) {}
+  } else if (!on && DK.worker) { DK.worker.terminate(); DK.worker = null; }
+}
+async function dkSet(on) {
+  DK.on = on;
+  if (on) {
+    if (dkSupport()) { DK.on = false; dkUi(); return; }
+    if (Notification.permission === 'default') { try { await Notification.requestPermission(); } catch (e) {} }
+    if (Notification.permission === 'denied') DK.on = true;   // stays "on" but shows as blocked
+    DK.ac = DK.ac || (window.AudioContext || window.webkitAudioContext ? new (window.AudioContext || window.webkitAudioContext)() : null);
+  } else { dkClose(); dkFlash(false); DK.lvl = 0; }
+  dkWorker(DK.on); dkSave(); dkUi();
+}
+$('dk_on').onchange = e => dkSet(e.target.checked);
+$('dk_beep').onchange = e => { DK.beep = e.target.checked; dkSave(); };
+document.querySelectorAll('[data-dk]').forEach(b => b.onclick = async () => {
+  if (dkSupport()) { dkUi(); return; }
+  if (Notification.permission === 'default') { try { await Notification.requestPermission(); } catch (e) {} dkUi(); }
+  const l = Number(b.dataset.dk), c = settings ? settings.notif['level' + l] : { title: 'Move', msg: 'Sitting for {min} min.' };
+  DK.ac = DK.ac || new (window.AudioContext || window.webkitAudioContext)();
+  dkShow(l, '(test) ' + c.title, dkFmt(c.msg, 60 + l * 5), false);
+});
+dkUi(); if (DK.on) dkWorker(true);
 
 buildForms();
 if (token) start(); else showLogin();
