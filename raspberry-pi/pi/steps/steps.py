@@ -998,7 +998,7 @@ def state(t):
         "mode": mode, "sitting_min": round(mins, 1), "level": S["level_sent"],
         "steps": S["steps"], "last_sample_age_s": round(t - S["last_sample"]) if S["last_sample"] else None,
         "snooze_left_min": round(max(0, S["snooze_until"] - t) / 60, 1), "snooze_kind": S["snooze_kind"],
-        "snooze_available": avail_snoozes(mins), "alarm": alarm_active(t),
+        "snooze_available": avail_snoozes(mins), "alarm": alarm_active(t), "quiet_phase": bool(S.get("quiet_phase")),
         "quiet_now": quiet, "uptime_min": round((t - S["started"]) / 60),
         "walking": t < S["walk_until"], "report_every_s": next_report_s(t), "presence": presence_state(t)}
 
