@@ -142,7 +142,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "street": {"last_t": 0.0, "last_n": None, "uploaded_at": 0.0, "battery": None, "plugged": None},
      "batt_told": 0.0,
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
-     "stale_told": False, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
+     "goal_t": 0.0, "stale_told": False, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
 samples = deque()
 stats = {}            # "YYYY-MM-DD" -> day record
 stats_dirty = False
@@ -789,6 +789,7 @@ def add_street(rows):
         if S["level_sent"] >= 1:
             send("moved", steps=total)
         bump(lambda d: d.__setitem__("moves", d["moves"] + 1))
+        S["goal_t"] = t
         reset(t, f"{total} steps from the street phone")
         samples.clear()
     log("street phone:", len(good), "samples,", total, "steps credited" + (", timer reset" if did else ""))
@@ -866,6 +867,7 @@ def add_sample(n, manual=False):
             if S["level_sent"] >= 1:
                 send("moved", steps=n - first)
             bump(lambda d: d.__setitem__("moves", d["moves"] + 1))
+            S["goal_t"] = t
             reset(t, f"{n - first} steps in {int(t - samples[0][0])}s")
             samples.clear()
             samples.append((t, n))
@@ -996,6 +998,19 @@ def presence_state(t):
                        "counter": S["street"]["last_n"], "battery": S["street"]["battery"], "plugged": S["street"]["plugged"], "steps_today": day(t).get("street", 0)}}
 
 
+def window_info(t):
+    """Progress towards move_steps inside the rolling window, plus the pace over the last ~90 s (steps/min)."""
+    pace = None
+    if len(samples) >= 2:
+        last_t, last_n = samples[-1]
+        ref = next(((a, b) for a, b in samples if last_t - a <= 90), None)
+        if ref and last_t - ref[0] >= 10 and t - last_t <= 90:
+            pace = round(max(0, last_n - ref[1]) / (last_t - ref[0]) * 60, 1)
+    done = (samples[-1][1] - samples[0][1]) if samples else 0
+    return {"win_steps": done, "win_goal": SET["move_steps"], "win_s": SET["move_window_s"], "pace_spm": pace,
+            "goal_age_s": round(t - S["goal_t"]) if S["goal_t"] else None}
+
+
 def state(t):
     quiet = in_quiet(t)
     stale = bool(S["last_sample"] and t - S["last_sample"] > SET["stale_min"] * 60)
@@ -1009,7 +1024,7 @@ def state(t):
         "snooze_left_min": round(max(0, S["snooze_until"] - t) / 60, 1), "snooze_kind": S["snooze_kind"],
         "snooze_available": avail_snoozes(mins), "alarm": alarm_active(t), "quiet_phase": bool(S.get("quiet_phase")),
         "quiet_now": quiet, "uptime_min": round((t - S["started"]) / 60),
-        "walking": t < S["walk_until"], "report_every_s": next_report_s(t), "presence": presence_state(t)}
+        "walking": t < S["walk_until"], "report_every_s": next_report_s(t), "presence": presence_state(t), **window_info(t)}
 
 
 def full_state():
