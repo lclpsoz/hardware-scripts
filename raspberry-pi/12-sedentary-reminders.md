@@ -70,7 +70,7 @@ Token in `X-Token` or `?t=`. `/steps?steps=N`, `POST /snooze?min=5` (only length
 
 ## Phone setup
 
-1. Install the ntfy app, add the server `http://ntfy.lan`, subscribe to the `steps` topic, and in the topic settings let max priority override Do Not Disturb.
+1. Install the ntfy app, add the server `http://ntfy.lan`, subscribe to the `steps` topic, and in the topic settings let max priority override Do Not Disturb. The street phone's own messages (battery low, phone silent) go to a second topic, the steps topic plus `-phone`; subscribe to that one too and name it "Street phone".
 2. Install Termux and Termux:API, run `pkg install termux-api curl`, and put `PI=http://192.168.0.250:8097` and `TOKEN=...` in `~/.steps-env`.
 3. Check `termux-sensor -l` lists a step counter and that `bash steps-report.sh` makes `/status` show your steps. Verified on the owner's phone (a Samsung): the sensor is called `Step Counter` and a read takes about 2 s.
 4. Install the loop and start it on boot (Termux:Boot app):

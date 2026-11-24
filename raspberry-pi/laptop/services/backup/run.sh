@@ -32,7 +32,7 @@ fail() {
   local msg=$1 today; today=$(date +%F)
   log "FAILED: $msg"
   if [ "$(state_get last_fail_notice)" != "$today" ]; then
-    notify "Backup failed" "$msg" 4 "x,floppy_disk"
+    notify "Backup failed" "$msg" 4 "x,floppy_disk" backup backup
     state_set last_fail_notice "$today"
   fi
   exit 1
@@ -62,11 +62,11 @@ state_set last_ok "$now"
 pi "mkdir -p ~/ops-state && printf '{\"ts\": %s, \"ok\": true, \"name\": \"%s\", \"size_mb\": %s}' $now '$stamp' $size > ~/ops-state/.last-backup.tmp && mv ~/ops-state/.last-backup.tmp ~/ops-state/last-backup.json" \
   || log "could not write the stamp on the Pi (backup itself is fine)"
 
-notify "Pi backup OK" "$size MB saved to $dest. Keeping the last $kept." 2 "white_check_mark,floppy_disk"
+notify "Pi backup OK" "$size MB saved to $dest. Keeping the last $kept." 2 "white_check_mark,floppy_disk" backup backup
 
 # Watchdog: is the alerts service on the Pi still alive? (it writes a heartbeat file every ~10 min)
 hb=$(pi 'stat -c %Y ~/alerts/data/heartbeat 2>/dev/null' || true)
 if [ -z "$hb" ] || [ $((now - hb)) -gt 1800 ]; then
-  notify "Pi alerts are not reporting" "The alerts service on the Pi has not written its heartbeat for over 30 min, so you may not get Pi notifications. Check: ssh pi docker ps; docker logs alerts" 4 "warning"
+  notify "Pi alerts are not reporting" "The alerts service on the Pi has not written its heartbeat for over 30 min, so you may not get Pi notifications. Check: ssh pi docker ps; docker logs alerts" 4 "warning" pi services
 fi
 log "done: $size MB, $kept backups kept"

@@ -14,7 +14,7 @@ class Engine(unittest.TestCase):
         self.t = [1000.0]
         self.sent = []
         a.now = lambda: self.t[0]
-        a.notify = lambda title, msg, prio=3, tags=None: self.sent.append(title)
+        a.notify = lambda title, msg, prio=3, tags=None, cat="pi", icon=None: self.sent.append(title)
         a.STATE["p"] = {}
 
     def step(self, seconds, bad, key="k"):
@@ -50,6 +50,21 @@ class Engine(unittest.TestCase):
         self.step(10, True)
         self.step(130, True)
         self.assertEqual(self.sent, ["X down", "Resolved: X down", "X down"])
+
+    def test_topic_category_of_a_condition(self):
+        self.assertEqual(a.category("internet"), "network")
+        self.assertEqual(a.category("svc:Pi-hole DNS"), "network")
+        self.assertEqual(a.category("backup_age"), "backup")
+        self.assertEqual(a.category("mem"), "pi")
+        self.assertEqual(a.category("svc:Beszel"), "pi")
+
+    def test_icons(self):
+        self.assertEqual(a.icon_for("svc:Beszel", "x"), "services")
+        self.assertEqual(a.icon_for("svc:Pi-hole DNS", "x"), "pihole")
+        self.assertEqual(a.icon_for("temp", "x"), "health")
+        self.assertEqual(a.icon_for(None, "Undervoltage event"), "power")
+        self.assertEqual(a.icon_for(None, "Pi-hole: update"), "pihole")
+        self.assertEqual(a.icon_for(None, "Pi rebooted"), "health")
 
 
 if __name__ == "__main__":

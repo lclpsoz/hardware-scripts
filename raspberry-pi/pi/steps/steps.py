@@ -501,16 +501,23 @@ def action_buttons(mins):
     return "; ".join(mk(f"{m} min", f"/snooze?min={m}") for m in avail_snoozes(mins)[:3])
 
 
-def notify(msg, prio=3, title="Move!", tags="walking", mins=None):
+# Messages about the street phone itself (battery, silent) go to their own topic: TOPIC + "-phone".
+PHONE_TYPES = ("battery", "silent")
+# Icon beside each notification (PNG files served by the proxy, sources in pi/ntfy/icons/).
+ICON_BASE = E("NTFY_ICON_BASE", "http://ntfy.lan/icons").rstrip("/")
+ICON_GOOD = ("moved", "snoozed", "snooze_end")
+
+
+def notify(msg, prio=3, title="Move!", tags="walking", mins=None, topic_suffix="", icon="steps-remind"):
     """Send to ntfy. mins is given for reminders: they get the buttons."""
     if not TOPIC:
         log("NO TOPIC, would send:", prio, title, "|", msg)
         return
-    h = {"Priority": str(prio), "Title": title, "Tags": tags}
+    h = {"Priority": str(prio), "Title": title, "Tags": tags, "Icon": f"{ICON_BASE}/{icon}.png"}
     if mins is not None:
         h["Actions"] = action_buttons(mins)
     try:
-        req = urllib.request.Request(f"{NTFY_URL}/{TOPIC}", data=msg.encode(), headers=h, method="POST")
+        req = urllib.request.Request(f"{NTFY_URL}/{TOPIC}{topic_suffix}", data=msg.encode(), headers=h, method="POST")
         urllib.request.urlopen(req, timeout=5).read()
     except Exception as e:  # ntfy down: log and carry on
         log("ntfy failed:", e)
@@ -532,7 +539,9 @@ def send(typ, **ctx):
         msg, title = n["msg"].format_map(_Fmt(ctx)), n["title"].format_map(_Fmt(ctx))
     except (ValueError, IndexError, AttributeError):
         msg, title = n["msg"], n["title"]
-    notify(msg, n["prio"], title, TAGS.get(typ, "walking"), mins if typ.startswith("level") else None)
+    notify(msg, n["prio"], title, TAGS.get(typ, "walking"), mins if typ.startswith("level") else None,
+           "-phone" if typ in PHONE_TYPES else "",
+           "steps-phone" if typ in PHONE_TYPES else "steps-good" if typ in ICON_GOOD else "steps-remind")
 
 
 def alarm_label(lvl):

@@ -1,0 +1,155 @@
+<title>Ntfy Icon Options</title>
+<style>
+/* Layout: one row per notification context; three icon options per row, each shown large and inside a mock lock-screen notification. */
+:root{
+  --bg:#f3f5f7; --card:#ffffff; --fg:#1b2430; --muted:#5b6776; --line:#d9dfe6; --accent:#0b6bcb; --pick:#e6f0fb;
+  --notif:#3b3a3f; --notif-fg:#f4f4f6; --notif-mute:#c5c5cc;
+  --font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12171d; --card:#1b222b; --fg:#e8edf2; --muted:#9aa6b4; --line:#2c3642; --accent:#6db3ff; --pick:#22364d;
+  --notif:#3b3a3f; --notif-fg:#f4f4f6; --notif-mute:#c5c5cc; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12171d; --card:#1b222b; --fg:#e8edf2; --muted:#9aa6b4; --line:#2c3642; --accent:#6db3ff; --pick:#22364d;
+  --notif:#3b3a3f; --notif-fg:#f4f4f6; --notif-mute:#c5c5cc; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);margin:0;line-height:1.45;
+  padding-block:28px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+h1{font-size:1.6rem;margin:0 0 4px;text-wrap:balance}
+h2{font-size:1.05rem;margin:0}
+p{margin:0;color:var(--muted);max-width:68ch}
+.intro{display:flex;flex-direction:column;gap:8px}
+.ctx{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.ctx header{display:flex;flex-direction:column;gap:2px}
+.ctx header span{color:var(--muted);font-size:.88rem}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.opt{all:unset;box-sizing:border-box;cursor:pointer;border:2px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.opt:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.opt[aria-pressed="true"]{border-color:var(--accent);background:var(--pick)}
+.opt .top{display:flex;align-items:center;gap:12px}
+.opt .name{font-size:.9rem;font-weight:600}
+.opt .name small{display:block;font-weight:400;color:var(--muted);font-size:.8rem}
+.big{width:72px;height:72px;flex:none}
+.notif{background:var(--notif);color:var(--notif-fg);border-radius:20px;padding:10px 12px;display:flex;align-items:center;gap:10px;min-width:0}
+.notif .app{width:36px;height:36px;border-radius:9px;background:#2f8f7a;flex:none;display:grid;place-items:center}
+.notif .app svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.notif .txt{flex:1;min-width:0}
+.notif .t{font-size:.86rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notif .b{font-size:.8rem;color:var(--notif-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notif .ic{width:40px;height:40px;flex:none}
+.out{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+textarea{width:100%;min-height:200px;font:.82rem/1.5 var(--mono);background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px;resize:vertical}
+button.copy{align-self:flex-start;font:inherit;font-weight:600;padding:8px 14px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) button.copy{color:#07121f}}
+:root[data-theme="dark"] button.copy{color:#07121f}
+</style>
+
+<main>
+  <div class="intro">
+    <h1>Ntfy icon options</h1>
+    <p>Every notification shows its icon on the right, collapsed and expanded. Each row below is one context, with three options. Tap an option to choose it; option A is my suggestion. The green terminal icon on the left of the mock notification is the ntfy app icon, which Android draws itself and no message can change.</p>
+    <p>Options marked "from .lan" reuse the icon and colour of the same service on the home page, so the phone and the dashboard agree. The final files will be 192 px PNGs, served from the Pi.</p>
+  </div>
+  <div id="rows" style="display:flex;flex-direction:column;gap:22px"></div>
+  <section class="out">
+    <h2>Your choices</h2>
+    <p>Copy this and paste it back to me when you are done.</p>
+    <textarea id="summary" readonly aria-label="Chosen icons"></textarea>
+    <button class="copy" id="copy" type="button">Copy choices</button>
+  </section>
+</main>
+
+<script>
+var G = {
+  stairs:'<path d="M3 20h5v-5h5v-5h5V5h3"/>',
+  walk:'<circle cx="13" cy="4.5" r="1.6"/><path d="M12.5 8l-2.5 5 3 2.5V21M10 13l-3 1.5M13.5 10l3.5 2.5M10.5 15.5L8 21"/>',
+  bolt:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  chip:'<rect x="7" y="7" width="10" height="10" rx="1"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>',
+  shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  shieldx:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 9l6 6M15 9l-6 6"/>',
+  bars:'<path d="M5 20v-4M10 20v-8M15 20V8M20 20V4"/>',
+  radar:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6-6"/>',
+  router:'<rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 17h.01M11 17h.01M7 14V8M17 14V8"/>',
+  wifi:'<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14 0 18M12 3c-3 3.5-3 14 0 18"/>',
+  pulse:'<path d="M3 12h4l2-6 4 12 2-6h6"/>',
+  battery:'<rect x="2" y="8" width="17" height="9" rx="2"/><path d="M21 11v3M5 11v3"/>',
+  server:'<rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 7h.01M7 17h.01"/>',
+  disk:'<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  cloud:'<path d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6 10a4 4 0 0 0 1 8zM12 16v-5M9.5 13.5L12 11l2.5 2.5"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7"/>',
+  thermo:'<path d="M10 4a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0z"/>',
+  reboot:'<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+  phone:'<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+  bell:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 0 0 4 0"/>',
+  newdev:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6-6M19 3v4M17 5h4"/>',
+  sleep:'<path d="M4 6h6L4 14h6M13 11h5l-5 6h5"/>',
+  moon:'<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>'
+};
+// style: sq = rounded square (as on the .lan page), ci = circle, ou = white tile with coloured glyph
+var CONTEXTS = [
+ {id:'steps-remind', name:'Steps: sitting reminders', sub:'Stand up, Move now, Still sitting (steps.py)', title:'Move now', body:'Sitting for 62 min. Walk a bit.', opts:[
+   {g:'stairs',c:'#ad1457',s:'sq',l:'Stairs, from .lan'},{g:'walk',c:'#ad1457',s:'sq',l:'Walking figure'},{g:'stairs',c:'#ad1457',s:'ou',l:'Stairs, white tile'}]},
+ {id:'steps-good', name:'Steps: good news', sub:'Moved enough, Snoozed, Snooze ended', title:'Good', body:'Moved enough, timer reset.', opts:[
+   {g:'check',c:'#2e7d32',s:'sq',l:'Check, green'},{g:'stairs',c:'#2e7d32',s:'sq',l:'Stairs, green'},{g:'sleep',c:'#6a5acd',s:'sq',l:'Zzz, for snooze'}]},
+ {id:'steps-phone', name:'Steps: street phone', sub:'Charge the street phone, phone silent', title:'Charge the street phone', body:'Street phone battery is at 18%. Plug it in.', opts:[
+   {g:'battery',c:'#c2410c',s:'sq',l:'Battery'},{g:'phone',c:'#ad1457',s:'sq',l:'Phone, steps pink'},{g:'battery',c:'#ad1457',s:'sq',l:'Battery, steps pink'}]},
+ {id:'power', name:'Pi: undervoltage', sub:'Power events from the flight recorder', title:'Pi undervoltage', body:'Busiest container before it: netalertx', opts:[
+   {g:'bolt',c:'#ef6c00',s:'sq',l:'Bolt, from .lan'},{g:'bolt',c:'#ef6c00',s:'ou',l:'Bolt, white tile'},{g:'bolt',c:'#d32f2f',s:'ci',l:'Bolt, red circle'}]},
+ {id:'health', name:'Pi: health', sub:'Low memory, CPU temperature, SD card, reboot, flight recorder', title:'Pi: CPU 76 °C', body:'CPU temperature has been high for 2 min.', opts:[
+   {g:'chip',c:'#5e35b1',s:'sq',l:'Chip, from .lan'},{g:'thermo',c:'#5e35b1',s:'sq',l:'Thermometer'},{g:'chip',c:'#5e35b1',s:'ou',l:'Chip, white tile'}]},
+ {id:'services', name:'Pi: a service stopped answering', sub:'Pi-hole web, NetAlertX, Beszel, proxy, power page, ntfy, netq', title:'Beszel is down', body:'No answer on http://beszel.lan for 2 min.', opts:[
+   {g:'server',c:'#37474f',s:'sq',l:'Server, slate'},{g:'server',c:'#5e35b1',s:'sq',l:'Server, chip purple'},{g:'server',c:'#37474f',s:'ou',l:'Server, white tile'}]},
+ {id:'pihole', name:'Pi-hole', sub:'DNS stops answering, Pi-hole messages, updates, blocklists, blocking off', title:'Pi-hole DNS is not answering', body:'No answer for 1 min. Devices cannot resolve names.', opts:[
+   {g:'shield',c:'#d32f2f',s:'sq',l:'Shield, from .lan'},{g:'shieldx',c:'#d32f2f',s:'sq',l:'Shield with X'},{g:'shield',c:'#d32f2f',s:'ou',l:'Shield, white tile'}]},
+ {id:'internet', name:'Internet quality', sub:'netq serious or critical, encrypted DNS failing, netq stopped, weekly summary', title:'Internet problem', body:'Packet loss 18% for 3 min.', opts:[
+   {g:'bars',c:'#0288d1',s:'sq',l:'Bars, from .lan'},{g:'globe',c:'#0288d1',s:'sq',l:'Globe'},{g:'pulse',c:'#0288d1',s:'sq',l:'Pulse line'}]},
+ {id:'wifi', name:'Laptop network', sub:'Weak laptop Wi-Fi, laptop speed test is low', title:'Laptop speed test is low', body:'41 Mbit/s against 180 usual at this hour.', opts:[
+   {g:'wifi',c:'#455a64',s:'sq',l:'Wi-Fi, slate (router colour)'},{g:'router',c:'#455a64',s:'sq',l:'Router, from .lan'},{g:'wifi',c:'#0288d1',s:'sq',l:'Wi-Fi, internet blue'}]},
+ {id:'devices', name:'New or missing devices', sub:'NetAlertX: new device, device down', title:'New device on the network', body:'Unknown device joined: Espressif Inc.', opts:[
+   {g:'radar',c:'#00897b',s:'sq',l:'Radar, from .lan'},{g:'newdev',c:'#00897b',s:'sq',l:'Radar with plus'},{g:'radar',c:'#00897b',s:'ou',l:'Radar, white tile'}]},
+ {id:'backup', name:'Backup', sub:'Daily result, backup older than 36 h, alerts service not reporting', title:'Pi backup OK', body:'412 MB saved. Keeping the last 7.', opts:[
+   {g:'disk',c:'#1565c0',s:'sq',l:'Disk stack, blue'},{g:'cloud',c:'#1565c0',s:'sq',l:'Cloud arrow, blue'},{g:'disk',c:'#2e7d32',s:'sq',l:'Disk stack, green'}]},
+ {id:'resolved', name:'Resolved messages', sub:'"Resolved: ..." after any alert clears', title:'Resolved: Beszel is down', body:'Back to normal after 6 min.', opts:[
+   {g:'check',c:'#2e7d32',s:'sq',l:'Green check, same for every alert'},{g:'check',c:'#2e7d32',s:'ci',l:'Green check, circle'},{g:'check',c:'#2e7d32',s:'ou',l:'Green check, white tile'}]}
+];
+function iconSvg(o, px, cls){
+  var g = G[o.g], r = o.s==='ci' ? 50 : 22, bg = o.s==='ou' ? '#ffffff' : o.c, fg = o.s==='ou' ? o.c : '#ffffff';
+  var stroke = o.s==='ou' ? '<rect x="1.5" y="1.5" width="97" height="97" rx="'+r+'" fill="none" stroke="'+o.c+'" stroke-opacity=".35" stroke-width="3"/>' : '';
+  return '<svg class="'+cls+'" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="'+r+'" fill="'+bg+'"/>'+stroke+
+    '<g transform="translate(20 20) scale(2.5)" fill="none" stroke="'+fg+'" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+g+'</g></svg>';
+}
+var APP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7.5 9l3 2.5-3 2.5M12.5 15h4"/></svg>';
+var CHOSEN = {}, rows = document.getElementById('rows');
+function esc(s){return s.replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+CONTEXTS.forEach(function(c){
+  CHOSEN[c.id] = 0;
+  var sec = document.createElement('section'); sec.className = 'ctx';
+  var h = '<header><h2>'+esc(c.name)+'</h2><span>'+esc(c.sub)+'</span></header><div class="opts">';
+  c.opts.forEach(function(o,i){
+    h += '<button type="button" class="opt" data-ctx="'+c.id+'" data-i="'+i+'" aria-pressed="'+(i===0)+'">'+
+      '<div class="top">'+iconSvg(o,72,'big')+'<div class="name">Option '+'ABC'[i]+(i===0?' (suggested)':'')+'<small>'+esc(o.l)+'</small></div></div>'+
+      '<div class="notif"><span class="app">'+APP+'</span><span class="txt"><div class="t">'+esc(c.title)+'</div><div class="b">'+esc(c.body)+'</div></span>'+iconSvg(o,40,'ic')+'</div></button>';
+  });
+  sec.innerHTML = h + '</div>'; rows.appendChild(sec);
+});
+function summary(){
+  document.getElementById('summary').value = CONTEXTS.map(function(c){
+    var o = c.opts[CHOSEN[c.id]]; return c.id+': option '+'ABC'[CHOSEN[c.id]]+' ('+o.l+')';
+  }).join('\n');
+}
+rows.addEventListener('click', function(e){
+  var b = e.target.closest('.opt'); if(!b) return;
+  CHOSEN[b.dataset.ctx] = +b.dataset.i;
+  b.parentNode.querySelectorAll('.opt').forEach(function(x){x.setAttribute('aria-pressed', x===b)});
+  summary();
+});
+document.getElementById('copy').addEventListener('click', function(){
+  var t = document.getElementById('summary');
+  function fallback(){ t.select(); }
+  try { navigator.clipboard.writeText(t.value).catch(fallback); } catch(e){ fallback(); }
+});
+summary();
+</script>

@@ -21,6 +21,6 @@ lock
 python3 -I "$HERE/probe.py" | while IFS=$'\t' read -r kind a b c d; do
   case $kind in
     LOG) log "$a" ;;
-    NOTIFY) notify "$a" "$b" "${c:-3}" "${d:-}" ;;
+    NOTIFY) notify "$a" "$b" "${c:-3}" "${d:-}" network wifi ;;
   esac
 done
