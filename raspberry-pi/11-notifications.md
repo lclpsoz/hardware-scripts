@@ -5,8 +5,46 @@ Running since 2026-11-21. Alerts from the Pi and the laptop arrive as push notif
 ```
 Pi: alerts container ──┐
 Pi: NetAlertX plugin ──┼──► ntfy server (Pi, ntfy.lan) ──► ntfy app on the phone
-Laptop: backup service ┘
+Laptop: backup, probe ─┤                                    (one subscription per topic)
+Pi: steps container ───┘
 ```
+
+## Topics
+
+Messages are split by kind, one ntfy topic each, so the phone can give each its own name, mute it, or group it. Every topic is the secret `<base>` plus a suffix, so they stay unguessable and the repo holds no topic.
+
+| Subscribe to | Name it in the app | What arrives |
+| --- | --- | --- |
+| `<base>` (the alerts topic) | Pi | undervoltage, flight recorder, memory, CPU temperature, SD card, reboot, a service stopped answering, Pi-hole messages, updates, blocklists and blocking, the alerts watchdog |
+| `<base>-network` | Network | Pi-hole DNS down, internet quality, encrypted DNS, netq stopped, weak laptop Wi-Fi, laptop speed test, weekly summary, new and missing devices (NetAlertX) |
+| `<base>-backup` | Backup | daily backup OK or failed, backup older than 36 h |
+| `<steps topic>` (in `~/steps/config.env`) | Steps | sitting reminders, moved, snoozed, snooze ended |
+| `<steps topic>-phone` | Street phone | street phone battery low, street phone silent |
+
+A "Resolved: ..." message goes to the same topic as its alert. The suffix lives in `TOPIC_SUFFIX` in [pi/alerts/alerts.py](pi/alerts/alerts.py) (`category()` decides which topic a condition uses), in `notify` in [laptop/lib/common.sh](laptop/lib/common.sh) (fifth argument) and in `PHONE_TYPES` in [pi/steps/steps.py](pi/steps/steps.py).
+
+## Icons
+
+Every message carries an `Icon` header, so the phone shows a coloured icon at the right of the notification, collapsed and expanded. The small icon and the app name on the left are drawn by Android and stay "ntfy"; the title of each message is what names it.
+
+| Icon | Used for |
+| --- | --- |
+| `steps-remind` (pink stairs) | sitting reminders |
+| `steps-good` (green stairs) | moved, snoozed, snooze ended |
+| `steps-phone` (pink battery) | street phone battery, phone silent |
+| `power` (orange bolt) | undervoltage, flight recorder |
+| `health` (purple chip) | memory, CPU temperature, SD card, reboot |
+| `services` (purple server) | a service stopped answering, alerts watchdog |
+| `pihole` (red shield) | Pi-hole DNS, messages, updates, blocklists, blocking |
+| `internet` (blue bars) | internet quality, encrypted DNS, netq, weekly summary |
+| `wifi` (blue Wi-Fi) | weak laptop Wi-Fi, laptop speed test |
+| `devices` (teal radar with plus) | NetAlertX new and missing devices |
+| `backup` (blue disk stack) | backup results and age |
+| `resolved` (green check) | every "Resolved: ..." message |
+
+- **Sources:** SVG files in [pi/ntfy/icons/](pi/ntfy/icons/), plus [preview.html](pi/ntfy/icons/preview.html), the page used to choose them (tap options, copy the choices). New icon: add an SVG there (100x100, the glyph in a rounded square), run `bash pi/ntfy/icons/render.sh` (ImageMagick) and copy the PNGs to `~/proxy/www/ntfy-icons/` on the Pi.
+- **Served at** `http://ntfy.lan/icons/<name>.png` by the proxy; ntfy only accepts PNG or JPEG, and the phone downloads the file itself, so icons show only on the home network (the text still arrives elsewhere).
+- **Where it is set:** `ICON_BY_KEY` and `icon_for()` in [pi/alerts/alerts.py](pi/alerts/alerts.py), `notify` in [pi/steps/steps.py](pi/steps/steps.py), the sixth argument of `notify` in [laptop/lib/common.sh](laptop/lib/common.sh), and NetAlertX's `NTFY_CUSTOM_HEADERS` setting.
 
 ## What it costs
 
@@ -19,12 +57,12 @@ Laptop: backup service ┘
 
 1. Install the **ntfy** app (Google Play or F-Droid).
 2. In the app: Settings → **Default server** or Add subscription → "Use another server", and enter `http://ntfy.lan`.
-3. Subscribe to your **topic**. The topic is the channel's secret and is **not in this repo**: it is in `~/alerts/config.env` on the Pi (`NTFY_TOPIC=`) and in `~/.config/pi-ops/config` on the laptop.
+3. Subscribe to each topic in the [Topics](#topics) table. The base topic is the channel's secret and is **not in this repo**: it is in `~/alerts/config.env` on the Pi (`NTFY_TOPIC=`) and in `~/.config/pi-ops/config` on the laptop; the steps topic is in `~/steps/config.env`. Add the suffix by hand (for example `-network`). After subscribing, open each subscription's settings and set a **display name** (Pi, Network, Backup, Steps, Street phone). Android then groups the messages of each under that name.
 4. Android: allow the app to run in the background and turn off battery optimization for it. The app keeps one connection open to the server; without that permission Android delays messages.
 
 **Limits:** the server is only reachable on the home network (the name `ntfy.lan` comes from Pi-hole). Away from home you get nothing until Tailscale or similar is set up ([PENDING.md](PENDING.md)). Anyone on the LAN who knows the topic can read and publish, so it is a long random string.
 
-Test from any terminal at home: `curl -d "hello" http://ntfy.lan/<topic>`.
+Test from any terminal at home: `curl -d "hello" http://ntfy.lan/<topic>`. `docker exec alerts python /app/alerts.py --send-test` sends one test to each of the three alerts topics.
 
 ## What you get
 
@@ -56,7 +94,7 @@ Other relevant things I considered and left out on purpose: per-minute packet lo
 
 - **Pi:** [pi/ntfy/](pi/ntfy/) (server) and [pi/alerts/](pi/alerts/) (the checks, one Python file with no dependencies). The alerts container has no Docker socket: it probes services over HTTP/DNS, reads `/proc` and `/sys`, a read-only mount of the flight-recorder log, and Pi-hole's API using the password file Pi-hole creates for its own CLI (mounted read-only). It runs as an unprivileged user with all capabilities dropped. `pid: host` lets it see whether the flight recorder process exists.
 - **Laptop:** [laptop/](laptop/) holds the backup service and the shared helpers; see [laptop/README.md](laptop/README.md).
-- **NetAlertX:** its `NTFY` plugin was enabled in `app.conf` (`NTFY_RUN='on_notification'`, host `http://127.0.0.1:2586`, the topic, priority default) and the notification sections were cut to `new_devices` and `down_devices`, so connect and disconnect events of phones don't flood the channel. The backup of the previous file is `app.conf.bak-before-ntfy-2026-11-21` in the same folder. Not yet seen working end to end: it fires when the next unknown device joins.
+- **NetAlertX:** its `NTFY` plugin (topic `<base>-network`) was enabled in `app.conf` (`NTFY_RUN='on_notification'`, host `http://127.0.0.1:2586`, the topic, priority default) and the notification sections were cut to `new_devices` and `down_devices`, so connect and disconnect events of phones don't flood the channel. The backup of the previous file is `app.conf.bak-before-ntfy-2026-11-21` in the same folder. Not yet seen working end to end: it fires when the next unknown device joins.
 - **State:** `~/alerts/data/state.json` holds what was already announced. It is written only when something changes.
 
 ## Operating it

@@ -25,16 +25,20 @@ SERVICE=${SERVICE:-$(basename "$(dirname "$(readlink -f "${BASH_SOURCE[1]:-$0}")
 
 log() { printf '%s [%s] %s\n' "$(date '+%F %T')" "$SERVICE" "$*" | tee -a "$PI_OPS_STATE/$SERVICE.log" >&2; }
 
-# notify <title> <message> [priority 1-5, default 3] [tags, comma separated]
+# notify <title> <message> [priority 1-5, default 3] [tags, comma separated] [topic: pi (default) | network | backup] [icon name]
+# The icon is a file in pi/ntfy/icons (served at http://ntfy.lan/icons/<name>.png).
+# The topic is NTFY_TOPIC plus a suffix, one per kind of message (same names as in pi/alerts/alerts.py).
 # Never fails the caller: a notification problem must not turn a good run into a bad one.
 notify() {
-  local title=$1 msg=$2 prio=${3:-3} tags=${4:-}
+  local title=$1 msg=$2 prio=${3:-3} tags=${4:-} cat=${5:-pi} icon=${6:-services} suffix=
+  case $cat in network) suffix=-network ;; backup) suffix=-backup ;; esac
   [ -n "$NTFY_TOPIC" ] || { log "no NTFY_TOPIC in $PI_OPS_CONFIG; not notifying: $title"; return 0; }
-  python3 -I - "$NTFY_URL" "$NTFY_TOPIC" "$title" "$msg" "$prio" "$tags" <<'PY' || log "could not reach ntfy at $NTFY_URL (notification: $title)"
+  python3 -I - "$NTFY_URL" "$NTFY_TOPIC$suffix" "$title" "$msg" "$prio" "$tags" "$icon" <<'PY' || log "could not reach ntfy at $NTFY_URL (notification: $title)"
 import json, sys, urllib.request
-url, topic, title, msg, prio, tags = sys.argv[1:7]
+url, topic, title, msg, prio, tags, icon = sys.argv[1:8]
 body = json.dumps({"topic": topic, "title": title, "message": msg, "priority": int(prio),
-                   "tags": [t for t in tags.split(",") if t]}).encode()
+                   "tags": [t for t in tags.split(",") if t],
+                   "icon": f"http://ntfy.lan/icons/{icon}.png"}).encode()
 urllib.request.urlopen(urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}), timeout=10).read()
 PY
   return 0

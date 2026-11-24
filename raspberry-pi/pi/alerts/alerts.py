@@ -19,7 +19,7 @@ Add a check: write a function that calls observe(...) or event(...), and list it
 Usage
   alerts.py              run forever
   alerts.py --selftest   run every check once, print results, send nothing
-  alerts.py --send-test  send one test notification and exit
+  alerts.py --send-test  send one test notification per topic (pi, network, backup) and exit
 """
 import json
 import os
@@ -32,6 +32,18 @@ import urllib.request
 
 NTFY_URL = os.environ.get("NTFY_URL", "http://127.0.0.1:2586").rstrip("/")
 TOPIC = os.environ.get("NTFY_TOPIC", "")
+# One ntfy topic per kind of message, so the phone can name, mute and group them separately.
+# "pi" is the base topic itself; the others are the base topic plus a suffix (still unguessable).
+TOPIC_SUFFIX = {"pi": "", "network": "-network", "backup": "-backup"}
+# Icon shown beside each notification (PNG files served by the proxy, sources in pi/ntfy/icons/).
+ICON_BASE = os.environ.get("NTFY_ICON_BASE", "http://ntfy.lan/icons").rstrip("/")
+ICON_BY_KEY = {"svc:Pi-hole DNS": "pihole", "pihole_api": "pihole", "gravity_old": "pihole",
+               "pihole_blocking_off": "pihole", "internet": "internet", "forwarder": "internet",
+               "netq:stale": "internet", "laptop:wifi": "wifi", "mem": "health", "temp": "health",
+               "disk": "health", "flight_recorder": "power", "backup_age": "backup"}
+ICON_BY_TITLE = (("Pi-hole", "pihole"), ("Undervoltage", "power"), ("Pi rebooted", "health"),
+                 ("Weekly internet", "internet"), ("Resolved", "resolved"))
+NETWORK_KEYS = {"svc:Pi-hole DNS", "internet", "forwarder", "netq:stale", "laptop:wifi"}
 INTERVAL = int(os.environ.get("ALERTS_INTERVAL", "60"))
 STATE_FILE = os.environ.get("ALERTS_STATE", "/data/state.json")
 HEARTBEAT_FILE = os.environ.get("ALERTS_HEARTBEAT", "/data/heartbeat")
@@ -84,9 +96,30 @@ def dirty():
 
 
 # ---------------------------------------------------------------- sending
-def notify(title, message, prio=3, tags=None):
+def category(key):
+    """Which topic a condition belongs to: pi (default), network or backup."""
+    if key in NETWORK_KEYS:
+        return "network"
+    if key == "backup_age":
+        return "backup"
+    return "pi"
+
+
+def icon_for(key=None, title=""):
+    """Icon name of a condition (by key) or of a one-off event (by the start of its title)."""
+    if key in ICON_BY_KEY:
+        return ICON_BY_KEY[key]
+    if key and key.startswith("svc:"):
+        return "services"
+    for prefix, name in ICON_BY_TITLE:
+        if title.startswith(prefix):
+            return name
+    return "services"
+
+
+def notify(title, message, prio=3, tags=None, cat="pi", icon=None):
     """Queue one notification; delivery is retried on the next cycle if ntfy is down."""
-    _outbox.append({"topic": TOPIC, "title": title, "message": message,
+    _outbox.append({"topic": TOPIC + TOPIC_SUFFIX[cat], "icon": f"{ICON_BASE}/{icon or icon_for(None, title)}.png", "title": title, "message": message,
                     "priority": prio, "tags": tags or []})
     del _outbox[:-50]
 
@@ -129,11 +162,11 @@ def observe(key, bad, title, message="", prio=3, after=120, tags=None):
         if not st["alerted"] and now() - st["since"] >= after:
             st["alerted"] = True
             dirty()
-            notify(title, message, prio, tags or ["warning"])
+            notify(title, message, prio, tags or ["warning"], category(key), icon_for(key, title))
     else:
         if st["alerted"]:
             notify("Resolved: " + title, f"Back to normal after {human(now() - st['since'])}.", 2,
-                   ["white_check_mark"])
+                   ["white_check_mark"], category(key), "resolved")
         if st["since"] is not None or st["alerted"]:
             st["since"], st["alerted"] = None, False
             dirty()
@@ -251,7 +284,7 @@ def check_weekly():
         w = get_json(NETQ_URL + "/api/weekly")
     except (OSError, ValueError):
         return
-    notify(w.get("title", "Weekly internet summary"), w.get("text", ""), 2, ["bar_chart"])
+    notify(w.get("title", "Weekly internet summary"), w.get("text", ""), 2, ["bar_chart"], "network", "internet")
     STATE["weekly_last"] = day
     dirty()
 
@@ -468,7 +501,8 @@ def main():
     if not TOPIC:
         sys.exit("NTFY_TOPIC is not set (see config.env.example)")
     if "--send-test" in sys.argv:
-        notify("Pi alerts: test", "If you can read this, notifications from the Pi work.", 3, ["white_check_mark"])
+        for c in TOPIC_SUFFIX:
+            notify(f"Pi alerts: test ({c})", f"If you can read this, the {c} topic works.", 3, ["white_check_mark"], c, {"pi": "services", "network": "internet", "backup": "backup"}[c])
         flush_outbox()
         return
     load_state()
