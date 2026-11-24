@@ -94,6 +94,67 @@
   .nform input[type=number] { width: 100%; }
   .orow { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin-top: 6px; }
   @media (max-width: 560px) { .nform .wide { grid-column: span 1; } }
+  /* pace card: steps in the window, where the current pace leads, celebration */
+  .pg { position: relative; overflow: hidden; }
+  .pg .vd { font-size: 22px; font-weight: 700; line-height: 1.2; }
+  .pg .sc { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .pg.good .vd, .pg.done .vd { color: var(--ok); } .pg.tight .vd { color: var(--warn); } .pg.bad .vd { color: var(--bad); }
+  .pg-bar { position: relative; height: 30px; border-radius: 15px; background: var(--line); margin: 32px 0 6px; }
+  .pg-fill { position: absolute; inset: 0 auto 0 0; border-radius: 15px; background: var(--accent); transition: width .7s cubic-bezier(.3,.8,.3,1); overflow: hidden; }
+  .pg-fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.4) 50%, transparent 70%); background-size: 220% 100%; animation: pgshine 2.2s linear infinite; }
+  .pg-proj { position: absolute; top: 6px; bottom: 6px; border-radius: 0 9px 9px 0; transition: left .7s, width .7s; opacity: .8;
+             background: repeating-linear-gradient(135deg, var(--pc, var(--ok)) 0 6px, transparent 6px 12px); background-size: 17px 17px; animation: pgmarch .8s linear infinite; }
+  .pg-goal { position: absolute; right: 0; top: -8px; bottom: -8px; width: 3px; background: var(--text); border-radius: 2px; }
+  .pg-goal span { position: absolute; right: -2px; top: -20px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .pg-end { position: absolute; top: -26px; transform: translateX(-50%); font-size: 12px; font-weight: 600; white-space: nowrap; transition: left .7s; color: var(--pc, var(--ok)); }
+  .pg-end::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -4px; border: 4px solid transparent; border-top-color: currentColor; }
+  .pg-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .pg-chip { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; min-width: 100px; }
+  .pg-chip small { display: block; color: var(--muted); font-size: 12px; } .pg-chip b { font-size: 18px; font-variant-numeric: tabular-nums; }
+  .pg-end:empty::after { display: none; }
+  .pg.idle { opacity: .6; }
+  @keyframes pgshine { from { background-position: 220% 0 } to { background-position: -120% 0 } }
+  @keyframes pgmarch { to { background-position: 17px 0 } }
+  .pg-conf { position: absolute; inset: 0; pointer-events: none; overflow: hidden; display: none; }
+  .pg.done .pg-conf { display: block; }
+  .pg-conf i { position: absolute; top: -10px; width: 7px; height: 11px; border-radius: 2px; animation: pgfall 3s linear infinite; }
+  @keyframes pgfall { from { transform: translateY(0) rotate(0); opacity: 1 } to { transform: translateY(240px) rotate(540deg); opacity: .2 } }
+  .pg.done { animation: pgglow 1.8s ease-in-out infinite; }
+  @keyframes pgglow { 50% { box-shadow: 0 0 0 2px var(--ok), 0 0 28px color-mix(in srgb, var(--ok) 45%, transparent); } }
+  .pg.done .vd { background: linear-gradient(90deg, var(--ok), #ffb300, var(--accent), var(--ok)); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: pgrain 3s linear infinite; }
+  @keyframes pgrain { to { background-position: 300% 0 } }
+  .pg.done .pg-fill { background: var(--ok); }
+  @media (prefers-reduced-motion: reduce) { .pg, .pg * { animation: none !important; transition: none !important; } }
+  #deskCard.compact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 7px 14px; }
+  #deskCard.compact > .row { margin: 0 !important; }
+  #deskCard.compact #dk_hint, #deskCard.compact #dk_help { display: none; }
+  #deskCard.compact #dk_more { margin-top: 0 !important; gap: 6px; }
+  #deskCard.compact button { padding: 3px 8px; font-size: 13px; }
+  #snz { gap: 5px; flex-wrap: nowrap; }
+  #snz button { padding: 3px 9px; font-size: 13px; border-radius: 7px; white-space: nowrap; }
+  #snz .snzl { color: var(--muted); font-size: 13px; margin-right: 2px; }
+  .tchips { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 10px; }
+  .tchip { display: flex; align-items: center; gap: 10px; border-radius: 10px; padding: 8px 10px; min-width: 0; background: color-mix(in srgb, var(--c) 11%, var(--card)); }
+  .tchip .ic { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c); flex: none; }
+  .tchip .ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .tchip .ic svg ellipse { fill: currentColor; stroke: none; }
+  .tchip > div:last-child { min-width: 0; }
+  .tchip .v { font-size: 20px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .tchip .n { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #pdRow h2 { font-size: 14px; } #pdRow + h2 { margin-top: 6px; }
+  .seg button { padding: 2px 10px; font-size: 13px; }
+  #heroCard { padding: 10px 14px; }
+  #heroCard .big { font-size: 34px; }
+  #heroCard .bar { margin: 10px 0 22px; }
+  #heroCard #legend { margin: -2px 0 0 !important; }
+  #rateWrap { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 2px; }
+  #rateWrap .legend, #rateWrap .hint { margin: 2px 0 0; }
+  .tchip .n { white-space: normal; line-height: 1.25; }
+  #heroCard { padding: 8px 14px; }
+  #heroCard .big { font-size: 32px; }
+  #heroCard .bar { margin: 6px 0 18px; }
+  #heroCard .hero .hint { line-height: 1.2; }
+  #heroCard .hero { gap: 0 20px; }
   .hidden { display: none; }
   .scroll { overflow-x: auto; }
   td.bt, th.bt { width: 30%; }
@@ -126,7 +187,7 @@
   <div id="app" class="hidden">
     <div class="card" id="deskCard" style="margin-bottom:12px">
       <div class="row" style="justify-content:space-between;margin:0">
-        <label class="check"><input type="checkbox" id="dk_on"> <b>Desktop notifications on this computer</b></label>
+        <label class="check"><input type="checkbox" id="dk_on"> <b>Desktop notifications</b></label>
         <span class="pill" id="dk_state">off</span>
       </div>
       <div class="hint" id="dk_hint">Quiet pop-up first, then sound, then ones that stay until you move. Works while this page is open in a tab (it can be in the background).</div>
@@ -143,7 +204,7 @@
           Keep a steps.lan tab open (it can be in the background); nothing is sent without one.</div>
       </details>
       <div class="row" id="dk_more" style="margin-top:10px">
-        <label class="check" style="font-size:14px"><input type="checkbox" id="dk_beep" checked> Beep from the page at levels 3 and 4</label>
+        <label class="check" style="font-size:14px"><input type="checkbox" id="dk_beep" checked> Beep at levels 3 and 4</label>
         <span class="hint" style="margin:0 0 0 8px">Try:</span>
         <button data-dk="1">1 · silent</button><button data-dk="2">2 · sound</button><button data-dk="3">3 · stays</button><button data-dk="4">4 · loud</button>
       </div>
@@ -158,11 +219,53 @@
         <div><div class="big"><span id="sit">0</span> min</div><div class="hint">sitting (no 200 steps in 5 min)</div></div>
         <span id="mode" class="pill">…</span>
         <span id="next" class="hint"></span>
+        <div class="row" id="snz" style="margin:0 0 0 auto;align-self:flex-start;justify-content:flex-end"></div>
       </div>
       <div class="bar" id="bar"><div class="fill" id="fill"></div></div>
       <div class="hint" id="legend" style="margin:-4px 0 12px"></div>
-      <div class="row" id="snz"></div>
       <div id="snzNote" class="hint"></div>
+    </div>
+
+    <h2>Today</h2>
+    <div class="card tchips">
+      <div class="tchip" style="--c:var(--accent)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><ellipse cx="9" cy="8" rx="3.2" ry="4.6"/><ellipse cx="9" cy="17.5" rx="2.2" ry="2.3"/><ellipse cx="16" cy="6" rx="3" ry="4.2" opacity=".55"/><ellipse cx="16" cy="14.5" rx="2" ry="2.1" opacity=".55"/></svg></div><div><div class="v" id="tSteps">0</div><div class="n">Steps</div></div></div>
+      <div class="tchip" style="--c:var(--warn)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></div><div><div class="v" id="tRem">0</div><div class="n">Reminders · <span id="tRemN"></span></div></div></div>
+      <div class="tchip" style="--c:var(--away)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><div class="v" id="tLong">0 min</div><div class="n">Longest sitting</div></div></div>
+      <div class="tchip" style="--c:var(--ok)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M22 7l-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/></svg></div><div><div class="v" id="tMoves">0</div><div class="n">Got up · <span id="tSnz"></span></div></div></div>
+      <div class="tchip" style="--c:var(--accent)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></div><div><div class="v" id="tAge">–</div><div class="n">Phone report · <span id="tCount"></span></div></div></div>
+    </div>
+
+    <div class="row" id="pdRow" style="justify-content:space-between;margin-top:12px">
+      <h2 style="margin:0">Phone data</h2>
+      <div class="seg" id="rng"><button data-h="1" class="on">1 h</button><button data-h="3">3 h</button><button data-h="12">12 h</button><button data-h="24">24 h</button></div>
+    </div>
+
+    <h2>Steps per minute</h2>
+    <div class="card">
+      <svg id="rate" viewBox="0 0 480 66" width="100%" role="img" aria-label="Steps per minute over time"></svg>
+      <div id="rateWrap"><div class="legend"><span><i class="sw" style="background:var(--ok)"></i>counts as moving</span><span><i class="sw" style="background:var(--accent);opacity:.75"></i>below the moving rate</span><span><i class="sw" style="background:var(--warn)"></i>moving rate (dashed)</span></div>
+      <div class="hint" id="rateNote"></div>
+      </div>
+    </div>
+
+    <h2>Steps in the window</h2>
+    <div class="card pg idle" id="pg">
+      <div class="pg-conf" id="pgConf"></div>
+      <div class="vd" id="pgV">…</div><div class="sc" id="pgS"></div>
+      <div class="pg-bar"><div class="pg-end" id="pgEnd"></div><div class="pg-fill" id="pgFill"></div><div class="pg-proj" id="pgProj"></div><div class="pg-goal"><span id="pgGoal">goal</span></div></div>
+      <div class="legend"><span><i class="sw" style="background:var(--accent)"></i>steps in the window</span><span><i class="sw" style="background:var(--ok)"></i>where your pace takes you</span></div>
+      <div class="pg-chips"><div class="pg-chip"><small>Your pace</small><b id="pgP">–</b></div><div class="pg-chip"><small>Pace needed</small><b id="pgN">–</b></div><div class="pg-chip"><small>Steps to go</small><b id="pgL">–</b></div></div>
+    </div>
+
+    <h2>When the phone reported</h2>
+    <div class="card">
+      <svg id="rep" viewBox="0 0 480 160" width="100%" role="img" aria-label="Phone reports and step counter values"></svg>
+      <div class="legend"><span><i class="sw" style="background:var(--accent)"></i>one dot per report (the line is the phone's step counter)</span><span><i class="sw" style="border:2px solid var(--accent);background:none"></i>added by hand</span><span><i class="sw" style="background:var(--bad);opacity:.3"></i>no reports</span></div>
+      <div class="hint" id="repNote"></div>
+      <div class="scroll" style="margin-top:8px"><table>
+        <thead><tr><th>Time</th><th class="n">Counter</th><th class="n">Steps since</th><th class="n">After</th></tr></thead>
+        <tbody id="recent"></tbody>
+      </table></div>
     </div>
 
     <h2>Phone at home</h2>
@@ -182,40 +285,8 @@
       </table></div>
     </div>
 
-    <h2>Today</h2>
-    <div class="grid">
-      <div class="card tile"><div class="label">Steps</div><div class="value" id="tSteps">0</div><div class="note">counted since the service saw the phone</div></div>
-      <div class="card tile"><div class="label">Reminders</div><div class="value" id="tRem">0</div><div class="note" id="tRemN"></div></div>
-      <div class="card tile"><div class="label">Longest sitting</div><div class="value" id="tLong">0 min</div></div>
-      <div class="card tile"><div class="label">Times you got up</div><div class="value" id="tMoves">0</div><div class="note" id="tSnz"></div></div>
-      <div class="card tile"><div class="label">Phone last report</div><div class="value" id="tAge">–</div><div class="note" id="tCount"></div></div>
-    </div>
-
     <h2>Steps per hour today</h2>
     <div class="card"><svg id="hours" viewBox="0 0 480 110" width="100%" role="img" aria-label="Steps per hour today"></svg></div>
-
-    <div class="row" style="justify-content:space-between;margin-top:28px">
-      <h2 style="margin:0">Phone data</h2>
-      <div class="seg" id="rng"><button data-h="1" class="on">1 h</button><button data-h="3">3 h</button><button data-h="12">12 h</button><button data-h="24">24 h</button></div>
-    </div>
-
-    <h2>Steps per minute</h2>
-    <div class="card">
-      <svg id="rate" viewBox="0 0 480 160" width="100%" role="img" aria-label="Steps per minute over time"></svg>
-      <div class="legend"><span><i class="sw" style="background:var(--ok)"></i>counts as moving</span><span><i class="sw" style="background:var(--accent);opacity:.75"></i>below the moving rate</span><span><i class="sw" style="background:var(--warn)"></i>moving rate (dashed)</span></div>
-      <div class="hint" id="rateNote"></div>
-    </div>
-
-    <h2>When the phone reported</h2>
-    <div class="card">
-      <svg id="rep" viewBox="0 0 480 160" width="100%" role="img" aria-label="Phone reports and step counter values"></svg>
-      <div class="legend"><span><i class="sw" style="background:var(--accent)"></i>one dot per report (the line is the phone's step counter)</span><span><i class="sw" style="border:2px solid var(--accent);background:none"></i>added by hand</span><span><i class="sw" style="background:var(--bad);opacity:.3"></i>no reports</span></div>
-      <div class="hint" id="repNote"></div>
-      <div class="scroll" style="margin-top:8px"><table>
-        <thead><tr><th>Time</th><th class="n">Counter</th><th class="n">Steps since</th><th class="n">After</th></tr></thead>
-        <tbody id="recent"></tbody>
-      </table></div>
-    </div>
 
     <h2>Last 14 days</h2>
     <div class="card scroll"><table>
@@ -226,6 +297,7 @@
     <h2>Settings</h2>
     <div class="card">
       <label class="check"><input type="checkbox" id="s_enabled"> Reminders on</label>
+      <label class="check" id="followRow" style="margin-top:8px"><input type="checkbox" id="follow_on"> Follow my walking on this computer: scroll to "Steps in the window" while I walk, back to the top when I stop</label>
       <p class="hint" style="margin-top:12px">Minutes of sitting before each reminder:</p>
       <div class="row" style="gap:14px">
         <label class="f">Light<input type="number" id="l0" min="1" step="1"></label>
@@ -424,6 +496,60 @@ async function testNotif(key, name) {
   catch (e) { msg(e.message, 'err'); }
 }
 
+
+const PGC = ['var(--accent)', 'var(--ok)', '#ffb300', '#3949ab', 'var(--warn)'];
+$('pgConf').innerHTML = Array.from({ length: 24 }, (_, i) => '<i style="left:' + ((i * 37) % 100) + '%;background:' + PGC[i % 5] + ';animation-delay:-' + (i * .23).toFixed(2) + 's;animation-duration:' + (2.4 + (i % 4) * .5) + 's"></i>').join('');
+const mmss = x => { x = Math.max(0, Math.round(x)); return Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
+function renderPace(st) {
+  const goal = st.win_goal, wins = st.win_s, ws = Math.min(st.win_steps, goal), pace = st.pace_spm;
+  const party = st.goal_age_s != null && st.goal_age_s < 30;
+  const need = goal - ws, minp = goal * 60 / wins;
+  const el = $('pg'); let cls = 'idle', v, sc = '', proj = ws, end = '';
+  const go = st.mode === 'watching';
+  if (party) { cls = 'done'; v = 'Goal reached!'; sc = 'Sitting timer reset. Keep it up.';  }
+  else if (!go) { v = 'Not watching right now'; sc = 'Pace tracking is back when the timer runs again.'; }
+  else if (pace == null) { v = 'Waiting for steps'; sc = need + ' steps to go in ' + mmss(wins) + '. Walk and the pace shows up here.'; }
+  else if (pace < 1) { cls = 'bad'; v = 'Standing still'; sc = need + ' to go. Keep ' + Math.ceil(minp) + ' steps/min to fill ' + goal + ' in ' + mmss(wins) + '.'; }
+  else {
+    proj = Math.round(pace * wins / 60); const eta = need / pace * 60;
+    if (pace >= minp * 1.15) { cls = 'good'; v = 'On pace: done in ' + mmss(eta); sc = need + ' to go at ' + Math.round(pace) + ' steps/min.'; end = 'reaches goal'; }
+    else if (pace >= minp) { cls = 'tight'; v = 'Tight: done in ' + mmss(eta); sc = 'Barely above the ' + Math.ceil(minp) + ' steps/min you need. Do not slow down.'; end = 'reaches goal'; }
+    else { cls = 'bad'; v = 'Too slow: only ' + proj + ' in ' + mmss(wins); sc = 'You need ' + Math.ceil(minp) + ' steps/min, you do ' + Math.round(pace) + '. Speed up by ' + Math.ceil(minp - pace) + '.'; end = 'ends at ' + proj; }
+  }
+  el.className = 'card pg ' + cls;
+  const pf = party ? 1 : Math.min(1, ws / goal), pp = party ? 1 : Math.min(1, Math.max(pf, proj / goal));
+  const col = cls === 'bad' ? 'var(--bad)' : cls === 'tight' ? 'var(--warn)' : 'var(--ok)';
+  el.style.setProperty('--pc', col);
+  $('pgFill').style.width = pf * 100 + '%';
+  $('pgProj').style.left = pf * 100 + '%'; $('pgProj').style.width = (pp - pf) * 100 + '%';
+  $('pgEnd').style.left = Math.min(92, Math.max(8, pp * 100)) + '%'; $('pgEnd').textContent = end;
+  $('pgGoal').textContent = goal + ' goal';
+  $('pgV').textContent = v; $('pgS').textContent = sc;
+  $('pgP').textContent = pace == null ? '–' : Math.round(pace) + '/min';
+  $('pgN').textContent = Math.ceil(minp) + '/min';
+  $('pgL').textContent = party ? '0' : need;
+}
+
+// Follow the walking (desktop only, this browser): centre the pace card when movement starts, go back to the top after it stops.
+const FOLLOW = { on: true, moving: null, stopAt: 0 };
+try { FOLLOW.on = localStorage.getItem('stepsFollow') !== '0'; } catch (e) {}
+const followDesktop = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+$('follow_on').checked = FOLLOW.on;
+$('followRow').classList.toggle('hidden', !followDesktop());
+$('follow_on').onchange = e => { FOLLOW.on = e.target.checked; try { localStorage.setItem('stepsFollow', FOLLOW.on ? '1' : '0'); } catch (x) {} };
+function followTick(st) {
+  if (!FOLLOW.on || !followDesktop() || document.visibilityState !== 'visible') return;
+  const moving = !!st.walking || (st.goal_age_s != null && st.goal_age_s < 30);
+  const now = Date.now(), typing = formDirty || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '');
+  if (moving) {
+    FOLLOW.stopAt = 0;
+    if (FOLLOW.moving !== true && !typing) $('pg').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    FOLLOW.moving = true;
+  } else if (FOLLOW.moving === true) {
+    if (!FOLLOW.stopAt) FOLLOW.stopAt = now + 10000;
+    if (now >= FOLLOW.stopAt) { FOLLOW.moving = false; FOLLOW.stopAt = 0; if (!typing) window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  } else FOLLOW.moving = false;
+}
 function render(d) {
   const st = d.status, s = d.settings, t = d.today;
   settings = s; defaults = d.defaults;
@@ -450,18 +576,21 @@ function render(d) {
     $('awayText').textContent = pr.name + ' has not been seen on the home network for ' + fmtDur(pr.away_for_min) + ' (no ping answer). The timer is frozen at ' + Math.floor(st.sitting_min) + ' min and carries on when the phone is back. No reminders until then.';
   }
   renderPresence(pr);
+  renderPace(st);
+  followTick(st);
   const next = lv.find(v => v > st.sitting_min);
   $('next').textContent = st.mode !== 'watching' ? '' : next ? 'next reminder in ' + Math.ceil(next - st.sitting_min) + ' min' : 'constant reminders until you walk';
 
   const snz = $('snz'); snz.textContent = '';
   const add = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; snz.appendChild(b); };
-  st.snooze_available.slice().sort((a, b) => a - b).forEach(m => add('Snooze ' + m + ' min', () => snooze(m)));
+  if (st.snooze_available.length) { const l = document.createElement('span'); l.className = 'snzl'; l.textContent = 'Snooze'; snz.appendChild(l); }
+  st.snooze_available.slice().sort((a, b) => a - b).forEach(m => add(m + ' min', () => snooze(m)));
   if (st.mode === 'snoozed') add('Resume now', async () => { await api('/resume'); refresh(); }, 'primary');
   $('snzNote').textContent = st.mode === 'snoozed' ? 'Snoozed, ' + Math.ceil(st.snooze_left_min) + ' min left. The sitting timer is paused and carries on afterwards.' : '';
 
   $('tSteps').textContent = t.steps.toLocaleString();
   const r = t.reminders; $('tRem').textContent = r[0] + r[1] + r[2] + r[3];
-  $('tRemN').textContent = r[0] + ' light · ' + r[1] + ' mid · ' + r[2] + ' high · ' + r[3] + ' constant';
+  $('tRemN').textContent = ['light', 'mid', 'high', 'constant'].map((n, i) => r[i] ? r[i] + ' ' + n : '').filter(Boolean).join(' · ') || 'none yet';
   $('tLong').textContent = Math.round(t.longest_min) + ' min';
   $('tMoves').textContent = t.moves; $('tSnz').textContent = Object.values(t.snoozes).reduce((a, b) => a + b, 0) + ' snoozes';
   $('repNow').textContent = 'Right now the phone is asked to report every ' + st.report_every_s + ' s' + (st.walking ? ' (walking detected).' : '.') + ' The change reaches the phone after its next report.';
@@ -540,26 +669,27 @@ function el(tag, attrs, parent, text) {
   return e;
 }
 function hhmm(ts) { const d = new Date(ts * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
-function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= v) return m * p; return 10 * p; }
+function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p; return 10 * p; }
 const G = { W: 480, H: 160, L: 36, R: 474, T: 18, B: 136 };
-function frame(svg, t0, t1, ymax, unit) {
+function frame(svg, t0, t1, ymax, unit, g = G) {
   svg.textContent = '';
   const span = t1 - t0, hours = span / 3600, step = hours <= 1 ? 600 : hours <= 3 ? 1800 : hours <= 12 ? 7200 : 14400;
   const off = -new Date().getTimezoneOffset() * 60;
-  const X = t => G.L + (t - t0) / span * (G.R - G.L), Y = v => G.B - v / ymax * (G.B - G.T);
+  const X = t => g.L + (t - t0) / span * (g.R - g.L), Y = v => g.B - v / ymax * (g.B - g.T);
   [0, 0.5, 1].forEach(f => {
-    el('line', { class: 'grid', x1: G.L, x2: G.R, y1: Y(ymax * f), y2: Y(ymax * f) }, svg);
-    el('text', { x: G.L - 4, y: Y(ymax * f) + 3, 'text-anchor': 'end' }, svg, Math.round(ymax * f * 10) / 10);
+    el('line', { class: 'grid', x1: g.L, x2: g.R, y1: Y(ymax * f), y2: Y(ymax * f) }, svg);
+    el('text', { x: g.L - 4, y: Y(ymax * f) + 3, 'text-anchor': 'end' }, svg, Math.round(ymax * f * 10) / 10);
   });
   for (let t = Math.ceil((t0 + off) / step) * step - off; t <= t1; t += step) {
-    el('line', { class: 'grid', x1: X(t), x2: X(t), y1: G.B, y2: G.B + 3 }, svg);
-    if (X(t) <= G.R - 14) el('text', { x: X(t), y: G.B + 14, 'text-anchor': 'middle' }, svg, hhmm(t));
+    el('line', { class: 'grid', x1: X(t), x2: X(t), y1: g.B, y2: g.B + 3 }, svg);
+    if (X(t) <= g.R - 14) el('text', { x: X(t), y: g.B + 14, 'text-anchor': 'middle' }, svg, hhmm(t));
   }
-  if (unit) el('text', { x: G.L, y: 9, 'text-anchor': 'start' }, svg, unit);
+  if (unit) el('text', { x: g.L, y: 9, 'text-anchor': 'start' }, svg, unit);
   return { X, Y };
 }
 let GAP_MIN = 6;   // minutes without a report that count as "no data" (set from the report interval)
 
+const RG = { L: 36, R: 474, T: 7, B: 49 };
 function drawRate(j) {
   const svg = $('rate'), s = j.samples, t1 = j.now, t0 = t1 - j.hours * 3600;
   const thr = settings.move_steps / (settings.move_window_s / 60);
@@ -582,14 +712,14 @@ function drawRate(j) {
   for (let k = 0; k < nb; k++) if (cov[k] >= Math.min(30, bw / 2)) {
     const spm = steps[k] / (cov[k] / 60); bars.push([t0 + k * bw, t0 + (k + 1) * bw, spm, steps[k]]); peak = Math.max(peak, spm); covered += cov[k];
   }
-  const ymax = niceMax(Math.max(peak * 1.05, thr * 1.4, 10)), { X, Y } = frame(svg, t0, t1, ymax, 'steps per minute');
+  const ymax = niceMax(Math.max(peak * 1.02, thr * 1.4, 10)), { X, Y } = frame(svg, t0, t1, ymax, '', RG);
   bars.forEach(b => {
-    const x = X(b[0]), w = Math.max(1.2, X(b[1]) - x - 0.5), h = Math.max(b[2] ? 1 : 0, G.B - Y(b[2]));
-    const r = el('rect', { class: b[2] >= thr ? 'hi' : 'lo', x, y: G.B - h, width: w, height: h, rx: 1 }, svg);
+    const x = X(b[0]), w = Math.max(1.2, X(b[1]) - x - 0.5), h = Math.max(b[2] ? 1 : 0, RG.B - Y(b[2]));
+    const r = el('rect', { class: b[2] >= thr ? 'hi' : 'lo', x, y: RG.B - h, width: w, height: h, rx: 1 }, svg);
     el('title', {}, r, hhmm(b[0]) + '–' + hhmm(b[1]) + ' · ' + b[2].toFixed(1) + ' steps/min (' + Math.round(b[3]) + ' steps)');
   });
-  el('line', { class: 'thr', x1: G.L, x2: G.R, y1: Y(thr), y2: Y(thr) }, svg);
-  el('text', { class: 'warn', x: G.R, y: Y(thr) - 3, 'text-anchor': 'end' }, svg, 'moving: ' + Math.round(thr) + '/min');
+  el('line', { class: 'thr', x1: RG.L, x2: RG.R, y1: Y(thr), y2: Y(thr) }, svg);
+  el('text', { class: 'warn', x: RG.R, y: Y(thr) - 3, 'text-anchor': 'end' }, svg, 'moving: ' + Math.round(thr) + '/min');
   $('rateNote').textContent = bars.length ? total + ' steps over ' + Math.round(covered / 60) + ' min of data · average ' + (total / (covered / 60)).toFixed(1) + '/min · fastest ' + peak.toFixed(0) + '/min · one bar = ' + (bw >= 120 ? bw / 60 + ' min' : '1 min') : 'Not enough reports yet (need two in a row).';
 }
 
@@ -717,6 +847,7 @@ function dkUi() {
   const bad = dkSupport(), perm = bad ? 'unsupported' : Notification.permission;
   if (bad || (perm === 'denied' && !window.isSecureContext)) $('dk_help').open = true;
   $('dk_on').checked = DK.on; $('dk_beep').checked = DK.beep;
+  $('deskCard').classList.toggle('compact', DK.on && perm === 'granted');
   const st = $('dk_state');
   st.textContent = !DK.on ? 'off' : perm === 'granted' ? 'on' : perm === 'denied' ? 'blocked' : 'needs permission';
   st.className = 'pill' + (DK.on && perm === 'granted' ? ' watching' : DK.on ? ' no-data' : '');
