@@ -10,6 +10,7 @@ What is still open on the Pi and the laptop-side services, in priority order. Up
 | **Phone: ntfy app** | Install ntfy, add the server `http://ntfy.lan`, subscribe to the topic, allow background use ([11-notifications.md](11-notifications.md#set-up-the-phone-once)). Until then the alerts and backup messages go nowhere. The topic is in `~/.config/pi-ops/config` on the laptop. |
 | **Check that notifications arrive** | After subscribing, the "Test from laptop", "Pi alerts started" and "Pi backup OK" messages should show. |
 | NetAlertX "new device" alert | Enabled but not yet seen working: it fires when the next unknown device joins. Tell me if it doesn't. |
+| NetAlertX on the laptop (2026-11-26) | Watch for a week: scans after the laptop wakes, the "new device" alert still works (now sent from the laptop), `netalertx.lan` while it is off. The Pi copy stays stopped; remove it (container, volume, `~/netalertx`) after a week of good use. The daily backup now takes the NetAlertX volume from the laptop. |
 
 ## 2. Wanted by the owner (done, watch it)
 

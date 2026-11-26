@@ -8,3 +8,11 @@
 - Before every commit, scan the staged diff for the items above. If unsure, ask.
 - Make small conventional commits, one topic per commit. Do not push without explicit permission each time.
 - Do not commit the owner's untracked or modified files outside the area you were asked to work on.
+
+## New services on the owner's laptop and the heat gate
+
+The owner's laptop overheats, so a "heat gate" (in the owner's private Jellyfin project under `~/Code`, see its `docs/09-heat-gate.md`) starts services one at a time when the CPU is calm and shows everything the laptop runs. **Every new service that runs on the laptop (container, user service or timer) must be added to the gate's `heat-gate/config.toml`.**
+
+- **Ask the owner as an important decision** whether the gate should start it (`control = true`, and the service's own restart policy must be `no` so nothing else starts it at boot) or only show it (`control = false`). Do not choose silently, and do not skip it.
+- Already there: the `pi-netprobe` and `pi-backup` timers (shown only) and the NetAlertX container (started by the gate).
+- That repo is private: put nothing from it into this one beyond this rule, and do not edit it without the owner asking for that change.

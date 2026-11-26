@@ -12,7 +12,8 @@
 #                            are consistent SQLite snapshots (etc-pihole/.bk/), not live files; a LIGHT backup
 #                            leaves them out (see below).
 #   beszel.tar.gz            Beszel hub data and keys (root-owned; live copy, restart-safe)
-#   netalertx-volume.tar.gz  the NetAlertX docker volume (devices, scan history, settings)
+#   netalertx-volume.tar.gz  the NetAlertX docker volume (devices, scan history, settings); taken from this
+#                            laptop's Docker since 2026-11-26 (NetAlertX runs here), else from the Pi
 #   pihole-teleporter.zip    Pi-hole's own export (settings, lists, local DNS), restorable in its web UI
 #   pi-system.tar.gz         systemd units and drop-ins, uv scripts, journald and docker config,
 #                            boot config, logrotate, the uv event log
@@ -89,8 +90,17 @@ cleanup
 echo "-- 3/6 Beszel data (root-owned, read through a container) and the NetAlertX volume"
 lo "docker run --rm -v /home/lclpsoz/beszel:/b:ro --entrypoint tar python:3.13-alpine czf - -C /b --exclude=beszel_socket ." \
   | rx > "$DEST/beszel.tar.gz"
-lo "docker run --rm -v netalertx_netalertx_data:/data:ro --entrypoint tar python:3.13-alpine czf - -C /data ." \
-  | rx > "$DEST/netalertx-volume.tar.gz"
+# NetAlertX moved to the laptop on 2026-11-26: take its volume from the local Docker when the
+# container is here, else from the Pi (the old place, still used if it is moved back).
+if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx netalertx; then
+  echo "   NetAlertX volume: this laptop"
+  docker run --rm -v netalertx_netalertx_data:/data:ro --entrypoint tar jokobsk/netalertx:26.10.28 czf - -C /data . \
+    > "$DEST/netalertx-volume.tar.gz"
+else
+  echo "   NetAlertX volume: the Pi"
+  lo "docker run --rm -v netalertx_netalertx_data:/data:ro --entrypoint tar python:3.13-alpine czf - -C /data ." \
+    | rx > "$DEST/netalertx-volume.tar.gz"
+fi
 
 echo "-- 4/6 Pi-hole teleporter export"
 ssh "$HOST" 'nice -n 19 docker exec pihole sh -c "cd /tmp && rm -f *teleporter*.zip && pihole-FTL --teleporter >/dev/null && cat /tmp/*teleporter*.zip && rm -f /tmp/*teleporter*.zip"' \

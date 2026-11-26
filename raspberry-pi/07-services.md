@@ -6,7 +6,7 @@ Set up 2026-11-20. Every service on the Pi now has a short name. Open **http://h
 | --- | --- | --- |
 | [home.lan](http://home.lan) (also `pi.lan`) | Links page | 80 (proxy) |
 | [pihole.lan](http://pihole.lan) | Pi-hole admin (redirects to `/admin/`) | 8080 (HTTPS: 8443) |
-| [netalertx.lan](http://netalertx.lan) | NetAlertX | 20211 (API: 20212) |
+| [netalertx.lan](http://netalertx.lan) | NetAlertX. **Runs on the laptop since 2026-11-26**: the Pi proxy forwards to it, so the page is down (502) when the laptop is off or away ([laptop/services/netalertx/](laptop/services/netalertx/README.md)) | 20211 (API: 20212) on the laptop |
 | [beszel.lan](http://beszel.lan) | Beszel | 8090 |
 | [power.lan](http://power.lan) | Undervoltage history (`uv-web`) | 8099 |
 | [net.lan](http://net.lan) | Internet quality ([08-internet-quality.md](08-internet-quality.md)) | 8098, localhost only |
