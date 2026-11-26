@@ -135,6 +135,70 @@ Other ideas judged not worth it: lowering NetAlertX to 0.25 CPU (a CPU quota mak
 
 **When the new supply works:** revert the healthcheck change as step 5 in [04-resource-limits.md](04-resource-limits.md#order-to-lift-them-once-the-supply-is-fixed).
 
+## Update 24 Nov: events doubled, NetAlertX load cut by 87%
+
+Checked 2026-11-24 15:30 to 16:40, read-only, then two changes the owner approved. Daily counts are in [data/undervoltage-daily-counts.csv](data/undervoltage-daily-counts.csv); raw notes are kept locally and not in git.
+
+| Day | Events |
+| --- | --- |
+| 18-21 Nov | 2 to 7 a day |
+| 22 Nov | 20 (12 from my backup experiments, so about 8) |
+| 23 Nov | 16 |
+| 24 Nov, until 16:25 | 12 |
+
+Since 22 Nov 15:30: 32 events in about 49 hours, about 16 a day. 25 of them are class "light", and the busiest core peaks at about 50% in 22 of them, which is NetAlertX sitting at its cap.
+
+- **NetAlertX is the biggest CPU user in the 10 s before almost every event** (22-100% of the sampled CPU), but its load did not grow (19% of a core, against 17% on 22 Nov). So it did not cause the rise. It is the constant background the supply cannot take.
+- **The new steps and notification services are not the trigger.** `steps` used 55-62 ms in the 10 s before events; `alerts` showed up at 0.5-1.7 s in two events (06:20, 06:52); `ntfy` was too small to list. A clean test (stopping `steps` and `alerts` for a day) was not done.
+- **The cause of the rise is not established:** a supply getting worse, a change at the outlet or cable, or many small wake-ups added by the new services.
+- **Why NetAlertX is always busy:** its main loop wakes every 5 s and runs 0.3-1.6 s of Python on each pass (config reload, API files, workflow query), about 20% of a core all day, all in user space. Scans only start once a minute, so most passes do nothing useful. The `DEEP_SLEEP` setting makes an idle loop sleep 60 s instead of 5 s.
+
+**Applied (temporary, 24 Nov):**
+
+1. **`DEEP_SLEEP=True`** in NetAlertX (16:30). The server's CPU went from about 20% to **2.6% of a core** (two measurements, 120 s and 240 s). With the UI open it goes back to the 5 s loop. Cost: scans can start up to about a minute late, and a new-device or down-device notification can take up to a minute longer when nobody has the UI open.
+2. **NetAlertX cap `cpus: "0.5"` to `"0.25"`** (16:34, live with `docker update`, no restart). Caveat: a CPU quota makes the load pulse, and with the average now so low it mostly stretches scan bursts. Watch the event count and how long scans take. If events do not improve or scans get too slow, go back to `0.5`.
+
+`LOG_LEVEL` was left at `verbose` on purpose.
+
+**Check the result** on full days from 25 Nov, against the table above (command in the local notes: count `events.jsonl` lines per day). **Undo:** set `DEEP_SLEEP=False` in `/data/config/app.conf` (backup `app.conf.bak-before-deepsleep-2026-11-24`), and restore `~/netalertx/docker-compose.yml.bak-cap025` then `docker compose up -d`. Remove both when the new supply works ([04-resource-limits.md](04-resource-limits.md#order-to-lift-them-once-the-supply-is-fixed)).
+
+## Update 26 Nov: what is left after the NetAlertX changes
+
+Checked 2026-11-26 00:00 to 00:15, read-only, from the flight recorder, NetAlertX and netq logs, and a 2-minute sample of SD writes and network packets. Daily counts: [data/undervoltage-daily-counts.csv](data/undervoltage-daily-counts.csv).
+
+**Result of the 24 Nov changes.** The full day of 25 Nov had **11 events**, against 16-20 a day before (24 Nov 16:30 to 26 Nov 00:06: 15 events in 31.6 h, about 11 a day). The kind of event changed completely, using the busiest core in the 10 s before as the measure:
+
+| Kind | Before (22 Nov 15:30 to 24 Nov 16:30, 32 events) | After (15 events) |
+| --- | --- | --- |
+| Busiest core 30-75% (NetAlertX at its cap) | 27 | 2 |
+| Busiest core 75% or more (a burst) | 5 | 5 |
+| Busiest core under 30% (Pi idle) | 0 | 8 |
+
+So the NetAlertX load did cause most of the old events, and those are gone. What remains is:
+
+- **Midnight bursts, 4 of the 15** (25 Nov 00:00:11 and 00:00:45, 26 Nov 00:00:02 and 00:01:51). Pi-hole used 9.1 s of CPU in the 10 s before the first one (1.3 s on the 26th), with NetAlertX, `alerts`, docker and an ARP scan landing on the same minute. What Pi-hole does at midnight is not identified. `dpkg-db-backup` (timer `daily`, 00:00, already limited) does not appear in the CPU lists. The weekly NetAlertX vendor update is now Wednesday 04:00, and the laptop backup ran at 20:02 on 25 Nov with no event nearby.
+- **One Pi-hole burst at 17:46 (25 Nov)**: 1.8 s of CPU, 50 s after an internet check.
+- **Eight events with the Pi idle** (busiest core under 30%, CPU peak 1-9%, mostly `steps` at 70-170 ms): 24 Nov 19:22 and 20:25, 25 Nov 05:53, 11:16, 17:00, 17:12, 20:50, 23:31. No CPU cause. As on 19 Nov, the supply sits just above the threshold and small steps cross it. Their causes can be SD writes, network packets or mains; the recorder v1 records none of them.
+
+**Ruled out or weak:**
+- **Network load.** The Pi's own speed test (every 6 h, 59 Mbit/s down) was followed by no event at all in 6 runs since 24 Nov 16:19. The `uv` flag it records for each test was false.
+- **steps, alerts, ntfy.** They show up in the idle events with 70-170 ms of CPU, which is far too little to matter, but the cause of the idle events is not known.
+- **Laptop backup.** Clean since the lighter and slower rewrite on 22 Nov.
+- **Timing coincidence with the scheduled NetAlertX jobs:** 6 of 15 events fall within 2 minutes after a scan starts, and 3 of them are 47-51 s after the internet check starts (06:16, 11:16, 17:46). Possible, not proven.
+
+**The SD card writes a lot in small bursts.** A 2-minute sample on 26 Nov: writes in 40 of 120 seconds, 2 MB in total, up to 372 KiB in one second. eth0 carried about 13 packets a second, with peaks near 110. Whether these line up with the idle events is the open question.
+
+**Monitoring added (prepared, waiting for the owner to run it):** [scripts/uv-flight-recorder.py](scripts/uv-flight-recorder.py) v2 adds to every second SD writes (KiB and requests), eth0 packets and KiB, and the top container writers (cgroup `io.stat`). Every event gets `prev10s_sd_write_kb`, `prev10s_sd_write_peak_kb_s`, `prev10s_net_pk_peak_s`, `prev10s_top_writers_b` and `nearby` (`sd_write`, `net_burst` or `none`), and the journal line shows them. **Installed 26 Nov 00:25 (v2) and 00:34 (v2.1).** v2 used 3.7-3.9% of a core, twice v1's 1.6%, because it globbed the cgroup directories every second. v2.1 caches the file list for 30 s and reads the container write bytes every 5th second: **1.7% of a core, 11 MB**, measured over 120 s on the Pi (34 ms against 16 ms per sample in a side-by-side test). The first event with v2 (26 Nov 00:26:05) was caused by the install itself (restart, with docker, containerd and dbus busy) and is not counted. Install script: [scripts/apply-flight-recorder-v2.sh](scripts/apply-flight-recorder-v2.sh) (`sudo`, with `--undo` back to v1). After about 10 idle events with v2.1, compare their `nearby` values with the 8 above.
+
+**Proposals.** Applied on 26 Nov 00:09: 1 (ARP scan at :03, :13, ...; first run confirmed at 00:13), 3 (`DBinterval` 900) and 4 (internet check at minute 7 of every hour); see [CHANGES.md](CHANGES.md). **Applied with root on 26 Nov 00:25 by the owner:** 2 (`dpkg-db-backup` at 03:30) and the recorder v2, in one script ([scripts/apply-uv-root-2026-11-26.sh](scripts/apply-uv-root-2026-11-26.sh), `--undo` reverts both). 5 waits for the v2.1 data. Each is small and can be undone:
+
+1. **Move the NetAlertX ARP scan off the minute :00** (`ARPSCAN_RUN_SCHD` from `*/10 * * * *` to `3-59/10 * * * *`), so it never lands on midnight with Pi-hole's burst. Setting in `app.conf`, no root.
+2. **Move `dpkg-db-backup` from 00:00 to 03:30** (already proposed on 20 Nov; needs root).
+3. **Pi-hole `database.DBinterval` 300 to 900.** Fewer and larger database writes and bursts; the cost is that up to 15 minutes of query history is lost on a crash.
+4. **Internet check every hour** (`INTRNT_RUN_SCHD` from `*/15` to `7 * * * *`), because netq already measures the internet every minute. Removes 3 of the 4 small Python starts an hour.
+5. **Find what Pi-hole does at midnight** (read its log at 00:00 on a night when the recorder v2 is running).
+6. **The physical supply tests** are still the real fix ([What fixes it](#what-fixes-it)). Eight idle events in 31 hours cannot be removed in software.
+
 ## What fixes it
 
 1. **Tell me which supply and cable are used now.** Brand and model, rated voltage and current, captive or separate cable, and its length. Also what else is on the strip.

@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+
+# Local investigation notes and raw data (summaries are kept in the numbered docs)
+investigations-local/
