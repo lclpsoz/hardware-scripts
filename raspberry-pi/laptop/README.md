@@ -9,6 +9,7 @@ laptop/
   install.sh               installs/removes the user units of every service below
   services/
     backup/                daily backup of the Pi to this laptop   (run.sh + pi-backup.{service,timer})
+    netalertx/             NetAlertX device monitor, moved here from the Pi (docker compose, see its README)
     netprobe/              heartbeat every minute + full-speed test when the Pi asks (probe.py, run.sh, pi-netprobe.{service,timer})
 ```
 

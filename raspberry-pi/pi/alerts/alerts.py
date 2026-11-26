@@ -224,7 +224,7 @@ def dns_ok(server, port, name, timeout=3.0):
 def check_services():
     """Is every service answering? Probes, not the Docker API, so no Docker socket is needed."""
     web = [("Pi-hole web", "http://127.0.0.1:8080/admin/", None, 4),
-           ("NetAlertX", "http://127.0.0.1:20211/", None, 3),
+           # NetAlertX moved to the laptop on 2026-11-26: it sleeps, so it is not an alertable service here.
            ("Beszel", "http://127.0.0.1:8090/", None, 3),
            ("Proxy (.lan names)", "http://127.0.0.1/", "home.lan", 3),
            ("Power page", "http://127.0.0.1:8099/json", None, 2),

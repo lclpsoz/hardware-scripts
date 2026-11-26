@@ -1,5 +1,7 @@
 # NetAlertX: why every page takes 14-26 seconds
 
+> **Moved to the laptop on 2026-11-26.** Everything below describes NetAlertX on the Pi (still true for the image, the `lang.php` patch and the settings). It is now stopped there (container and volume kept, restart policy `no`) and runs from [laptop/services/netalertx/](laptop/services/netalertx/README.md). Why and how: that README.
+
 Checked 2026-11-20, read-only. NetAlertX v26.10.28 (the latest release, 28 Oct), Docker host networking, limited to half a CPU.
 
 **Bottom line: the slowness comes from NetAlertX's own code, and the CPU limits make it worse.** Every translated word on a page calls `lang()`. Each call reads and decodes all 24 language files, 1.4 MB of JSON, from scratch.

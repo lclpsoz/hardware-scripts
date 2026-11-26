@@ -1,0 +1,40 @@
+# NetAlertX on the laptop (moved from the Pi on 2026-11-26, see ../../../03-netalertx.md).
+# Same image as the Pi ran (v26.10.28). Host networking so the ARP scan sees the LAN.
+# Set LAN_IFACE in app.conf SCAN_SUBNETS (the laptop's Wi-Fi or Ethernet name).
+name: netalertx
+services:
+  netalertx:
+    container_name: netalertx
+    image: jokobsk/netalertx:26.10.28
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW, NET_BIND_SERVICE, CHOWN, SETUID, SETGID]
+    volumes:
+      - type: volume
+        source: netalertx_data
+        target: /data
+      - type: bind
+        source: /etc/localtime
+        target: /etc/localtime
+        read_only: true
+      # lang() cache fix (not needed on a fast CPU, harmless): see pi/netalertx/lang-cache.patch
+      - type: bind
+        source: ./lang.php.patched
+        target: /app/front/php/templates/language/lang.php
+        read_only: true
+    tmpfs:
+      - "/tmp:uid=20211,gid=20211,mode=1700,rw,noexec,nosuid,nodev,async,noatime,nodiratime"
+    environment:
+      LISTEN_ADDR: 0.0.0.0
+      PORT: 20211
+      GRAPHQL_PORT: 20212
+    mem_limit: 512m
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: "2"}
+    # The heat gate starts it when the CPU is calm after boot (see docs/09-heat-gate.md in the Jellyfin project), so Docker must not.
+    restart: "no"
+volumes:
+  netalertx_data:
