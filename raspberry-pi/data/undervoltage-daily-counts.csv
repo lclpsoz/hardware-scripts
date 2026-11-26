@@ -1,0 +1,11 @@
+date,events,source,notes
+2026-11-17,7,kernel log,from 13:25; includes 3 boot events
+2026-11-18,2,kernel log,
+2026-11-19,6,kernel log,
+2026-11-20,5,kernel log,3 caused by the investigation's own queries
+2026-11-21,2,flight recorder,from 18:15 (recorder installed 20 Nov); the doc counted 7 in the 24 h to 22 Nov 12:10
+2026-11-22,20,flight recorder,12 of them from backup experiments at 12:19-12:37; about 8 otherwise
+2026-11-23,16,flight recorder,15 light 1 load
+2026-11-24,14,flight recorder,12 before the changes (DEEP_SLEEP on 16:30, NetAlertX cap 0.25 at 16:34; the 16:21 one probably from my docker commands) and 2 after (both idle)
+2026-11-25,11,flight recorder,first full day after the changes; 6 idle 3 burst 2 mid; 2 of the bursts at 00:00
+2026-11-26,2,flight recorder,until 00:06 (partial); both midnight bursts

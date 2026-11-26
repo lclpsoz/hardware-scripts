@@ -81,7 +81,7 @@ Upstream check: the subagent read upstream `main` on 20 Nov, and `lang()` has no
 
 | Factor | Evidence | Effect |
 | --- | --- | --- |
-| CPU limit of half a core (`cpus: "0.5"`, added for the power problem) | Throttled in **63%** of scheduler periods since start (433,873 of 694,212). In a quiet 30-s sample, 66%. | Page rendering and the backend share half a core. A burst uses up the quota in a few ms, then everything in the container waits up to 87 ms. |
+| CPU limit of half a core (`cpus: "0.5"`, added for the power problem; lowered to `"0.25"` on 24 Nov, see [01](01-undervoltage.md)) | Throttled in **63%** of scheduler periods since start (433,873 of 694,212). In a quiet 30-s sample, 66%. | Page rendering and the backend share half a core. A burst uses up the quota in a few ms, then everything in the container waits up to 87 ms. |
 | CPU pinned at 600 MHz (powersave governor) | | Everything runs at half speed |
 | Python startup under the limit | ARP scan plugin started at 20:00:50, its script began at 20:01:01 (11 s). Internet check took 8 s to start. | Each scheduled cycle takes about 40 s |
 | `LOG_LEVEL='verbose'` | `app.log` is 3.2 MB in RAM | Extra CPU for log lines nobody reads |

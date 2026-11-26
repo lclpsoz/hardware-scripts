@@ -1,6 +1,6 @@
 services:
   netalertx:
-    cpus: "0.5"
+    cpus: "0.25"
     container_name: netalertx
     image: jokobsk/netalertx:latest
     network_mode: host
