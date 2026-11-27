@@ -1,0 +1,13 @@
+# power supply test, label=generic, tests=idle,cpu,sd,net-rx,net-tx,dns,busy, 2026-11-26T13:41:46-03:00
+SNAP,label=generic,time=2026-11-26T13:41:47-03:00,boot=2026-11-20 21:53:13,governor=powersave,mhz=600,temp_c=48,throttled=0x50000,uv_now=0,events_this_boot=81,events_last_24h=14,events_first_10min_of_boot=2,load=0.25/0.21/0.18,usb=3
+CHECK,ok=yes,load1=0.25,busy_jobs=none,free_mb=51643,uv_now=0
+RESULT,test=idle,planned_s=600,ran_s=600,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=49,cpu_busy_pct=5,sd_write_mb=7,sd_read_mb=0,eth_rx_mb=2,eth_tx_mb=2,throttled=0x50000
+RESULT,test=cpu1,planned_s=60,ran_s=33,result=UNDERVOLTAGE,first_uv_s=33,events=1,uv_s=6,journal_events=1,peak_mhz=600,max_temp_c=51,cpu_busy_pct=29,sd_write_mb=1,sd_read_mb=0,eth_rx_mb=0,eth_tx_mb=0,throttled=0x50000
+RESULT,test=sd,planned_s=60,ran_s=5,result=UNDERVOLTAGE,first_uv_s=5,events=1,uv_s=5,journal_events=1,peak_mhz=600,max_temp_c=50,cpu_busy_pct=7,sd_write_mb=65,sd_read_mb=6,eth_rx_mb=0,eth_tx_mb=0,throttled=0x50000
+RESULT,test=net-rx,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=49,cpu_busy_pct=5,sd_write_mb=1,sd_read_mb=0,eth_rx_mb=0,eth_tx_mb=0,throttled=0x50000
+RESULT,test=net-tx,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=48,cpu_busy_pct=5,sd_write_mb=1,sd_read_mb=0,eth_rx_mb=0,eth_tx_mb=0,throttled=0x50000
+DNS,test=dns,sent=684,answered=684,timeouts=0,servfail=0,p50_ms=3.0,p95_ms=48.2,max_ms=128.0
+RESULT,test=dns,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=49,cpu_busy_pct=7,sd_write_mb=2,sd_read_mb=0,eth_rx_mb=0,eth_tx_mb=0,throttled=0x50000
+RESULT,test=busy,planned_s=60,ran_s=2,result=UNDERVOLTAGE,first_uv_s=2,events=1,uv_s=6,journal_events=1,peak_mhz=600,max_temp_c=50,cpu_busy_pct=58,sd_write_mb=25,sd_read_mb=0,eth_rx_mb=0,eth_tx_mb=0,throttled=0x50000
+SNAP,label=generic-end,time=2026-11-26T14:00:18-03:00,boot=2026-11-20 21:53:13,governor=powersave,mhz=600,temp_c=49,throttled=0x50000,uv_now=0,events_this_boot=84,events_last_24h=17,events_first_10min_of_boot=2,load=0.14/0.21/0.20,usb=3
+DNS,test=busy,sent=684,answered=684,timeouts=0,servfail=0,p50_ms=3.1,p95_ms=47.3,max_ms=121.1

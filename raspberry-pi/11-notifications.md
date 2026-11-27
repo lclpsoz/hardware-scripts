@@ -114,6 +114,7 @@ Other relevant things I considered and left out on purpose: per-minute packet lo
 - **No messages at all:** open `http://ntfy.lan/v1/health` in the phone's browser. If that fails, the phone is not using Pi-hole for DNS or is off the home network.
 - **Messages delayed:** battery optimization on the phone (step 4 above).
 - **`Pi alerts are not reporting` from the laptop:** `docker ps` and `docker logs alerts` on the Pi.
+- **`alerts` or `focus` and Pi-hole's password:** both read `cli_pw` from Pi-hole's folder, mounted read-only at `/run/pihole`. Pi-hole deletes the file when it stops and writes a new one when it starts, so a Pi-hole restart only makes the API check fail until it is back. If `~/pihole/etc-pihole/cli_pw` is ever a directory, `rmdir` it and restart Pi-hole.
 
 ## Added 2026-11-22
 

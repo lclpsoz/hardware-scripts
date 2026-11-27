@@ -99,6 +99,8 @@ This folder holds:
 | [09-encrypted-dns.md](09-encrypted-dns.md) | Encrypted upstream DNS: pros, cons, options, draft |
 | [10-ad-blocking.md](10-ad-blocking.md) | Blocking status, list comparison, what DNS can't block |
 | [11-notifications.md](11-notifications.md) | ntfy push alerts: what you get, phone setup, how it is built |
+| [16-power-supply-tests.md](16-power-supply-tests.md) | Test sequence for the generic supply against the official one, with pass criteria and the swap steps |
+| [scripts/psu-test.sh](scripts/psu-test.sh) | Runs that sequence from the laptop (uses `psu-test-pi.sh` and `psu-dns-load.py`) |
 | [laptop/](laptop/README.md) | Laptop-side services (daily backup, more later) with a shared framework |
 | [PENDING.md](PENDING.md) | **What is still open**, by priority, with what each item waits for |
 | [CHANGES.md](CHANGES.md) | Everything changed on the Pi, with undo |
