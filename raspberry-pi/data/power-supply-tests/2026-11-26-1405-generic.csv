@@ -1,0 +1,6 @@
+# power supply test, label=generic, tests=net-rx,net-tx, 2026-11-26T14:05:09-03:00
+SNAP,label=generic,time=2026-11-26T14:05:11-03:00,boot=2026-11-20 21:53:13,governor=powersave,mhz=600,temp_c=48,throttled=0x50000,uv_now=0,events_this_boot=84,events_last_24h=17,events_first_10min_of_boot=2,load=0.35/0.29/0.22,usb=3
+CHECK,ok=yes,load1=0.35,busy_jobs=none,free_mb=51639,uv_now=0
+RESULT,test=net-rx,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=52,cpu_busy_pct=28,sd_write_mb=2,sd_read_mb=0,eth_rx_mb=665,eth_tx_mb=18,throttled=0x50000
+RESULT,test=net-tx,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=51,cpu_busy_pct=15,sd_write_mb=1,sd_read_mb=0,eth_rx_mb=3,eth_tx_mb=632,throttled=0x50000
+SNAP,label=generic-end,time=2026-11-26T14:08:27-03:00,boot=2026-11-20 21:53:13,governor=powersave,mhz=600,temp_c=50,throttled=0x50000,uv_now=0,events_this_boot=84,events_last_24h=17,events_first_10min_of_boot=2,load=0.37/0.38/0.28,usb=3

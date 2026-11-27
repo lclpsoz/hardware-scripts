@@ -1,0 +1,16 @@
+# power supply test, label=official, tests=idle,cpu,sd,net-rx,net-tx,dns,busy, 2026-11-26T14:35:39-03:00
+SNAP,label=official,time=2026-11-26T14:35:40-03:00,boot=2026-11-26 14:15:09,governor=powersave,mhz=600,temp_c=49,throttled=0x0,uv_now=0,events_this_boot=0,events_last_24h=0,events_first_10min_of_boot=0,load=0.27/0.44/0.34,usb=3
+CHECK,ok=yes,load1=0.25,busy_jobs=none,free_mb=51644,uv_now=0
+RESULT,test=idle,planned_s=600,ran_s=600,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=49,cpu_busy_pct=4,sd_write_mb=6,sd_read_mb=4,eth_rx_mb=2,eth_tx_mb=2,throttled=0x0
+RESULT,test=cpu1,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=52,cpu_busy_pct=29,sd_write_mb=1,sd_read_mb=1,eth_rx_mb=0,eth_tx_mb=0,throttled=0x0
+RESULT,test=cpu2,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=55,cpu_busy_pct=52,sd_write_mb=1,sd_read_mb=0,eth_rx_mb=0,eth_tx_mb=0,throttled=0x0
+RESULT,test=cpu3,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=59,cpu_busy_pct=75,sd_write_mb=1,sd_read_mb=0,eth_rx_mb=0,eth_tx_mb=0,throttled=0x0
+RESULT,test=cpu4,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=62,cpu_busy_pct=94,sd_write_mb=1,sd_read_mb=1,eth_rx_mb=0,eth_tx_mb=0,throttled=0x0
+RESULT,test=sd,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=54,cpu_busy_pct=6,sd_write_mb=578,sd_read_mb=576,eth_rx_mb=0,eth_tx_mb=0,throttled=0x0
+RESULT,test=net-rx,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=54,cpu_busy_pct=28,sd_write_mb=1,sd_read_mb=0,eth_rx_mb=653,eth_tx_mb=18,throttled=0x0
+RESULT,test=net-tx,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=53,cpu_busy_pct=17,sd_write_mb=2,sd_read_mb=2,eth_rx_mb=3,eth_tx_mb=650,throttled=0x0
+DNS,test=dns,sent=684,answered=684,timeouts=0,servfail=0,p50_ms=3.0,p95_ms=48.6,max_ms=255.4
+RESULT,test=dns,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=51,cpu_busy_pct=5,sd_write_mb=1,sd_read_mb=0,eth_rx_mb=0,eth_tx_mb=0,throttled=0x0
+DNS,test=busy,sent=684,answered=683,timeouts=1,servfail=0,p50_ms=77.5,p95_ms=207.3,max_ms=374.2
+RESULT,test=busy,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=600,max_temp_c=59,cpu_busy_pct=72,sd_write_mb=578,sd_read_mb=577,eth_rx_mb=642,eth_tx_mb=16,throttled=0x0
+SNAP,label=official-end,time=2026-11-26T15:01:13-03:00,boot=2026-11-26 14:15:09,governor=powersave,mhz=600,temp_c=53,throttled=0x0,uv_now=0,events_this_boot=0,events_last_24h=0,events_first_10min_of_boot=0,load=1.62/1.37/1.04,usb=3

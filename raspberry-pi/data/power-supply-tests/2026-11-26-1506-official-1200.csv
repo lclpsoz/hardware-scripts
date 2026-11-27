@@ -1,0 +1,10 @@
+# power supply test, label=official-1200, tests=cpu,busy, 2026-11-26T15:06:59-03:00
+SNAP,label=official-1200,time=2026-11-26T15:07:00-03:00,boot=2026-11-26 14:15:09,governor=ondemand,mhz=1000,temp_c=50,throttled=0x0,uv_now=0,events_this_boot=0,events_last_24h=0,events_first_10min_of_boot=0,load=0.15/0.48/0.73,usb=3
+CHECK,ok=yes,load1=0.15,busy_jobs=none,free_mb=51639,uv_now=0
+RESULT,test=cpu1,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=1200,max_temp_c=59,cpu_busy_pct=27,sd_write_mb=2,sd_read_mb=2,eth_rx_mb=0,eth_tx_mb=0,throttled=0x0
+RESULT,test=cpu2,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=1200,max_temp_c=68,cpu_busy_pct=51,sd_write_mb=1,sd_read_mb=0,eth_rx_mb=0,eth_tx_mb=0,throttled=0x0
+RESULT,test=cpu3,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=1200,max_temp_c=77,cpu_busy_pct=75,sd_write_mb=1,sd_read_mb=0,eth_rx_mb=0,eth_tx_mb=0,throttled=0x0
+RESULT,test=cpu4,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=1200,max_temp_c=83,cpu_busy_pct=95,sd_write_mb=1,sd_read_mb=0,eth_rx_mb=0,eth_tx_mb=0,throttled=0x20000
+DNS,test=busy,sent=684,answered=683,timeouts=1,servfail=0,p50_ms=95.9,p95_ms=250.1,max_ms=389.0
+RESULT,test=busy,planned_s=60,ran_s=60,result=pass,first_uv_s=-,events=0,uv_s=0,journal_events=0,peak_mhz=1200,max_temp_c=79,cpu_busy_pct=62,sd_write_mb=578,sd_read_mb=576,eth_rx_mb=652,eth_tx_mb=17,throttled=0x20000
+SNAP,label=official-1200-end,time=2026-11-26T15:14:52-03:00,boot=2026-11-26 14:15:09,governor=ondemand,mhz=1000,temp_c=65,throttled=0x20000,uv_now=0,events_this_boot=0,events_last_24h=0,events_first_10min_of_boot=0,load=1.75/1.81/1.27,usb=3

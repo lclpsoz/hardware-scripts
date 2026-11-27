@@ -11,11 +11,21 @@ services:
     env_file: config.env            # NTFY_TOPIC (secret, not in the repo)
     environment:
       TZ: America/Sao_Paulo
+      PIHOLE_PW_FILE: /run/pihole/cli_pw
       NTFY_URL: http://127.0.0.1:2586
     volumes:
       - ./alerts.py:/app/alerts.py:ro
       - ./data:/data                                                   # state and heartbeat
-      - /home/lclpsoz/pihole/etc-pihole/cli_pw:/run/secrets/pihole_cli_pw:ro   # Pi-hole API password
+      # Pi-hole's folder, read-only, for the API password in cli_pw. The folder, not
+      # the file: Pi-hole writes cli_pw anew at each start, so a file mount failed when
+      # this container started first (boot or Docker restart, 26 Nov) and kept the old
+      # file after a Pi-hole restart. The folder always exists and shows the live file.
+      - type: bind
+        source: /home/lclpsoz/pihole/etc-pihole
+        target: /run/pihole
+        read_only: true
+        bind:
+          create_host_path: false
       - /var/log/uv-flight:/uv-flight:ro                               # flight recorder events
       - /home/lclpsoz/ops-state:/ops-state:ro                          # last-backup.json from the laptop
     read_only: true
