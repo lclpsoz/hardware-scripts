@@ -1,0 +1,26 @@
+# Runs the price tracker on the Pi. Deployed to ~/prices (code, data/, out/ and the secret
+# config.local.toml live in that folder). Docs: docs/03-deploy-pi.md
+services:
+  prices:
+    container_name: prices
+    image: python:3.13-alpine
+    network_mode: host              # reaches ntfy on 127.0.0.1:2586
+    user: "1000:1000"
+    working_dir: /app
+    command: ["python", "-u", "-m", "pricetracker", "--schedule"]
+    environment:
+      TZ: America/Sao_Paulo
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./app:/app                  # code, catalogs.toml, legacy/, data/, out/, config.local.toml
+      - /usr/share/zoneinfo:/usr/share/zoneinfo:ro
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 64m
+    cpus: "0.25"
+    logging:
+      driver: json-file
+      options:
+        max-size: 1m
+        max-file: "2"
+    restart: unless-stopped

@@ -7,7 +7,7 @@
 # contains private data: Pi-hole history, NetAlertX device list, TLS keys, password hashes).
 #
 # What is saved (streamed over ssh, so nothing large lands on the SD card):
-#   pi-home.tar.zst          compose projects (pihole, netalertx, beszel, proxy, netq, steps) with their data,
+#   pi-home.tar.zst          compose projects (pihole, netalertx, beszel, proxy, netq, steps, prices) with their data,
 #                            plus ~/.ssh/authorized_keys and shell files. In a FULL backup Pi-hole's databases
 #                            are consistent SQLite snapshots (etc-pihole/.bk/), not live files; a LIGHT backup
 #                            leaves them out (see below).
@@ -78,12 +78,15 @@ fi
 
 echo "-- 2/6 home directory projects and Pi-hole data"
 # Live database files are skipped; in a FULL backup the snapshots in etc-pihole/.bk replace them.
+# Same for prices: the live prices.db is skipped, prices/app/data/snapshot/prices.db (written by the
+# container after every fetch) is the consistent copy.
 EXCL="--exclude=pihole/etc-pihole/gravity.db --exclude=pihole/etc-pihole/gravity_old.db \
   --exclude=pihole/etc-pihole/pihole-FTL.db --exclude=pihole/etc-pihole/pihole-FTL.db-shm \
-  --exclude=pihole/etc-pihole/pihole-FTL.db-wal --exclude=pihole/etc-pihole/listsCache"
+  --exclude=pihole/etc-pihole/pihole-FTL.db-wal --exclude=pihole/etc-pihole/listsCache \
+  --exclude=prices/app/data/prices.db --exclude=prices/app/out --exclude=prices/app/.git"
 if [ "$MODE" = light ]; then EXCL="$EXCL --exclude=pihole/etc-pihole/.bk"; fi
 lo "tar cf - -C /home/lclpsoz $EXCL \
-  pihole netalertx beszel/docker-compose.yml proxy netq dnsproxy ntfy alerts steps ops-state .ssh/authorized_keys .bashrc .profile \
+  pihole netalertx beszel/docker-compose.yml proxy netq dnsproxy ntfy alerts steps prices ops-state .ssh/authorized_keys .bashrc .profile \
   | nice -n 19 zstd -1 -T1 -c" | rx > "$DEST/pi-home.tar.zst"
 cleanup
 

@@ -13,6 +13,7 @@ Set up 2026-11-20. Every service on the Pi now has a short name. Open **http://h
 | [ntfy.lan](http://ntfy.lan) | Push notifications server ([11-notifications.md](11-notifications.md)) | 2586, localhost only |
 | [steps.lan](http://steps.lan) | Sitting reminders: timer, snooze, daily stats and settings ([12-sedentary-reminders.md](12-sedentary-reminders.md)) | 8097, LAN |
 | [focus.lan](http://focus.lan) | Open a blocked site on the work laptop for a few minutes ([15-focus-blocking.md](15-focus-blocking.md)) | 8095, LAN |
+| [prices.lan](http://prices.lan) | Kabum SSD, HDD, pen drive and monitor price changes, newest first, and price plots. The `prices` container fetches one catalog every 20-40 minutes in turn; the proxy serves its page ([pi/prices/](pi/prices/README.md)) | 80 (proxy), the container has no port |
 | [jellyfin.lan:8096](http://jellyfin.lan:8096) | Jellyfin media server. It runs on the main laptop, not the Pi: Pi-hole only gives the name (a DNS record pointing at the laptop), so video goes straight from the laptop to the player and never through the Pi. Needs the port in the address. Shows the Jellyfin icon on home.lan. Dead when the laptop or the container is off | 8096 on the laptop |
 | `router.lan` | The ISP router (192.168.0.1) | 80 on the router |
 

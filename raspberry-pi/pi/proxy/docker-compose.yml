@@ -19,6 +19,7 @@ services:
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ./www:/srv/home:ro
+      - ~/prices/app/out:/srv/prices:ro   # price tracker page, docs: ~/prices
     tmpfs:
       - /tmp
       - /var/cache/nginx
