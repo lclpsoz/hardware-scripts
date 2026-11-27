@@ -18,6 +18,7 @@ Messages are split by kind, one ntfy topic each, so the phone can give each its 
 | `<base>` (the alerts topic) | Pi | undervoltage, flight recorder, memory, CPU temperature, SD card, reboot, a service stopped answering, Pi-hole messages, updates, blocklists and blocking, the alerts watchdog |
 | `<base>-network` | Network | Pi-hole DNS down, internet quality, encrypted DNS, netq stopped, weak laptop Wi-Fi, laptop speed test, weekly summary, new and missing devices (NetAlertX) |
 | `<base>-backup` | Backup | daily backup OK or failed, backup older than 36 h |
+| `<base>-prices` | Prices | an SSD that goes below R$ 1 per GB at Kabum, from the `prices` container (all other price changes are only on http://prices.lan) ([pi/prices/](pi/prices/README.md)) |
 | `<steps topic>` (in `~/steps/config.env`) | Steps | sitting reminders, moved, snoozed, snooze ended |
 | `<steps topic>-phone` | Street phone | street phone battery low, street phone silent |
 
@@ -59,6 +60,21 @@ Every message carries an `Icon` header, so the phone shows a coloured icon at th
 2. In the app: Settings → **Default server** or Add subscription → "Use another server", and enter `http://ntfy.lan`.
 3. Subscribe to each topic in the [Topics](#topics) table. The base topic is the channel's secret and is **not in this repo**: it is in `~/alerts/config.env` on the Pi (`NTFY_TOPIC=`) and in `~/.config/pi-ops/config` on the laptop; the steps topic is in `~/steps/config.env`. Add the suffix by hand (for example `-network`). After subscribing, open each subscription's settings and set a **display name** (Pi, Network, Backup, Steps, Street phone). Android then groups the messages of each under that name.
 4. Android: allow the app to run in the background and turn off battery optimization for it. The app keeps one connection open to the server; without that permission Android delays messages.
+
+### Add a topic to the phone with one tap
+
+A topic cannot be pushed to the phone by itself: the app has to subscribe. To avoid typing the
+secret topic, send a notification to a topic that is already subscribed (for example the `<base>`
+one) whose tap action is an `ntfy://` link. The link opens the app and asks to subscribe:
+
+```
+base=$(grep -E '^NTFY_TOPIC=' ~/alerts/config.env | cut -d= -f2- | tr -d '"')    # on the Pi
+link="ntfy://ntfy.lan/${base}-prices?secure=false&display=Prices"   # secure=false: plain http server
+curl http://127.0.0.1:2586/$base -H "Title: Prices: tap to subscribe" -H "Click: $link" \
+  -H "Actions: view, Subscribe to Prices, $link, clear=true" -d "Tap to add the topic in the ntfy app."
+```
+
+`secure=false` is required because `ntfy.lan` has no HTTPS; the parameter is NOT called `insecure` (the first `-prices` link on 2026-11-26 used that name, the app subscribed over HTTPS and showed a warning with "reconnecting"; if that happens, unsubscribe the broken entry and tap a corrected link). `display=` sets the name shown in the app. Used for `-prices`.
 
 **Limits:** the server is only reachable on the home network (the name `ntfy.lan` comes from Pi-hole). Away from home you get nothing until Tailscale or similar is set up ([PENDING.md](PENDING.md)). Anyone on the LAN who knows the topic can read and publish, so it is a long random string.
 
