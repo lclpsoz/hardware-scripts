@@ -24,3 +24,10 @@ python3 -I "$HERE/probe.py" | while IFS=$'\t' read -r kind a b c d; do
     NOTIFY) notify "$a" "$b" "${c:-3}" "${d:-}" network wifi ;;
   esac
 done
+
+# Every 30 min: send NetAlertX's device list to the Pi (for the focus "new device" alert). Never fails the round.
+last=$(state_get known_export_ts 2>/dev/null || echo 0)
+if [ $(( $(date +%s) - ${last:-0} )) -ge 1800 ]; then
+  state_set known_export_ts "$(date +%s)"
+  bash "$HERE/../netalertx/export-known-devices.sh" || true
+fi

@@ -26,6 +26,19 @@ The deny rules (exact text in [pi/focus/setup-groups.sh](pi/focus/setup-groups.s
 | focus-uol | uol.com.br, uol.com, bol.com.br, imguol.com, imguol.com.br |
 | focus-bbc | bbc.com, bbc.co.uk, bbci.co.uk, bbcimg.co.uk |
 
+## Watching it (alerts)
+
+Added 2026-11-27, after the laptop came back from a reconnect with another address (.2 instead of .9) and Reddit opened. The `alerts` container ([11](11-notifications.md)) runs `check_focus` every 2 minutes and sends to the **Network** topic. Devices are told apart by **MAC, never by IP**.
+
+**Where "known" comes from: NetAlertX.** NetAlertX (on the laptop since 26 Nov) holds every device with its name and group. [laptop/services/netalertx/export-known-devices.sh](laptop/services/netalertx/export-known-devices.sh) copies MAC, name and group (no IPs) to `~/ops-state/known-devices.json` on the Pi; `netprobe` runs it every 30 min while the laptop is on. The alerts container reads that file. Name a new device in NetAlertX and it is known from the next export. The work laptop is the device in NetAlertX group **Work** (`FOCUS_LAPTOP_GROUP`).
+
+- **A new device reached a blocked site.** A device whose MAC is not in NetAlertX got an *answer* (not a block) for a focus domain. One alert per MAC per day. Without the file (laptop never exported) this alert stays off. The work laptop is never reported, because its own block is by MAC (below).
+- **The work laptop is not using the Pi's DNS.** Pi-hole has seen no lookup from the laptop's MAC for 30 min during work hours (weekdays 9-18); after 10 min of that you get one alert, and a "Resolved" message later. It also catches the laptop being on another network.
+
+Optional settings in `~/alerts/config.env` (not in the repo): `FOCUS_KNOWN` (extra IPs or MACs to ignore), `FOCUS_WORK_HOURS`, `FOCUS_SILENT_MIN`. Limits: lookups the router relays arrive as the router (.1) and cannot be told apart; the NetAlertX list is only as fresh as the last export, so a device added while the laptop is off can alert once.
+
+**The block is by MAC too (2026-11-27).** Pi-hole accepts a MAC as a client. The laptop's MAC is a client in `Default` plus the four focus groups, next to the old IP entry, so the rules follow the laptop to any address. This also stops a "fixed" Private Wi-Fi address from mattering to the router: no reservation is needed. If the MAC ever changes (forgetting the network, rotating address, new OS install) the block stops until the new MAC is added: run `FOCUS_CLIENT_MAC=<mac> bash ~/focus/setup-groups.sh`. The IP entry for .9 is stale now (the router gave .9 to a smart bulb); it is harmless.
+
 ## Using it
 
 - Open http://focus.lan (also a card on home.lan), press 5, 10 or 30 min next to a site. It shows the time left and a "Block now" button.
@@ -39,7 +52,7 @@ With a temporary test client (since removed): the Reddit rule answered `0.0.0.0`
 ## Known gaps
 
 1. **The IPv6 path.** The router relays some of the laptop's DNS over IPv6, and Pi-hole then logs it as 192.168.0.1 (shared with phones), so a per-IP rule does not see it. Over the last 3 days about 45% of Reddit and Globo lookups came from .1 (not all of it the laptop). Until that is closed, Reddit may still load when the laptop uses the IPv6 resolver. Fix options, from least to most invasive: (a) on the laptop, ignore the IPv6 DNS from the router (`nmcli connection modify <wifi> ipv6.ignore-auto-dns yes`, then reconnect); (b) turn off the router's IPv6 DNS advertisement (see [02](02-pihole.md)); (c) block these names for .1 as well, which would also block them on phones.
-2. **The laptop's address.** The rule is tied to 192.168.0.9. If the router hands the laptop another address, the rules stop applying. Reserve .9 for the laptop's MAC in the router (the laptop uses a private, random MAC per network, so reserve the one it uses at home).
+2. **The laptop's address (solved by MAC on 2026-11-27).** The rule was tied to 192.168.0.9 only. **This happened on 2026-11-27:** after a reconnect the router gave the laptop .2 and Reddit opened (same MAC, so "Private Wi-Fi address: Fixed" is on and the MAC is stable on this network). If the router hands the laptop another address, the rules stop applying. Reserve .9 for the laptop's MAC in the router (the laptop uses a private, random MAC per network, so reserve the one it uses at home).
 3. **Away from home** the laptop does not use Pi-hole, so nothing is blocked.
 4. **DNS-over-HTTPS in the browser** would bypass all of it. Keep it off on the work laptop.
 

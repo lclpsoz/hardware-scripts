@@ -28,6 +28,7 @@ import struct
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 NTFY_URL = os.environ.get("NTFY_URL", "http://127.0.0.1:2586").rstrip("/")
@@ -40,10 +41,11 @@ ICON_BASE = os.environ.get("NTFY_ICON_BASE", "http://ntfy.lan/icons").rstrip("/"
 ICON_BY_KEY = {"svc:Pi-hole DNS": "pihole", "pihole_api": "pihole", "gravity_old": "pihole",
                "pihole_blocking_off": "pihole", "internet": "internet", "forwarder": "internet",
                "netq:stale": "internet", "laptop:wifi": "wifi", "mem": "health", "temp": "health",
-               "disk": "health", "flight_recorder": "power", "backup_age": "backup"}
+               "disk": "health", "flight_recorder": "power", "backup_age": "backup",
+               "focus:silent": "devices"}
 ICON_BY_TITLE = (("Pi-hole", "pihole"), ("Undervoltage", "power"), ("Pi rebooted", "health"),
                  ("Weekly internet", "internet"), ("Resolved", "resolved"))
-NETWORK_KEYS = {"svc:Pi-hole DNS", "internet", "forwarder", "netq:stale", "laptop:wifi"}
+NETWORK_KEYS = {"svc:Pi-hole DNS", "internet", "forwarder", "netq:stale", "laptop:wifi", "focus:silent"}
 INTERVAL = int(os.environ.get("ALERTS_INTERVAL", "60"))
 STATE_FILE = os.environ.get("ALERTS_STATE", "/data/state.json")
 HEARTBEAT_FILE = os.environ.get("ALERTS_HEARTBEAT", "/data/heartbeat")
@@ -54,10 +56,19 @@ BACKUP_STAMP = os.environ.get("BACKUP_STAMP", "/ops-state/last-backup.json")
 UV_EVENTS = os.environ.get("UV_EVENTS", "/uv-flight/events.jsonl")
 BACKUP_MAX_AGE_H = float(os.environ.get("BACKUP_MAX_AGE_H", "36"))
 DRY = "--selftest" in sys.argv
+# Focus blocking watch (docs: raspberry-pi/15-focus-blocking.md). Addresses and MACs live in config.env, not in the repo.
+# "Known" devices come from NetAlertX (the laptop exports them to KNOWN_FILE); the work laptop is the one in group FOCUS_LAPTOP_GROUP.
+KNOWN_FILE = os.environ.get("KNOWN_FILE", "/ops-state/known-devices.json")
+FOCUS_LAPTOP_GROUP = os.environ.get("FOCUS_LAPTOP_GROUP", "Work")
+FOCUS_KNOWN = [x.strip().lower() for x in os.environ.get("FOCUS_KNOWN", "").split(",") if x.strip()]   # extra IPs or MACs allowed
+FOCUS_WORK_HOURS = os.environ.get("FOCUS_WORK_HOURS", "9-18")      # weekdays, local time, "start-end"
+FOCUS_SILENT_MIN = int(os.environ.get("FOCUS_SILENT_MIN", "30"))   # laptop quiet this long in work hours = alert
+FOCUS_DOMAINS = ("*reddit*", "*redd.it", "*globo.com", "*glbimg.com", "*uol.com.br", "*bbc.co.uk", "*bbc.com")
 
 # Priorities in ntfy: 1 min, 2 low (silent), 3 default, 4 high, 5 urgent
 STATE = {"p": {}, "pihole_seen": [], "uv_offset": None, "uv_last": 0, "uv_suppressed": 0,
-         "boot_id": None, "first_seen": None, "versions": {}}
+         "boot_id": None, "first_seen": None, "versions": {},
+         "focus_checked": None, "focus_day": None, "focus_alerted": []}
 _dirty = False
 _outbox = []          # notifications that could not be delivered yet
 _results = []         # for --selftest
@@ -470,7 +481,104 @@ def check_pihole_api():
         pass
 
 
-CHECKS = [check_services, check_netq, check_laptop_wifi, check_weekly, check_system, check_flight_recorder, check_backup, check_pihole_api]
+_focus_next = 0.0
+_focus_since = None
+
+
+def pihole_login():
+    pw = open(PIHOLE_PW_FILE).read().strip()
+    req = urllib.request.Request(PIHOLE_URL + "/api/auth", data=json.dumps({"password": pw}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return {"sid": json.load(r)["session"]["sid"]}
+
+
+def pihole_logout(h):
+    try:
+        urllib.request.urlopen(urllib.request.Request(PIHOLE_URL + "/api/auth", headers=h, method="DELETE"), timeout=5).close()
+    except (OSError, urllib.error.URLError):
+        pass
+
+
+def work_hours_now():
+    t = time.localtime()
+    a, b = (int(x) for x in FOCUS_WORK_HOURS.split("-"))
+    return t.tm_wday < 5 and a <= t.tm_hour < b
+
+
+def check_focus():
+    """Two watches on the focus-blocking set-up. Devices are told apart by MAC, never by IP (the router hands out
+    other addresses after a reconnect). Known devices = NetAlertX's list, exported by the laptop.
+    1. the work laptop (NetAlertX group FOCUS_LAPTOP_GROUP) sends no DNS to the Pi for FOCUS_SILENT_MIN in work hours:
+       it is off, on another network, or using other DNS, so the block does not apply;
+    2. a device whose MAC is not known gets an ANSWER (not a block) for a focus domain: one alert per MAC per day."""
+    global _focus_next
+    if now() < _focus_next and not DRY:
+        return
+    _focus_next = now() + 120
+    try:
+        known = {d["mac"].lower(): d for d in json.load(open(KNOWN_FILE)).get("devices", [])}
+    except (OSError, ValueError, KeyError):
+        known = {}                              # no list yet: the new-device watch stays off rather than shouting
+    laptop = next((m for m, d in known.items() if d.get("group") == FOCUS_LAPTOP_GROUP), "")
+    try:
+        h = pihole_login()
+    except (OSError, ValueError, KeyError, urllib.error.URLError):
+        return                                  # check_pihole_api already reports a failing login
+    try:
+        macs, last_q = {}, {}
+        try:
+            for d in get_json(PIHOLE_URL + "/api/network/devices?max_devices=100&max_addresses=4", headers=h).get("devices", []):
+                mac = (d.get("hwaddr") or "").lower()
+                last_q[mac] = d.get("lastQuery") or 0
+                for a in d.get("ips", []):
+                    macs[a.get("ip")] = mac
+        except (OSError, ValueError, KeyError, AttributeError):
+            return
+        # 1. laptop silent
+        if laptop:
+            quiet = (now() - last_q.get(laptop, 0)) / 60
+            observe("focus:silent", work_hours_now() and quiet > FOCUS_SILENT_MIN, "The work laptop is not using the Pi's DNS",
+                    f"No lookups from the work laptop for {quiet:.0f} min in work hours. It may be off or on another network, and "
+                    "then Reddit and the other focus sites are not blocked.", 3, after=600, tags=["no_entry"])
+        # 2. unknown device reaching a focus site
+        if not known:
+            return
+        since = STATE["focus_checked"] or now() - 300
+        until = now()
+        day = time.strftime("%Y-%m-%d")
+        if STATE["focus_day"] != day:
+            STATE["focus_day"], STATE["focus_alerted"] = day, []
+            dirty()
+        found = {}
+        for dom in FOCUS_DOMAINS:
+            r = get_json(f"{PIHOLE_URL}/api/queries?from={int(since)}&until={int(until)}&length=500&domain={urllib.parse.quote(dom)}", headers=h)
+            for x in r.get("queries", []):
+                if x.get("status") not in ("FORWARDED", "CACHE", "CACHE_STALE", "RETRIED", "RETRIED_DNSSEC"):
+                    continue
+                ip = (x.get("client") or {}).get("ip", "")
+                if ip in ("127.0.0.1", "::1"):
+                    continue                    # the Pi itself
+                mac = macs.get(ip, ip)          # no MAC in the table: judge by the IP
+                if mac in known or mac in FOCUS_KNOWN or ip.lower() in FOCUS_KNOWN:
+                    continue                    # includes the work laptop: its own block is by MAC in Pi-hole
+                found.setdefault(mac, set()).add(x.get("domain", ""))
+        for mac, doms in sorted(found.items()):
+            if mac in STATE["focus_alerted"]:
+                continue
+            STATE["focus_alerted"].append(mac)
+            _results.append(("event", "EVENT", mac))
+            notify("A new device reached a blocked site",
+                   f"A device that NetAlertX does not know (MAC {mac}) resolved {', '.join(sorted(doms)[:3])}. "
+                   "If it is yours, name it in NetAlertX (http://netalertx.lan, when the laptop is on). If it is the work laptop "
+                   "under a new MAC, change the MAC in the Pi-hole focus client.", 3, ["eyes"], "network", "devices")
+        STATE["focus_checked"] = until
+        dirty()
+    finally:
+        pihole_logout(h)
+
+
+CHECKS = [check_services, check_netq, check_laptop_wifi, check_weekly, check_system, check_flight_recorder, check_backup, check_pihole_api, check_focus]
 
 
 def heartbeat():
