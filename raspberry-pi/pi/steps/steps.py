@@ -165,6 +165,7 @@ stats = {}            # "YYYY-MM-DD" -> day record
 stats_dirty = False
 mins = {}             # minute (unix time, multiple of 60) -> [main phone, street phone, watch] steps in that minute; the merged value is the max
 mins_appended = 0
+watch_ups = deque()   # [unix time, newest watch minute] of every watch upload, last 24 h (tells when the watch data was alive)
 reports = deque()     # [unix time, counter value(, 1 if added by hand)] of every phone report, last 24 h
 pings = deque()       # [unix time, 1 if the phone answered else 0, round-trip ms or None, address tried] every presence ping, last 7 days
 battery_log = deque()   # [unix time, percent, 1 if charging] of every upload from the street phone, last 14 days
@@ -263,6 +264,14 @@ def compact_reports():
         log("reports not compacted:", e)
 
 
+def append_watch_up(rec):
+    try:
+        with open(os.path.join(DATA, "watch_ups.jsonl"), "a") as f:
+            f.write(json.dumps(rec) + "\n")
+    except OSError as e:
+        log("watch upload not saved:", e)
+
+
 def append_min(m, i, v):
     """One line per change to a minute: [minute, source, steps]; the last line for a minute and source wins."""
     global mins_appended
@@ -312,6 +321,21 @@ def load():
     wj = read_json("watch.json")
     if isinstance(wj, dict):
         S["watch"].update({k: wj[k] for k in ("through", "uploaded_at") if isinstance(wj.get(k), (int, float))})
+    try:
+        with open(os.path.join(DATA, "watch_ups.jsonl")) as f:
+            for line in f:
+                try:
+                    x = json.loads(line)
+                    if isinstance(x, list) and len(x) == 2 and x[0] >= time.time() - KEEP_REPORTS_H * 3600:
+                        watch_ups.append(x)
+                except ValueError:
+                    pass
+        if watch_ups:                         # rewrite without the old lines
+            with open(os.path.join(DATA, "watch_ups.jsonl.tmp"), "w") as f:
+                f.writelines(json.dumps(x) + "\n" for x in watch_ups)
+            os.replace(os.path.join(DATA, "watch_ups.jsonl.tmp"), os.path.join(DATA, "watch_ups.jsonl"))
+    except OSError:
+        pass
     cut_m = time.time() - KEEP_MIN_H * 3600
     try:
         with open(os.path.join(DATA, "minutes.jsonl")) as f:
@@ -1048,6 +1072,10 @@ def add_watch(rows, through, t):
     W["through"] = max(W["through"], min(int(through), int(t) + 120))
     W["uploaded_at"] = t
     write_json("watch.json", W)
+    watch_ups.append([int(t), W["through"]])
+    append_watch_up(watch_ups[-1])
+    while watch_ups and watch_ups[0][0] < t - KEEP_REPORTS_H * 3600:
+        watch_ups.popleft()
     scan_walk(t)
     log("watch:", kept, "rows,", added, "steps added to the merged series, data through",
         time.strftime("%H:%M", time.localtime(W["through"])))
@@ -1233,6 +1261,22 @@ def presence_state(t):
                        "counter": S["street"]["last_n"], "battery": S["street"]["battery"], "plugged": S["street"]["plugged"], "steps_today": day(t).get("src", [0, 0, 0])[1]}}
 
 
+def minutes_view(hours, t):
+    """The merged per-minute series for the page: [minute, phone, street, watch, merged] for every minute with steps,
+    and the gaps where no source was alive (no phone report and no watch upload for a while). Caller holds the lock."""
+    t0 = t - hours * 3600
+    rows = [[m, *v, max(v)] for m, v in sorted(mins.items()) if t0 - 60 <= m <= t and max(v) > 0]
+    gap = 3 * max(SET["report_idle_s"], SET["watch_every_s"], 120)
+    alive = sorted([x[0] for x in reports if x[0] >= t0 - gap] + [x[0] for x in watch_ups if x[0] >= t0 - gap]
+                   + ([S["street"]["uploaded_at"]] if S["street"]["uploaded_at"] >= t0 - gap else []))
+    gaps, prev = [], t0
+    for a in alive + [t]:
+        if a - prev > gap:
+            gaps.append([max(prev, t0), a])
+        prev = max(prev, a)
+    return {"now": int(t), "hours": hours, "minutes": rows, "gaps": [[int(a), int(b)] for a, b in gaps], "gap_s": gap}
+
+
 def watch_state(t):
     W = S["watch"]
     up = W["uploaded_at"]
@@ -1248,14 +1292,21 @@ def sources_today(t):
 
 
 def window_info(t):
-    """Progress towards move_steps inside the rolling window, plus the pace over the last ~90 s (steps/min)."""
+    """Progress towards move_steps inside the rolling window, plus the pace (steps/min), from ALL sources: the merged
+    per-minute series for the window count, and for the pace the larger of the main phone's pace over the last ~90 s
+    (finer, from its counter) and the merged steps of the last 3 minutes (the watch only has whole minutes).
+    Only minutes after the last movement count, like the timer check."""
+    lo = -(-int(S["last_move"]) // 60) * 60
+    done = sum(max(r) for m, r in mins.items() if m >= lo and m + 60 > t - SET["move_window_s"] and m <= t)
     pace = None
     if len(samples) >= 2:
         last_t, last_n = samples[-1]
         ref = next(((a, b) for a, b in samples if last_t - a <= 90), None)
         if ref and last_t - ref[0] >= 10 and t - last_t <= 90:
             pace = round(max(0, last_n - ref[1]) / (last_t - ref[0]) * 60, 1)
-    done = (samples[-1][1] - samples[0][1]) if samples else 0
+    if t - data_age_ref() <= 150 or walk_active(t):          # a source is reporting fresh data
+        recent = sum(max(r) for m, r in mins.items() if m + 60 > t - 180 and m <= t) / 3
+        pace = round(max(pace or 0, recent), 1) if (pace is not None or recent or walk_active(t)) else None
     return {"win_steps": done, "win_goal": SET["move_steps"], "win_s": SET["move_window_s"], "pace_spm": pace,
             "goal_age_s": round(t - S["goal_t"]) if S["goal_t"] else None}
 
@@ -1434,6 +1485,10 @@ class H(BaseHTTPRequestHandler):
                         out.append(x)
                         last = x[0]
                 return self.reply(200, {"now": int(t), "hours": h, "samples": out})
+            if u.path == "/api/minutes":
+                h = max(1, min(24, int((q.get("hours") or [3])[0])))
+                with lock:
+                    return self.reply(200, minutes_view(h, time.time()))
             if u.path == "/api/pings":
                 h = max(1, min(KEEP_PINGS_H, int((q.get("hours") or [3])[0])))
                 t = time.time()

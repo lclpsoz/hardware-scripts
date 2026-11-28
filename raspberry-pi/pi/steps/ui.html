@@ -248,7 +248,7 @@
 
     <div class="row" id="pdRow" style="justify-content:space-between;margin-top:12px">
       <h2 style="margin:0">Phone data</h2>
-      <div class="seg" id="rng"><button data-h="1" class="on">1 h</button><button data-h="3">3 h</button><button data-h="12">12 h</button><button data-h="24">24 h</button></div>
+      <div class="seg" id="rng"><button data-h="1">1 h</button><button data-h="2" class="on">2 h</button><button data-h="3">3 h</button><button data-h="12">12 h</button><button data-h="24">24 h</button></div>
     </div>
 
     <h2>Steps per minute</h2>
@@ -268,13 +268,13 @@
       <div class="pg-chips"><div class="pg-chip"><small>Your pace</small><b id="pgP">–</b></div><div class="pg-chip"><small>Pace needed</small><b id="pgN">–</b></div><div class="pg-chip"><small>Steps to go</small><b id="pgL">–</b></div></div>
     </div>
 
-    <h2>When the phone reported</h2>
+    <h2>All steps: phone, street phone and watch</h2>
     <div class="card">
-      <svg id="rep" viewBox="0 0 480 160" width="100%" role="img" aria-label="Phone reports and step counter values"></svg>
-      <div class="legend"><span><i class="sw" style="background:var(--accent)"></i>one dot per report (the line is the phone's step counter)</span><span><i class="sw" style="border:2px solid var(--accent);background:none"></i>added by hand</span><span><i class="sw" style="background:var(--bad);opacity:.3"></i>no reports</span></div>
+      <svg id="rep" viewBox="0 0 480 160" width="100%" role="img" aria-label="Cumulative steps from all sources over time"></svg>
+      <div class="legend"><span><i class="sw" style="background:var(--text)"></i>counted (larger source per minute)</span><span><i class="sw" style="background:var(--accent)"></i>main phone</span><span><i class="sw" style="background:var(--away)"></i>street phone</span><span><i class="sw" style="background:var(--ok)"></i>watch</span><span><i class="sw" style="background:var(--bad);opacity:.3"></i>no source reporting</span></div>
       <div class="hint" id="repNote"></div>
       <div class="scroll" style="margin-top:8px"><table>
-        <thead><tr><th>Time</th><th class="n">Counter</th><th class="n">Steps since</th><th class="n">After</th></tr></thead>
+        <thead><tr><th>Minute</th><th class="n">Phone</th><th class="n">Street</th><th class="n">Watch</th><th class="n">Counted</th><th class="n">Total</th></tr></thead>
         <tbody id="recent"></tbody>
       </table></div>
     </div>
@@ -527,7 +527,7 @@ function renderPace(st) {
   const party = st.goal_age_s != null && st.goal_age_s < 30;
   const need = goal - ws, minp = goal * 60 / wins;
   const el = $('pg'); let cls = 'idle', v, sc = '', proj = ws, end = '';
-  const go = st.mode === 'watching';
+  const go = st.mode === 'watching' || st.walk.active;     // a Walk snoozes the timer but the pace is watched closely
   if (party) { cls = 'done'; v = 'Goal reached!'; sc = 'Sitting timer reset. Keep it up.';  }
   else if (!go) { v = 'Not watching right now'; sc = 'Pace tracking is back when the timer runs again.'; }
   else if (pace == null) { v = 'Waiting for steps'; sc = need + ' steps to go in ' + mmss(wins) + '. Walk and the pace shows up here.'; }
@@ -701,7 +701,7 @@ function drawPings(j) {
 }
 
 const NS = 'http://www.w3.org/2000/svg';
-let range = 1;
+let range = 2;
 function el(tag, attrs, parent, text) {
   const e = document.createElementNS(NS, tag);
   for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -764,55 +764,51 @@ function drawRate(j) {
   $('rateNote').textContent = bars.length ? total + ' steps over ' + Math.round(covered / 60) + ' min of data · average ' + (total / (covered / 60)).toFixed(1) + '/min · fastest ' + peak.toFixed(0) + '/min · one bar = ' + (bw >= 120 ? bw / 60 + ' min' : '1 min') : 'Not enough reports yet (need two in a row).';
 }
 
-function drawReports(j) {
-  const svg = $('rep'), s = j.samples, t1 = j.now, t0 = t1 - j.hours * 3600;
-  let lo = Math.min(...s.map(x => x[1])), hi = Math.max(...s.map(x => x[1]));
-  if (!s.length) { lo = 0; hi = 10; }
-  if (hi - lo < 10) { hi = lo + 10; }
-  const pad = (hi - lo) * 0.08, vmin = Math.max(0, Math.floor(lo - pad)), vmax = Math.ceil(hi + pad);
+function drawReports(j, m) {
+  // Cumulative steps over the range from the merged per-minute series: a minute counts the larger of its sources.
+  // Thin lines show what each source alone would have counted; red bands are times when no source reported.
+  const svg = $('rep'), t1 = m.now, t0 = t1 - m.hours * 3600, rows = m.minutes.filter(x => x[0] + 60 > t0);
+  const cum = [0, 0, 0, 0], pts = rows.map(x => { for (let i = 0; i < 4; i++) cum[i] += x[i + 1]; return [x[0] + 60, cum.slice(), x]; });
+  const hi = Math.max(10, cum[3], cum[0], cum[1], cum[2]), vmax = Math.ceil(hi * 1.06);
   svg.textContent = '';
   const span = t1 - t0, hours = span / 3600, step = hours <= 1 ? 600 : hours <= 3 ? 1800 : hours <= 12 ? 7200 : 14400, off = -new Date().getTimezoneOffset() * 60;
-  const X = t => G.L + (t - t0) / span * (G.R - G.L), Y = v => G.B - (v - vmin) / (vmax - vmin) * (G.B - G.T);
+  const X = t => G.L + (t - t0) / span * (G.R - G.L), Y = v => G.B - v / vmax * (G.B - G.T);
   [0, 0.5, 1].forEach(f => {
-    const v = vmin + (vmax - vmin) * f;
-    el('line', { class: 'grid', x1: G.L, x2: G.R, y1: Y(v), y2: Y(v) }, svg);
-    el('text', { x: G.L - 4, y: Y(v) + 3, 'text-anchor': 'end' }, svg, Math.round(v).toLocaleString());
+    el('line', { class: 'grid', x1: G.L, x2: G.R, y1: Y(vmax * f), y2: Y(vmax * f) }, svg);
+    el('text', { x: G.L - 4, y: Y(vmax * f) + 3, 'text-anchor': 'end' }, svg, Math.round(vmax * f).toLocaleString());
   });
   for (let t = Math.ceil((t0 + off) / step) * step - off; t <= t1; t += step) {
     el('line', { class: 'grid', x1: X(t), x2: X(t), y1: G.B, y2: G.B + 3 }, svg);
     if (X(t) <= G.R - 14) el('text', { x: X(t), y: G.B + 14, 'text-anchor': 'middle' }, svg, hhmm(t));
   }
-  el('text', { x: G.L, y: 9 }, svg, 'step counter value');
-  // gaps: before the first report, between reports, and since the last one
-  const edges = [[t0, s.length ? s[0][0] : t1]];
-  for (let i = 1; i < s.length; i++) edges.push([s[i - 1][0], s[i][0]]);
-  if (s.length) edges.push([s[s.length - 1][0], t1]);
+  el('text', { x: G.L, y: 9 }, svg, 'steps since ' + hhmm(t0));
   let longest = 0;
-  edges.forEach(([a, b]) => {
-    const m = (b - a) / 60;
-    if (m > GAP_MIN) {
-      longest = Math.max(longest, m);
-      const r = el('rect', { class: 'gap', x: X(a), y: G.T, width: Math.max(1, X(b) - X(a)), height: G.B - G.T }, svg);
-      el('title', {}, r, 'no reports ' + hhmm(a) + '–' + hhmm(b) + ' (' + Math.round(m) + ' min)');
-    }
+  m.gaps.forEach(([a, b]) => {
+    longest = Math.max(longest, (b - a) / 60);
+    const r = el('rect', { class: 'gap', x: X(a), y: G.T, width: Math.max(1, X(b) - X(a)), height: G.B - G.T }, svg);
+    el('title', {}, r, 'no source reporting ' + hhmm(a) + '–' + hhmm(b) + ' (' + Math.round((b - a) / 60) + ' min)');
   });
-  if (s.length) {
-    el('polyline', { class: 'ln', points: s.map(x => X(x[0]).toFixed(1) + ',' + Y(x[1]).toFixed(1)).join(' ') }, svg);
-    s.forEach((x, i) => {
-      const c = el('circle', { class: x[2] ? 'dt man' : 'dt', cx: X(x[0]), cy: Y(x[1]), r: s.length > 200 ? 1.6 : 2.6 }, svg);
-      el('title', {}, c, hhmm(x[0]) + ' · counter ' + x[1].toLocaleString() + (i ? ' (+' + Math.max(0, x[1] - s[i - 1][1]) + ')' : '') + (x[2] ? ' (added by hand)' : ''));
-    });
-  } else el('text', { x: 240, y: 80, 'text-anchor': 'middle' }, svg, 'no reports in this period');
-  const gaps = []; for (let i = 1; i < s.length; i++) gaps.push((s[i][0] - s[i - 1][0]) / 60);
-  const typical = gaps.length ? gaps.slice().sort((a, b) => a - b)[Math.floor(gaps.length / 2)] : null;
-  $('repNote').textContent = s.length + ' reports' + (typical ? ' · usually every ' + (typical < 1.5 ? Math.round(typical * 60) + ' s' : typical.toFixed(1) + ' min') : '') + (longest ? ' · longest silence ' + Math.round(longest) + ' min' : '');
+  const line = (i, color, w, dash) => {
+    if (!pts.length) return;
+    let d = 'M' + X(t0).toFixed(1) + ',' + Y(0).toFixed(1), prev = 0;
+    pts.forEach(p => { d += 'L' + X(p[0] - 60).toFixed(1) + ',' + Y(prev).toFixed(1) + 'L' + X(p[0]).toFixed(1) + ',' + Y(p[1][i]).toFixed(1); prev = p[1][i]; });
+    d += 'L' + X(t1).toFixed(1) + ',' + Y(prev).toFixed(1);
+    el('path', { d, fill: 'none', stroke: color, 'stroke-width': w, 'stroke-linejoin': 'round', 'stroke-dasharray': dash || '', opacity: i === 3 ? 1 : .8 }, svg);
+  };
+  line(0, 'var(--accent)', 1.2, '3 2'); line(1, 'var(--away)', 1.2, '3 2'); line(2, 'var(--ok)', 1.2, '3 2'); line(3, 'var(--text)', 2);
+  pts.forEach(p => {
+    const x = p[2], won = x[4] === x[3] ? 'watch' : x[4] === x[1] ? 'main phone' : 'street phone';
+    const c = el('circle', { cx: X(p[0]), cy: Y(p[1][3]), r: pts.length > 200 ? 1.4 : 2.4, fill: 'var(--text)' }, svg);
+    el('title', {}, c, hhmm(x[0]) + ' · counted ' + x[4] + ' (phone ' + x[1] + ', street ' + x[2] + ', watch ' + x[3] + '; larger: ' + won + ') · total since ' + hhmm(t0) + ': ' + p[1][3].toLocaleString());
+  });
+  if (!pts.length) el('text', { x: 240, y: 80, 'text-anchor': 'middle' }, svg, 'no steps in this period');
+  const sum = cum[0] + cum[1] + cum[2];
+  $('repNote').textContent = cum[3].toLocaleString() + ' steps counted in ' + Math.round(m.hours) + ' h (main phone ' + cum[0].toLocaleString() + ', street phone ' + cum[1].toLocaleString() + ', watch ' + cum[2].toLocaleString() + (sum > cum[3] ? '; the sources overlap by ' + (sum - cum[3]).toLocaleString() + ', counted once' : '') + ')' + (longest ? ' · longest silence of all sources ' + Math.round(longest) + ' min' : '') + '.';
   const body = $('recent'); body.textContent = '';
-  s.slice(-8).reverse().forEach((x, k, arr) => {
-    const idx = s.length - 1 - k, prev = idx ? s[idx - 1] : null, tr = document.createElement('tr');
-    const c = (t, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; td.textContent = t; tr.appendChild(td); };
-    c(hhmm(x[0]) + (x[2] ? ' (by hand)' : '')); c(x[1].toLocaleString(), 'n');
-    c(prev ? (x[1] >= prev[1] ? '+' + (x[1] - prev[1]) : 'phone restarted') : '–', 'n');
-    c(prev ? Math.round((x[0] - prev[0]) / 60 * 10) / 10 + ' min' : '–', 'n');
+  rows.slice(-8).reverse().forEach(x => {
+    const tr = document.createElement('tr'), c = (t, cls) => { const td = document.createElement('td'); if (cls) td.className = cls; td.textContent = t; tr.appendChild(td); };
+    c(hhmm(x[0])); c(x[1] || '–', 'n'); c(x[2] || '–', 'n'); c(x[3] || '–', 'n'); c(x[4], 'n');
+    const pt = pts.find(p => p[2] === x); c(pt ? pt[1][3].toLocaleString() : '', 'n');
     body.appendChild(tr);
   });
 }
@@ -849,7 +845,7 @@ function battState(r) {            // row = [time, pct, charging, temp*10, mA, s
   return txt;
 }
 async function loadSamples() {
-  try { GAP_MIN = Math.max(6, 3 * (settings.report_idle_s || 60) / 60); const j = await api('/api/samples?hours=' + range); drawRate(j); drawReports(j); drawPings(await api('/api/pings?hours=' + range)); drawBattery(await api('/api/battery?hours=168')); } catch (e) { if (e.message !== 'token') msg('Cannot load reports: ' + e.message, 'err'); }
+  try { GAP_MIN = Math.max(6, 3 * (settings.report_idle_s || 60) / 60); const j = await api('/api/samples?hours=' + range); drawRate(j); drawReports(j, await api('/api/minutes?hours=' + range)); drawPings(await api('/api/pings?hours=' + range)); drawBattery(await api('/api/battery?hours=168')); } catch (e) { if (e.message !== 'token') msg('Cannot load reports: ' + e.message, 'err'); }
 }
 document.querySelectorAll('#rng button').forEach(b => b.onclick = () => {
   range = Number(b.dataset.h);
