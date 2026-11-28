@@ -137,6 +137,7 @@ DEFAULTS = {
     "walk_upload_s": 30,                                # ... and the phones upload this often while it is active
     "walk_sync_s": 8,                                   # ... and the watch loop asks the watch for data this often
     "walk_idle_s": 90,                                  # Walk ends after this long without a step (counted from the press until the first step)
+    "goal_celebrate_s": 60,                             # the "Goal reached!" celebration on the web page stays this long
     "watch_every_s": 300,                               # watch loop: sync and upload this often normally
     "presence_enabled": True,                           # pause the timer while the phone is not on the home network
     "presence_name": E("PRESENCE_NAME", "Street phone"),
@@ -156,7 +157,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "street": {"last_t": 0.0, "last_n": None, "uploaded_at": 0.0, "battery": None, "plugged": None},
      "watch": {"through": 0, "uploaded_at": 0.0},     # newest watch minute received, and when we last heard from the watch loop
      "walk": {"start": 0.0, "last_step": 0.0},        # Walk button: fast mode runs while steps keep coming
-     "away_log": [],                                   # [[start, end], ...] of past away periods: steps in them never reset the timer
+     "away_log": [],                                   # [[start, end], ...] of past away periods (a walk in one resets the timer to its end)
      "batt_told": 0.0,
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
      "goal_t": 0.0, "stale_told": False, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
@@ -479,6 +480,7 @@ def validate(d):
     num("walk_upload_s", 5, 300)
     num("walk_sync_s", 2, 120)
     num("walk_idle_s", 30, 600)
+    num("goal_celebrate_s", 5, 600)
     num("watch_every_s", 30, 3600)
     num("presence_every_s", 10, 300)
     num("presence_away_min", 1, 240)
@@ -1003,20 +1005,25 @@ def scan_walk(t):
     """Look for a walk in the merged per-minute series: move_steps within move_window_s. The timer is reset to the END
     of that walk, so steps that arrive late (the watch syncs every few minutes, the street phone only at home) still
     count for when they happened, and a reminder for sitting you had already stopped is never sent. Minutes before the
-    last movement and minutes while away (the timer is paused then) are ignored. Caller holds the lock.
+    last movement and minutes of the away period still running (the timer is paused then) are ignored. Steps of past
+    away periods count: a walk outside is movement. Since the time out is not sitting either, a walk that ended while
+    away resets the timer to the moment you were back home. Caller holds the lock.
     Returns True if the timer was reset."""
     if not SET["enabled"]:
         return False
     w = max(1, -(-SET["move_window_s"] // 60))
     lo = -(-int(S["last_move"]) // 60) * 60                  # first minute that lies fully after the last movement
-    away = [tuple(x) for x in S["away_log"]] + ([(S["away_start"], t + 120)] if S["away"] else [])
+    cur = [(S["away_start"], t + 120)] if S["away"] else []
     val = {m: max(r) for m, r in mins.items()
-           if lo <= m <= t and not any(a < m + 60 and m < b for a, b in away)}
+           if lo <= m <= t and not any(a < m + 60 and m < b for a, b in cur)}
     for m in sorted((m for m, v in val.items() if v > 0), reverse=True):
         win = [k for k in range(m - (w - 1) * 60, m + 60, 60) if val.get(k)]
         total = sum(val[k] for k in win)
         if total >= SET["move_steps"]:
             end = min(max(win) + 60, t)
+            for a, b in S["away_log"]:
+                if a <= end <= b:                            # the walk ended while away: sitting restarts at the return
+                    end = min(b, t)
             if S["level_sent"] >= 1:
                 send("moved", steps=total)
             bump(lambda d: d.__setitem__("moves", d["moves"] + 1))
@@ -1031,7 +1038,7 @@ def scan_walk(t):
 def add_street(rows):
     """The street phone sends its backlog of [time, counter] samples when it is home again. The steps between
     samples are credited to the minutes they happened in. Whether they reset the sitting timer is decided by
-    scan_walk: steps taken while away (the Pi's ping said so) only count for the stats. Caller holds the lock.
+    scan_walk: a walk taken while away resets the timer to the moment you were back home. Caller holds the lock.
     Returns (steps credited, timer reset)."""
     t = time.time()
     st = S["street"]

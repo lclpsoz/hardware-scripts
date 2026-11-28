@@ -99,12 +99,20 @@
   .pg .vd { font-size: 22px; font-weight: 700; line-height: 1.2; }
   .pg .sc { color: var(--muted); font-size: 14px; margin-top: 2px; }
   .pg.good .vd, .pg.done .vd { color: var(--ok); } .pg.tight .vd { color: var(--warn); } .pg.bad .vd { color: var(--bad); }
-  .pg-bar { position: relative; height: 30px; border-radius: 15px; background: var(--line); margin: 32px 0 6px; }
-  .pg-fill { position: absolute; inset: 0 auto 0 0; border-radius: 15px; background: var(--accent); transition: width .7s cubic-bezier(.3,.8,.3,1); overflow: hidden; }
+  .pg { padding: 8px 14px; }
+  .pg .vd { font-size: 18px; } .pg .sc { font-size: 12px; }
+  .pg-side { display: grid; grid-template-columns: minmax(150px, 32%) 1fr; gap: 6px 18px; align-items: center; }
+  .pg-bar { position: relative; height: 64px; border-radius: 32px; background: var(--line); margin: 0; }
+  .pg-in { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; pointer-events: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pg-in .l, .pg-in .r { background: color-mix(in srgb, var(--card) 88%, transparent); border-radius: 18px; padding: 2px 10px; }
+  .pg-in .l { line-height: 1.15; } .pg-in b { display: block; font-size: 17px; } .pg-in small { display: block; font-size: 11px; color: var(--muted); }
+  .pg-in .r { font-size: 17px; font-weight: 700; }
+  @media (max-width: 560px) { .pg-side { grid-template-columns: 1fr; } }
+  .pg-fill { position: absolute; inset: 0 auto 0 0; border-radius: 32px; background: var(--accent); transition: width .7s cubic-bezier(.3,.8,.3,1); overflow: hidden; }
   .pg-fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.4) 50%, transparent 70%); background-size: 220% 100%; animation: pgshine 2.2s linear infinite; }
-  .pg-proj { position: absolute; top: 6px; bottom: 6px; border-radius: 0 9px 9px 0; transition: left .7s, width .7s; opacity: .8;
+  .pg-proj { position: absolute; top: 14px; bottom: 14px; border-radius: 0 18px 18px 0; transition: left .7s, width .7s; opacity: .8;
              background: repeating-linear-gradient(135deg, var(--pc, var(--ok)) 0 6px, transparent 6px 12px); background-size: 17px 17px; animation: pgmarch .8s linear infinite; }
-  .pg-goal { position: absolute; right: 0; top: -8px; bottom: -8px; width: 3px; background: var(--text); border-radius: 2px; }
+  .pg-goal { position: absolute; right: 0; top: -4px; bottom: -4px; z-index: 3; width: 3px; background: var(--text); border-radius: 2px; }
   .pg-goal span { position: absolute; right: -2px; top: -20px; font-size: 12px; color: var(--muted); white-space: nowrap; }
   .pg-end { position: absolute; top: -26px; transform: translateX(-50%); font-size: 12px; font-weight: 600; white-space: nowrap; transition: left .7s; color: var(--pc, var(--ok)); }
   .pg-end::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -4px; border: 4px solid transparent; border-top-color: currentColor; }
@@ -124,12 +132,12 @@
   .pg.done .vd { background: linear-gradient(90deg, var(--ok), #ffb300, var(--accent), var(--ok)); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: pgrain 3s linear infinite; }
   @keyframes pgrain { to { background-position: 300% 0 } }
   .pg.done .pg-fill { background: var(--ok); }
-  @media (prefers-reduced-motion: reduce) { .pg, .pg * { animation: none !important; transition: none !important; } }
-  #deskCard.compact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; padding: 7px 14px; }
-  #deskCard.compact > .row { margin: 0 !important; }
-  #deskCard.compact #dk_hint, #deskCard.compact #dk_help { display: none; }
-  #deskCard.compact #dk_more { margin-top: 0 !important; gap: 6px; }
-  #deskCard.compact button { padding: 3px 8px; font-size: 13px; }
+  /* goal reached: the whole page celebrates (body.party): cards lift and glow green in turn, the window frame pulses */
+  body.party main .card:not(#deskCard):not(.pg) { animation: pgbump 1.8s ease-in-out infinite; animation-delay: calc(min(var(--i, 0), 12) * .14s); }
+  body.party::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 60; animation: pgframe 1.8s ease-in-out infinite; }
+  @keyframes pgbump { 0%, 55%, 100% { transform: none; border-color: var(--line); box-shadow: none; } 20% { transform: translateY(-3px) scale(1.006); border-color: var(--ok); box-shadow: 0 6px 22px color-mix(in srgb, var(--ok) 40%, transparent); } }
+  @keyframes pgframe { 50% { box-shadow: inset 0 0 0 3px var(--ok), inset 0 0 70px color-mix(in srgb, var(--ok) 38%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .pg, .pg *, body.party main .card, body.party::after { animation: none !important; transition: none !important; } }
   #snz { gap: 5px; flex-wrap: nowrap; }
   #snz button { padding: 3px 9px; font-size: 13px; border-radius: 7px; white-space: nowrap; }
   #snz .snzl { color: var(--muted); font-size: 13px; margin-right: 2px; }
@@ -137,14 +145,6 @@
   .sbar { height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden; }
   .sbar i { display: block; height: 100%; border-radius: 5px; background: var(--c, var(--accent)); min-width: 2px; }
   .srow b { text-align: right; font-variant-numeric: tabular-nums; }
-  .tchips { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 10px; }
-  .tchip { display: flex; align-items: center; gap: 10px; border-radius: 10px; padding: 8px 10px; min-width: 0; background: color-mix(in srgb, var(--c) 11%, var(--card)); }
-  .tchip .ic { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c); flex: none; }
-  .tchip .ic svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .tchip .ic svg ellipse { fill: currentColor; stroke: none; }
-  .tchip > div:last-child { min-width: 0; }
-  .tchip .v { font-size: 20px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-  .tchip .n { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #pdRow h2 { font-size: 14px; } #pdRow + h2 { margin-top: 6px; }
   .seg button { padding: 2px 10px; font-size: 13px; }
   #heroCard { padding: 10px 14px; }
@@ -153,12 +153,45 @@
   #heroCard #legend { margin: -2px 0 0 !important; }
   #rateWrap { display: flex; flex-wrap: wrap; gap: 0 18px; margin-top: 2px; }
   #rateWrap .legend, #rateWrap .hint { margin: 2px 0 0; }
-  .tchip .n { white-space: normal; line-height: 1.25; }
   #heroCard { padding: 8px 14px; }
   #heroCard .big { font-size: 32px; }
   #heroCard .bar { margin: 6px 0 18px; }
   #heroCard .hero .hint { line-height: 1.2; }
   #heroCard .hero { gap: 0 20px; }
+  /* compact top: bell dot with options popover, (i) details, sitting card 2/3 + today tiles 1/3 */
+  main { position: relative; padding-top: 14px; }
+  .hd { display: flex; align-items: center; gap: 8px; padding-right: 40px; margin: 0 0 8px; min-height: 28px; }
+  .hd h1 { font-size: 20px; margin: 0; line-height: 1.2; }
+  .info { position: relative; display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 50%; border: 1px solid var(--muted); color: var(--muted); font: italic 11px Georgia, serif; background: transparent; padding: 0; cursor: help; }
+  .info:hover, .info:focus-visible { color: var(--text); border-color: var(--text); outline: none; }
+  .info .tip { display: none; position: absolute; z-index: 20; left: 0; top: 24px; width: 320px; max-width: min(320px, 80vw); text-align: left; font: 13px/1.4 system-ui, sans-serif; font-style: normal; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+  .info:hover .tip, .info:focus .tip, .info:focus-within .tip { display: block; }
+  .info .tip a { color: var(--accent); }
+  .nwrap { position: absolute; top: 14px; right: 16px; z-index: 30; }
+  .ndot { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--ok); padding: 0; display: grid; place-items: center; cursor: pointer; box-shadow: 0 0 0 1px var(--line); }
+  .ndot svg { width: 15px; height: 15px; stroke: #fff; fill: none; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+  .ndot.mid { background: var(--warn); }
+  .ndot.off { background: transparent; box-shadow: inset 0 0 0 2px var(--muted); }
+  .ndot.off svg { stroke: var(--muted); }
+  .ndot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #deskCard { display: none; position: absolute; top: 34px; right: 0; width: 340px; max-width: calc(100vw - 32px); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+  #deskCard.open { display: block; }
+  #deskCard button { padding: 3px 8px; font-size: 13px; }
+  .topgrid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: stretch; }
+  .topgrid > #heroCard { margin: 0; display: flex; flex-direction: column; }
+  #heroCard .bar { margin-top: auto; }
+  #heroCard .hero { margin-bottom: 14px; }
+  .today { display: grid; grid-template-rows: repeat(3, 1fr); gap: 8px; }
+  .tchip { display: flex; align-items: center; gap: 9px; border-radius: 10px; padding: 3px 12px 3px 6px; min-width: 0; background: color-mix(in srgb, var(--c) 11%, var(--card)); border: 1px solid var(--line); }
+  .tchip > div:last-child { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+  .tchip .ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c); flex: none; }
+  .tchip .ic svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .tchip .ic svg ellipse { fill: currentColor; stroke: none; }
+  .tchip .v { font-size: 17px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .tchip .n { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .srcbox { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  @media (max-width: 640px) { .topgrid { grid-template-columns: 1fr; } #heroCard .bar { margin-top: 10px; } .today { grid-template-rows: none; grid-template-columns: repeat(3, auto); justify-content: start; } .tchip .n { white-space: normal; } }
+
   .hidden { display: none; }
   .scroll { overflow-x: auto; }
   td.bt, th.bt { width: 30%; }
@@ -179,17 +212,9 @@
 </head>
 <body>
 <main>
-  <h1>Steps reminders</h1>
-  <p class="sub">Nudges you to walk when the phone step counter stays flat · <a href="http://home.lan/">all services</a></p>
-
-  <div id="login" class="card hidden">
-    <b>Token needed</b>
-    <p class="hint">Paste the <code>STEPS_TOKEN</code> from <code>~/steps/config.env</code> on the Pi. It is kept in this browser only.</p>
-    <div class="row"><input type="password" id="tok" autocomplete="off" placeholder="token"><button class="primary" id="tokOk">Save</button></div>
-  </div>
-
-  <div id="app" class="hidden">
-    <div class="card" id="deskCard" style="margin-bottom:12px">
+  <div class="hd"><h1>Steps reminders</h1><span class="info" tabindex="0" aria-label="About this page">i<span class="tip">Nudges you to walk when the phone step counter stays flat · <a href="http://home.lan/">all services</a></span></span></div>
+  <div class="nwrap"><button class="ndot" id="ndot" aria-label="Desktop notifications" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>
+      <div class="card" id="deskCard">
       <div class="row" style="justify-content:space-between;margin:0">
         <label class="check"><input type="checkbox" id="dk_on"> <b>Desktop notifications</b></label>
         <span class="pill" id="dk_state">off</span>
@@ -213,6 +238,16 @@
         <button data-dk="1">1 · silent</button><button data-dk="2">2 · sound</button><button data-dk="3">3 · stays</button><button data-dk="4">4 · loud</button>
       </div>
     </div>
+  </div>
+
+  <div id="login" class="card hidden">
+    <b>Token needed</b>
+    <p class="hint">Paste the <code>STEPS_TOKEN</code> from <code>~/steps/config.env</code> on the Pi. It is kept in this browser only.</p>
+    <div class="row"><input type="password" id="tok" autocomplete="off" placeholder="token"><button class="primary" id="tokOk">Save</button></div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="topgrid">
     <div class="card" id="heroCard">
       <div id="awayBanner" class="away-banner hidden">
         <div class="ic">🚪</div>
@@ -220,30 +255,17 @@
           <div class="hint" id="awayText" style="margin:2px 0 0"></div></div>
       </div>
       <div class="hero">
-        <div><div class="big"><span id="sit">0</span> min</div><div class="hint">sitting (no 200 steps in 5 min)</div></div>
+        <div><div style="display:flex;align-items:flex-start;gap:8px"><div class="big"><span id="sit">0</span> min</div><span class="info" tabindex="0" aria-label="Details" style="margin-top:9px">i<span class="tip"><div>Sitting means no 200 steps in 5 min.</div><div class="hint" id="legend" style="margin:6px 0 0"></div><div id="snzNote" class="hint" style="margin-top:6px"></div></span></span></div><span id="next" class="hint" style="display:block;margin-top:-2px"></span></div>
         <span id="mode" class="pill">…</span>
-        <span id="next" class="hint"></span>
         <div class="row" id="snz" style="margin:0 0 0 auto;align-self:flex-start;justify-content:flex-end"></div>
       </div>
       <div class="bar" id="bar"><div class="fill" id="fill"></div></div>
-      <div class="hint" id="legend" style="margin:-4px 0 12px"></div>
-      <div id="snzNote" class="hint"></div>
     </div>
-
-    <h2>Today</h2>
-    <div class="card tchips">
+    <div class="today">
       <div class="tchip" style="--c:var(--accent)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><ellipse cx="9" cy="8" rx="3.2" ry="4.6"/><ellipse cx="9" cy="17.5" rx="2.2" ry="2.3"/><ellipse cx="16" cy="6" rx="3" ry="4.2" opacity=".55"/><ellipse cx="16" cy="14.5" rx="2" ry="2.1" opacity=".55"/></svg></div><div><div class="v" id="tSteps">0</div><div class="n">Steps</div></div></div>
-      <div class="tchip" style="--c:var(--warn)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></div><div><div class="v" id="tRem">0</div><div class="n">Reminders · <span id="tRemN"></span></div></div></div>
       <div class="tchip" style="--c:var(--away)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><div class="v" id="tLong">0 min</div><div class="n">Longest sitting</div></div></div>
       <div class="tchip" style="--c:var(--ok)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M22 7l-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/></svg></div><div><div class="v" id="tMoves">0</div><div class="n">Got up · <span id="tSnz"></span></div></div></div>
-      <div class="tchip" style="--c:var(--accent)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></div><div><div class="v" id="tAge">–</div><div class="n">Phone report · <span id="tCount"></span></div></div></div>
     </div>
-
-    <h2>Watch and sources</h2>
-    <div class="card" id="watchCard">
-      <div class="row" style="gap:10px"><span id="wPill" class="pill off">watch</span><span class="hint" id="wLine" style="margin:0"></span></div>
-      <div id="srcSplit" style="margin-top:8px"></div>
-      <p class="hint" id="srcNote" style="margin-top:6px"></p>
     </div>
 
     <div class="row" id="pdRow" style="justify-content:space-between;margin-top:12px">
@@ -262,10 +284,11 @@
     <h2>Steps in the window</h2>
     <div class="card pg idle" id="pg">
       <div class="pg-conf" id="pgConf"></div>
-      <div class="vd" id="pgV">…</div><div class="sc" id="pgS"></div>
-      <div class="pg-bar"><div class="pg-end" id="pgEnd"></div><div class="pg-fill" id="pgFill"></div><div class="pg-proj" id="pgProj"></div><div class="pg-goal"><span id="pgGoal">goal</span></div></div>
-      <div class="legend"><span><i class="sw" style="background:var(--accent)"></i>steps in the window</span><span><i class="sw" style="background:var(--ok)"></i>where your pace takes you</span></div>
-      <div class="pg-chips"><div class="pg-chip"><small>Your pace</small><b id="pgP">–</b></div><div class="pg-chip"><small>Pace needed</small><b id="pgN">–</b></div><div class="pg-chip"><small>Steps to go</small><b id="pgL">–</b></div></div>
+      <div class="pg-side">
+        <div><div class="vd" id="pgV">…</div><div class="sc" id="pgS"></div></div>
+        <div class="pg-bar"><div class="pg-fill" id="pgFill"></div><div class="pg-proj" id="pgProj"></div><div class="pg-goal"></div>
+          <div class="pg-in"><span class="l"><b id="pgP">–</b><small id="pgSub"></small></span><span class="r" id="pgL">–</span></div></div>
+      </div>
     </div>
 
     <h2>All steps: phone, street phone and watch</h2>
@@ -273,6 +296,11 @@
       <svg id="rep" viewBox="0 0 480 160" width="100%" role="img" aria-label="Cumulative steps from all sources over time"></svg>
       <div class="legend"><span><i class="sw" style="background:var(--text)"></i>counted (larger source per minute)</span><span><i class="sw" style="background:var(--accent)"></i>main phone</span><span><i class="sw" style="background:var(--away)"></i>street phone</span><span><i class="sw" style="background:var(--ok)"></i>watch</span><span><i class="sw" style="background:var(--bad);opacity:.3"></i>no source reporting</span></div>
       <div class="hint" id="repNote"></div>
+      <div class="srcbox" id="watchCard">
+      <div class="row" style="gap:10px"><span id="wPill" class="pill off">watch</span><span class="hint" id="wLine" style="margin:0"></span></div>
+      <div id="srcSplit" style="margin-top:8px"></div>
+      <p class="hint" id="srcNote" style="margin-top:6px"></p>
+      </div>
       <div class="scroll" style="margin-top:8px"><table>
         <thead><tr><th>Minute</th><th class="n">Phone</th><th class="n">Street</th><th class="n">Watch</th><th class="n">Counted</th><th class="n">Total</th></tr></thead>
         <tbody id="recent"></tbody>
@@ -345,6 +373,7 @@
         <label class="f">Phones upload every (s) during a Walk<input type="number" id="s_walk_upload_s" min="5" max="300"></label>
         <label class="f">Watch sync every (s) during a Walk<input type="number" id="s_walk_sync_s" min="2" max="120"></label>
         <label class="f">Walk ends after (s) without a step<input type="number" id="s_walk_idle_s" min="30" max="600"></label>
+        <label class="f">Goal celebration stays (s)<input type="number" id="s_goal_celebrate_s" min="5" max="600"></label>
         <label class="f">Watch loop, normally every (s)<input type="number" id="s_watch_every_s" min="30" max="3600"></label>
       </div>
       <p class="hint" id="repNow"></p>
@@ -470,7 +499,7 @@ function fillForm(s) {
   $('s_presence_every_s').value = s.presence_every_s; $('s_presence_away_min').value = s.presence_away_min; $('s_battery_warn_pct').value = s.battery_warn_pct;
   $('s_phone_alarm').checked = s.phone_alarm; $('s_alarm_package').value = s.alarm_package; $('s_alarm_ring_s').value = s.alarm_ring_s; $('s_loud_limit_min').value = s.loud_limit_min; $('s_backoff_max_s').value = s.backoff_max_s; $('s_notif_backoff_max_s').value = s.notif_backoff_max_s;
   for (let i = 0; i < 4; i++) { const o = s.snooze_opts[i]; $('o' + i + 'm').value = o ? o[0] : ''; $('o' + i + 'b').value = o ? o[1] : ''; }
-  ['walk_snooze_min', 'walk_upload_s', 'walk_sync_s', 'walk_idle_s', 'watch_every_s'].forEach(k => { $('s_' + k).value = s[k]; });
+  ['walk_snooze_min', 'walk_upload_s', 'walk_sync_s', 'walk_idle_s', 'goal_celebrate_s', 'watch_every_s'].forEach(k => { $('s_' + k).value = s[k]; });
   $('s_report_idle_s').value = s.report_idle_s; $('s_report_walk_s').value = s.report_walk_s; $('s_walk_spm').value = s.walk_spm;
   $('s_quiet_enabled').checked = s.quiet_enabled; $('s_quiet_start').value = s.quiet_start; $('s_quiet_end').value = s.quiet_end;
   NOTIF_META.forEach(([key, , isLevel]) => {
@@ -504,7 +533,7 @@ function readForm() {
     presence_ip: $('s_presence_ip').value, presence_every_s: Number($('s_presence_every_s').value), presence_away_min: Number($('s_presence_away_min').value), battery_warn_pct: Number($('s_battery_warn_pct').value),
     phone_alarm: $('s_phone_alarm').checked, alarm_package: $('s_alarm_package').value, alarm_ring_s: Number($('s_alarm_ring_s').value), loud_limit_min: Number($('s_loud_limit_min').value), backoff_max_s: Number($('s_backoff_max_s').value), notif_backoff_max_s: Number($('s_notif_backoff_max_s').value), snooze_opts: opts,
     walk_snooze_min: Number($('s_walk_snooze_min').value), walk_upload_s: Number($('s_walk_upload_s').value), walk_sync_s: Number($('s_walk_sync_s').value),
-    walk_idle_s: Number($('s_walk_idle_s').value), watch_every_s: Number($('s_watch_every_s').value),
+    walk_idle_s: Number($('s_walk_idle_s').value), goal_celebrate_s: Number($('s_goal_celebrate_s').value), watch_every_s: Number($('s_watch_every_s').value),
     report_idle_s: Number($('s_report_idle_s').value), report_walk_s: Number($('s_report_walk_s').value), walk_spm: Number($('s_walk_spm').value),
     quiet_enabled: $('s_quiet_enabled').checked, quiet_start: $('s_quiet_start').value, quiet_end: $('s_quiet_end').value,
     notif
@@ -522,9 +551,10 @@ async function testNotif(key, name) {
 const PGC = ['var(--accent)', 'var(--ok)', '#ffb300', '#3949ab', 'var(--warn)'];
 $('pgConf').innerHTML = Array.from({ length: 24 }, (_, i) => '<i style="left:' + ((i * 37) % 100) + '%;background:' + PGC[i % 5] + ';animation-delay:-' + (i * .23).toFixed(2) + 's;animation-duration:' + (2.4 + (i % 4) * .5) + 's"></i>').join('');
 const mmss = x => { x = Math.max(0, Math.round(x)); return Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
+document.querySelectorAll('main .card').forEach((c, i) => c.style.setProperty('--i', i));
 function renderPace(st) {
   const goal = st.win_goal, wins = st.win_s, ws = Math.min(st.win_steps, goal), pace = st.pace_spm;
-  const party = st.goal_age_s != null && st.goal_age_s < 30;
+  const party = st.goal_age_s != null && st.goal_age_s < (settings.goal_celebrate_s || 60);
   const need = goal - ws, minp = goal * 60 / wins;
   const el = $('pg'); let cls = 'idle', v, sc = '', proj = ws, end = '';
   const go = st.mode === 'watching' || st.walk.active;     // a Walk snoozes the timer but the pace is watched closely
@@ -538,18 +568,16 @@ function renderPace(st) {
     else if (pace >= minp) { cls = 'tight'; v = 'Tight: done in ' + mmss(eta); sc = 'Barely above the ' + Math.ceil(minp) + ' steps/min you need. Do not slow down.'; end = 'reaches goal'; }
     else { cls = 'bad'; v = 'Too slow: only ' + proj + ' in ' + mmss(wins); sc = 'You need ' + Math.ceil(minp) + ' steps/min, you do ' + Math.round(pace) + '. Speed up by ' + Math.ceil(minp - pace) + '.'; end = 'ends at ' + proj; }
   }
-  el.className = 'card pg ' + cls;
+  el.className = 'card pg ' + cls; document.body.classList.toggle('party', party);
   const pf = party ? 1 : Math.min(1, ws / goal), pp = party ? 1 : Math.min(1, Math.max(pf, proj / goal));
   const col = cls === 'bad' ? 'var(--bad)' : cls === 'tight' ? 'var(--warn)' : 'var(--ok)';
   el.style.setProperty('--pc', col);
   $('pgFill').style.width = pf * 100 + '%';
   $('pgProj').style.left = pf * 100 + '%'; $('pgProj').style.width = (pp - pf) * 100 + '%';
-  $('pgEnd').style.left = Math.min(92, Math.max(8, pp * 100)) + '%'; $('pgEnd').textContent = end;
-  $('pgGoal').textContent = goal + ' goal';
   $('pgV').textContent = v; $('pgS').textContent = sc;
   $('pgP').textContent = pace == null ? '–' : Math.round(pace) + '/min';
-  $('pgN').textContent = Math.ceil(minp) + '/min';
-  $('pgL').textContent = party ? '0' : need;
+  $('pgSub').textContent = ws + ' steps · need ' + Math.ceil(minp) + '/min';
+  $('pgL').textContent = party ? 'done' : need + ' to go';
 }
 
 // Follow the walking (desktop only, this browser): centre the pace card when movement starts, go back to the top after it stops.
@@ -561,7 +589,7 @@ $('followRow').classList.toggle('hidden', !followDesktop());
 $('follow_on').onchange = e => { FOLLOW.on = e.target.checked; try { localStorage.setItem('stepsFollow', FOLLOW.on ? '1' : '0'); } catch (x) {} };
 function followTick(st) {
   if (!FOLLOW.on || !followDesktop() || document.visibilityState !== 'visible') return;
-  const moving = !!st.walking || (st.goal_age_s != null && st.goal_age_s < 30);
+  const moving = !!st.walking || (st.goal_age_s != null && st.goal_age_s < (settings.goal_celebrate_s || 60));
   const now = Date.now(), typing = formDirty || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '');
   if (moving) {
     FOLLOW.stopAt = 0;
@@ -612,13 +640,10 @@ function render(d) {
   $('snzNote').textContent = st.walk.active ? 'Walk: watching your steps closely (the phones upload every ' + settings.walk_upload_s + ' s, the watch syncs every ' + settings.walk_sync_s + ' s); it ends ' + settings.walk_idle_s + ' s after your last step. ' + (st.mode === 'snoozed' ? 'Snoozed, ' + Math.ceil(st.snooze_left_min) + ' min left.' : '') : st.mode === 'snoozed' ? 'Snoozed, ' + Math.ceil(st.snooze_left_min) + ' min left. The sitting timer is paused and carries on afterwards.' : '';
 
   $('tSteps').textContent = t.steps.toLocaleString();
-  const r = t.reminders; $('tRem').textContent = r[0] + r[1] + r[2] + r[3];
-  $('tRemN').textContent = ['light', 'mid', 'high', 'constant'].map((n, i) => r[i] ? r[i] + ' ' + n : '').filter(Boolean).join(' · ') || 'none yet';
   $('tLong').textContent = Math.round(t.longest_min) + ' min';
   $('tMoves').textContent = t.moves; $('tSnz').textContent = Object.values(t.snoozes).reduce((a, b) => a + b, 0) + ' snoozes';
   $('repNow').textContent = 'Right now the phone is asked to report every ' + st.report_every_s + ' s' + (st.walking ? ' (walking detected).' : '.') + ' The change reaches the phone after its next report.';
   renderWatch(st);
-  $('tAge').textContent = fmtAge(st.last_sample_age_s); $('tCount').textContent = st.steps == null ? '' : 'counter ' + st.steps.toLocaleString();
 
   const svg = $('hours'); svg.textContent = '';
   const mx = Math.max(50, ...t.hourly), ns = 'http://www.w3.org/2000/svg';
@@ -900,7 +925,9 @@ function dkUi() {
   const bad = dkSupport(), perm = bad ? 'unsupported' : Notification.permission;
   if (bad || (perm === 'denied' && !window.isSecureContext)) $('dk_help').open = true;
   $('dk_on').checked = DK.on; $('dk_beep').checked = DK.beep;
-  $('deskCard').classList.toggle('compact', DK.on && perm === 'granted');
+  const nd = $('ndot'), okp = DK.on && perm === 'granted';
+  nd.className = 'ndot' + (okp ? (DK.beep ? '' : ' mid') : DK.on ? ' mid' : ' off');
+  nd.title = !DK.on ? 'Desktop notifications off' : !okp ? 'Desktop notifications need permission' : DK.beep ? 'Notifications and beep on' : 'Notifications on, beep off';
   const st = $('dk_state');
   st.textContent = !DK.on ? 'off' : perm === 'granted' ? 'on' : perm === 'denied' ? 'blocked' : 'needs permission';
   st.className = 'pill' + (DK.on && perm === 'granted' ? ' watching' : DK.on ? ' no-data' : '');
@@ -996,6 +1023,9 @@ async function dkSet(on) {
   dkWorker(DK.on); dkSave(); dkUi();
 }
 $('dk_on').onchange = e => dkSet(e.target.checked);
+$('ndot').onclick = e => { e.stopPropagation(); const o = $('deskCard').classList.toggle('open'); $('ndot').setAttribute('aria-expanded', o); };
+document.addEventListener('click', e => { if (!e.target.closest('.nwrap')) { $('deskCard').classList.remove('open'); $('ndot').setAttribute('aria-expanded', 'false'); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('deskCard').classList.remove('open'); $('ndot').setAttribute('aria-expanded', 'false'); } });
 $('dk_beep').onchange = e => { DK.beep = e.target.checked; dkSave(); };
 document.querySelectorAll('[data-dk]').forEach(b => b.onclick = async () => {
   if (dkSupport()) { dkUi(); return; }
