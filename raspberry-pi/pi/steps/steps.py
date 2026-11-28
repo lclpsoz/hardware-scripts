@@ -36,7 +36,8 @@ Endpoints (token in header X-Token or ?t=):
   GET  /phone.sh              the Termux loop script (no token)
   POST /api/settings          JSON body with any settings, validated
   POST /api/test              {"type": "level2"|"moved"|...} send that notification
-  GET  /api/battery?hours=168 street phone battery [time, percent, charging] per upload (kept in /data/battery.jsonl, 14 days)
+  GET  /api/battery?hours=168 street phone battery rows [time, percent, charging, temp*10, mA, status, flags, ms] (kept in
+                              /data/battery.jsonl, 60 days; older rows and old-phone rows have only the first three)
   GET  /api/pings?hours=3     ping results of the last 1-168 h (kept in /data/pings.jsonl, so a restart keeps them)
   POST /api/debug/steps       {"n": N} fake report with the counter raised by N (hollow dot)
   POST /api/debug/sitting     {"min": M} pretend you have been sitting M minutes
@@ -72,7 +73,7 @@ STREET_FILE = E("STREET_FILE", "/app/street.sh")
 WATCH_FILE = E("WATCH_FILE", "/app/watch.sh")
 KEEP_DAYS = 365
 KEEP_REPORTS_H = 24
-KEEP_BATT_H = 336           # street phone battery history: two weeks, about 96 lines a day
+KEEP_BATT_H = 1440          # street phone battery history: 60 days, about 96 lines a day (60 bytes each)
 KEEP_MIN_H = 26             # per-minute step series kept (24 h of watch rows plus a margin)
 KEEP_PINGS_H = 168          # a week of pings: about 1,440 lines (60 KB) a day
 ARP_FILE = E("ARP_FILE", "/proc/net/arp")
@@ -840,19 +841,61 @@ def presence_loop():
 
 
 def street_battery(pct, plugged, t):
-    """The street phone reports its battery with each upload (so only while home, when you can charge it).
-    Warn the main phone at or below battery_warn_pct unless it is charging or in quiet hours, at most once per repeat_s.
-    Caller holds the lock."""
+    """Old phone script: one reading per upload (so only while home, when you can charge it). Caller holds the lock."""
+    save_battery([int(t), pct, int(bool(plugged))], t)
+    battery_warn(pct, plugged, t)
+
+
+def battery_warn(pct, plugged, t):
+    """Remember the latest reading and warn the main phone at or below battery_warn_pct unless it is charging or in
+    quiet hours, at most once per repeat_s. Caller holds the lock."""
     st = S["street"]
     st["battery"], st["plugged"] = pct, plugged
     write_json("street.json", st)
-    save_battery([int(t), pct, int(bool(plugged))], t)
     gap = SET["notif"]["battery"]["repeat_s"]
     if (pct <= SET["battery_warn_pct"] and not plugged and SET["enabled"] and not in_quiet(t)
             and t - S["batt_told"] >= gap):
         S["batt_told"] = t
         send("battery", battery=pct)
         log("street phone battery", pct, "%: warned")
+
+
+FLAGS_OK = re.compile(r"^(?:[a-z][0-3-]){1,16}$")
+
+
+def street_battery_samples(rows, t):
+    """New phone script: its queue of readings [time, pct, plugged, temp*10, mA, status, flags, ms], taken on every run
+    (also while out) and sent when it is home. Fields after the third are optional and checked one by one, because
+    this comes from the LAN. Readings not newer than the last stored one are dropped (a retry after a lost reply).
+    The newest reading drives the warning. Caller holds the lock. Returns how many were stored."""
+    last = battery_log[-1][0] if battery_log else 0
+    good = []
+    for r in rows:
+        if not isinstance(r, list) or len(r) < 3 or not all(isinstance(x, (int, float)) for x in r[:3]):
+            continue
+        ts, pct, plug = int(r[0]), r[1], int(bool(r[2]))
+        if not (last < ts <= t + 60 and 0 <= pct <= 100):
+            continue
+        ext = [None] * 5
+        for i, (v, lim) in enumerate(((3, 1500), (4, 20000))):            # temperature in 0.1 C, current in mA
+            if len(r) > v and isinstance(r[v], (int, float)) and abs(r[v]) <= lim:
+                ext[i] = int(r[v])
+        if len(r) > 5 and isinstance(r[5], str) and re.fullmatch(r"[A-Z]", r[5]):
+            ext[2] = r[5]
+        if len(r) > 6 and isinstance(r[6], str) and FLAGS_OK.match(r[6]):
+            ext[3] = r[6]
+        if len(r) > 7 and isinstance(r[7], (int, float)) and 0 <= r[7] < 600000:
+            ext[4] = int(r[7])
+        good.append([ts, int(pct), plug] + ext)
+    good.sort(key=lambda x: x[0])
+    for g in good:
+        while g[-1] is None and len(g) > 3:                  # old-style short rows stay short
+            g.pop()
+        save_battery(g, t)
+        last = g[0]
+    if good:
+        battery_warn(good[-1][1], bool(good[-1][2]), t)
+    return len(good)
 
 
 def save_battery(rec, t):
@@ -1326,8 +1369,11 @@ class H(BaseHTTPRequestHandler):
                     return self.phone_reply(add_samples(rows))
                 with lock:
                     total, did = add_street(rows)
-                    b = body.get("battery")        # optional: {"pct": 0-100, "plugged": bool}
-                    if isinstance(b, dict) and isinstance(b.get("pct"), (int, float)) and 0 <= b["pct"] <= 100:
+                    bs = body.get("battery_samples")   # new phone script: its queue of readings, see street_battery_samples
+                    b = body.get("battery")        # old phone script: {"pct": 0-100, "plugged": bool}
+                    if isinstance(bs, list) and len(bs) <= 700:
+                        street_battery_samples(bs, time.time())
+                    elif isinstance(b, dict) and isinstance(b.get("pct"), (int, float)) and 0 <= b["pct"] <= 100:
                         street_battery(int(b["pct"]), bool(b.get("plugged")), time.time())
                     flush_stats()
                 return self.reply(200, {"ok": True, "credited": total, "reset": did})
