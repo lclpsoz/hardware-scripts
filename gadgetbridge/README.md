@@ -18,6 +18,10 @@ The phone sends one line per cycle:
 HH:MM:SS 1003520 bytes, modified 2026-11-27 22:30:56.39 -0300 md5=ab12cd34 steps=1289 last=22:41
 ```
 
+## Sending the steps to the Pi (watch loop)
+
+For the sedentary reminders ([12-sedentary-reminders.md](../raspberry-pi/12-sedentary-reminders.md#watch-gadgetbridge)) the phone runs [raspberry-pi/pi/steps/watch-loop.sh](../raspberry-pi/pi/steps/watch-loop.sh) (served at `http://<pi>:8097/watch.sh`) instead of the laptop loop: same two broadcasts, but every 5 min and then the per-minute rows go to the Pi, which merges them with the phone's counter. While the Walk button is active it syncs every 8 s and uploads every 30 s. It needs `pkg install sqlite curl` and `~/.steps-env`. Do not run it together with the laptop loop (below): both ask the watch for data. The laptop panel stays useful for debugging the export.
+
 ## What the panel shows
 
 | Element | Meaning |

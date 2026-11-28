@@ -20,8 +20,14 @@ Endpoints (token in header X-Token or ?t=):
   GET  /  or /ui              web page (no token; it asks for the token itself)
   GET  /steps?steps=N         phone reports its cumulative step counter; the reply says
                               {"next_s": seconds to wait} (normal or walking interval)
+  POST /steps/batch?device=main  the main phone's queue of counter samples {"samples": [[unix time, counter], ...]} (one per
+                              minute, uploaded every few minutes); the reply is the same as for /steps
   POST /steps/batch?device=street  the street phone's backlog {"samples": [[unix time, counter], ...]}, sent when it is
-                              home again; the steps are credited to the stats and enough of them reset the timer
+                              home again; the steps are credited to the minutes they happened in
+  POST /steps/watch           the watch loop's per-minute rows {"rows": [[unix time, steps], ...], "through": unix time};
+                              the reply says what to do next (since, next_s, sync_s). GET gives the same plan.
+  GET  /steps/plan            {"next_s", "sample_s"}: how the main phone loop should pace itself right now (polled between uploads)
+  POST /walk                  the Walk button: snooze for walk_snooze_min and run fast mode until walk_idle_s without a step
   POST /snooze?min=15         pause for one of the snooze lengths offered right now
   GET  /resume                cancel the snooze
   GET  /status                small JSON state
@@ -63,9 +69,11 @@ DATA = E("DATA_DIR", "/data")
 UI_FILE = E("UI_FILE", "/app/ui.html")
 PHONE_FILE = E("PHONE_FILE", "/app/phone.sh")
 STREET_FILE = E("STREET_FILE", "/app/street.sh")
+WATCH_FILE = E("WATCH_FILE", "/app/watch.sh")
 KEEP_DAYS = 365
 KEEP_REPORTS_H = 24
 KEEP_BATT_H = 336           # street phone battery history: two weeks, about 96 lines a day
+KEEP_MIN_H = 26             # per-minute step series kept (24 h of watch rows plus a margin)
 KEEP_PINGS_H = 168          # a week of pings: about 1,440 lines (60 KB) a day
 ARP_FILE = E("ARP_FILE", "/proc/net/arp")
 
@@ -113,7 +121,7 @@ DEFAULTS = {
     "quiet_start": QS,
     "quiet_end": QE,
     # snooze buttons: [minutes, offered only while sitting under this many minutes (0 = always)]
-    "snooze_opts": [[30, 90], [5, 110], [1, 0]],
+    "snooze_opts": [[30, 90], [5, 110]],
     "phone_alarm": True,                # master switch for the phone alarms of the levels
     "alarm_ring_s": 600,                # how long a Clock timer rings by itself (Clock app: 10 min); only used when no Clock app is named
     "loud_limit_min": 30,               # level 4 stays loud this long (0 = no limit), then only the quiet notification
@@ -121,9 +129,14 @@ DEFAULTS = {
     "notif_backoff_max_s": 120,         # level 4 notifications double their wait each time, up to this many seconds
     "alarm_package": "",                # Clock app that gets the timer request (blank = the phone's choice), e.g. com.google.android.deskclock
     "notif": NOTIF_DEFAULTS,
-    "report_idle_s": int(E("REPORT_IDLE_S", "60")),     # how often the phone should report normally
+    "report_idle_s": int(E("REPORT_IDLE_S", "300")),    # how often the phone uploads its queued samples normally (it samples every 60 s)
     "report_walk_s": int(E("REPORT_WALK_S", "10")),     # ... while you are walking
     "walk_spm": int(E("WALK_SPM", "20")),               # steps per minute that count as walking
+    "walk_snooze_min": 5,                               # the Walk button snoozes this long ...
+    "walk_upload_s": 30,                                # ... and the phones upload this often while it is active
+    "walk_sync_s": 8,                                   # ... and the watch loop asks the watch for data this often
+    "walk_idle_s": 90,                                  # Walk ends after this long without a step (counted from the press until the first step)
+    "watch_every_s": 300,                               # watch loop: sync and upload this often normally
     "presence_enabled": True,                           # pause the timer while the phone is not on the home network
     "presence_name": E("PRESENCE_NAME", "Street phone"),
     "presence_mac": E("PRESENCE_MAC", "").lower(),      # the street phone's Wi-Fi address (its IP changes); empty = presence check off
@@ -140,12 +153,17 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "l4_since": 0.0, "l4_repeat": 0, "l4_alarm_repeat": 0, "quiet_phase": False,
      "timers_out": False, "dismiss": False,
      "street": {"last_t": 0.0, "last_n": None, "uploaded_at": 0.0, "battery": None, "plugged": None},
+     "watch": {"through": 0, "uploaded_at": 0.0},     # newest watch minute received, and when we last heard from the watch loop
+     "walk": {"start": 0.0, "last_step": 0.0},        # Walk button: fast mode runs while steps keep coming
+     "away_log": [],                                   # [[start, end], ...] of past away periods: steps in them never reset the timer
      "batt_told": 0.0,
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
      "goal_t": 0.0, "stale_told": False, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
 samples = deque()
 stats = {}            # "YYYY-MM-DD" -> day record
 stats_dirty = False
+mins = {}             # minute (unix time, multiple of 60) -> [main phone, street phone, watch] steps in that minute; the merged value is the max
+mins_appended = 0
 reports = deque()     # [unix time, counter value(, 1 if added by hand)] of every phone report, last 24 h
 pings = deque()       # [unix time, 1 if the phone answered else 0, round-trip ms or None, address tried] every presence ping, last 7 days
 battery_log = deque()   # [unix time, percent, 1 if charging] of every upload from the street phone, last 14 days
@@ -185,7 +203,7 @@ def save_state():
                               "snooze_start": S["snooze_start"],
                               "last_move": S["last_move"], "saved_at": time.time(),
                               "away": S["away"], "away_start": S["away_start"], "last_home": S["last_home"],
-                              "phone_ip": S["phone_ip"]})
+                              "phone_ip": S["phone_ip"], "away_log": S["away_log"]})
 
 
 def save_settings():
@@ -244,6 +262,35 @@ def compact_reports():
         log("reports not compacted:", e)
 
 
+def append_min(m, i, v):
+    """One line per change to a minute: [minute, source, steps]; the last line for a minute and source wins."""
+    global mins_appended
+    try:
+        with open(os.path.join(DATA, "minutes.jsonl"), "a") as f:
+            f.write(json.dumps([m, i, v]) + "\n")       # no fsync, like the reports
+        mins_appended += 1
+    except OSError as e:
+        log("minute not saved:", e)
+
+
+def compact_mins(t):
+    """Drop minutes older than KEEP_MIN_H and rewrite minutes.jsonl from what is left."""
+    global mins_appended
+    for m in [m for m in mins if m < t - KEEP_MIN_H * 3600]:
+        del mins[m]
+    path = os.path.join(DATA, "minutes.jsonl")
+    try:
+        with open(path + ".tmp", "w") as f:
+            for m in sorted(mins):
+                for i, v in enumerate(mins[m]):
+                    if v:
+                        f.write(json.dumps([m, i, v]) + "\n")
+        os.replace(path + ".tmp", path)
+        mins_appended = 0
+    except OSError as e:
+        log("minutes not compacted:", e)
+
+
 def flush_stats(force=False):
     global stats_dirty
     S["stats_flush"] = time.time()
@@ -260,7 +307,31 @@ def load():
     S["snooze_until"] = float(d.get("snooze_until", 0))
     S["snooze_kind"] = d.get("snooze_kind", "")
     S["snooze_start"] = float(d.get("snooze_start", 0))
+    S["away_log"] = [[float(a), float(b)] for a, b in (d.get("away_log") or []) if isinstance(a, (int, float)) and isinstance(b, (int, float))][-20:]
+    wj = read_json("watch.json")
+    if isinstance(wj, dict):
+        S["watch"].update({k: wj[k] for k in ("through", "uploaded_at") if isinstance(wj.get(k), (int, float))})
+    cut_m = time.time() - KEEP_MIN_H * 3600
+    try:
+        with open(os.path.join(DATA, "minutes.jsonl")) as f:
+            for line in f:
+                try:
+                    m, i, v = json.loads(line)
+                    if m >= cut_m and i in (0, 1, 2) and v >= 0:
+                        mins.setdefault(int(m), [0, 0, 0])[i] = int(v)
+                except (ValueError, TypeError):
+                    pass                  # a half-written last line after a power cut
+    except OSError:
+        pass
+    if mins:
+        compact_mins(time.time())
     saved = read_json("settings.json") or {}
+    # settings saved before the watch was added: the 1 min snooze became the Walk button, and the old 60 s report
+    # interval was only the default (the phone now samples every minute and uploads every 5 min)
+    if saved.get("snooze_opts") and [1, 0] in saved["snooze_opts"] and len(saved["snooze_opts"]) > 1:
+        saved["snooze_opts"] = [x for x in saved["snooze_opts"] if x != [1, 0]]
+    if saved.get("report_idle_s") == 60:
+        saved["report_idle_s"] = DEFAULTS["report_idle_s"]
     ok, _ = validate(saved)
     SET.update(ok)
     S["phone_ip"] = str(d.get("phone_ip") or "")
@@ -379,6 +450,11 @@ def validate(d):
     num("report_idle_s", 5, 600)
     num("report_walk_s", 2, 120)
     num("walk_spm", 5, 200)
+    num("walk_snooze_min", 1, 60)
+    num("walk_upload_s", 5, 300)
+    num("walk_sync_s", 2, 120)
+    num("walk_idle_s", 30, 600)
+    num("watch_every_s", 30, 3600)
     num("presence_every_s", 10, 300)
     num("presence_away_min", 1, 240)
     num("battery_warn_pct", 5, 90)
@@ -470,7 +546,8 @@ def day(t=None):
     k = time.strftime("%Y-%m-%d", time.localtime(t or time.time()))
     if k not in stats:
         stats[k] = {"steps": 0, "hourly": [0] * 24, "reminders": [0, 0, 0, 0],
-                    "snoozes": {"meeting": 0, "nap": 0}, "moves": 0, "longest_min": 0.0}
+                    "snoozes": {"meeting": 0, "nap": 0}, "moves": 0, "longest_min": 0.0,
+                    "src": [0, 0, 0]}
     return stats[k]
 
 
@@ -495,10 +572,12 @@ def avail_snoozes(mins):
 
 
 def action_buttons(mins):
-    """ntfy allows 3 buttons: the (up to 3) longest snoozes available right now."""
+    """ntfy allows 3 buttons: Walk (a short snooze plus close watching of your steps), then the 2 longest
+    snoozes available right now, shortest first."""
     def mk(label, path):
         return f"http, {label}, {PUBLIC}{path}, method=POST, headers.X-Token={TOKEN}, clear=true"
-    return "; ".join(mk(f"{m} min", f"/snooze?min={m}") for m in avail_snoozes(mins)[:3])
+    ms = sorted(avail_snoozes(mins)[:2])
+    return "; ".join([mk("Walk", "/walk")] + [mk(f"{m} min", f"/snooze?min={m}") for m in ms])
 
 
 # Messages about the street phone itself (battery, silent) go to their own topic: TOPIC + "-phone".
@@ -670,6 +749,7 @@ def go_away():
 def resume_home(t):
     """Back home: the sitting timer carries on from where it stopped (it is not reset)."""
     shift = max(0.0, t - S["away_start"])
+    S["away_log"] = [x for x in S["away_log"] if x[1] > t - 2 * 86400][-19:] + [[S["away_start"], t]]
     if S["last_move"] < S["away_start"]:
         S["last_move"] += shift
         for k in ("l4_since", "last_repeat", "last_alarm"):
@@ -759,43 +839,6 @@ def presence_loop():
         time.sleep(every)
 
 
-def add_street(rows):
-    """The street phone sends its backlog of [time, counter] samples when it is home again. The steps between
-    samples are credited to the day and hour they happened. Enough steps in the batch reset the sitting timer
-    (walking outside counts). Caller holds the lock. Returns (steps credited, timer reset)."""
-    global stats_dirty
-    t = time.time()
-    st = S["street"]
-    good = sorted({(int(a), int(b)) for a, b in rows if 0 < a <= t + 60 and b >= 0})
-    good = [x for x in good if x[0] >= st["last_t"]]
-    total, prev = 0, st["last_n"]
-    for ts, n in good:
-        if prev is not None:
-            d = n - prev if n >= prev else n                 # a lower counter means the phone restarted
-            if d:
-                total += d
-                rec = day(ts)
-                rec["steps"] += d
-                rec["street"] = rec.get("street", 0) + d
-                rec["hourly"][time.localtime(ts).tm_hour] += d
-                stats_dirty = True
-        prev = n
-    if good:
-        st["last_t"], st["last_n"] = float(good[-1][0]), good[-1][1]
-    st["uploaded_at"] = t
-    write_json("street.json", st)
-    did = total >= SET["move_steps"]
-    if did:
-        if S["level_sent"] >= 1:
-            send("moved", steps=total)
-        bump(lambda d: d.__setitem__("moves", d["moves"] + 1))
-        S["goal_t"] = t
-        reset(t, f"{total} steps from the street phone")
-        samples.clear()
-    log("street phone:", len(good), "samples,", total, "steps credited" + (", timer reset" if did else ""))
-    return total, did
-
-
 def street_battery(pct, plugged, t):
     """The street phone reports its battery with each upload (so only while home, when you can charge it).
     Warn the main phone at or below battery_warn_pct unless it is charging or in quiet hours, at most once per repeat_s.
@@ -831,51 +874,200 @@ def save_battery(rec, t):
         log("battery not saved:", e)
 
 
+# ---------- per-minute steps from three sources ----------
+def put_minute(m, i, v, add=False):
+    """Set (or add to) source i's steps in minute m (0 main phone, 1 street phone, 2 watch). The day and hour totals
+    always equal the merged series, where a minute counts the larger of its sources, so a walk seen by the phone
+    and the watch is counted once. Caller holds the lock. Returns how much the merged series changed."""
+    global stats_dirty
+    row = mins.setdefault(m, [0, 0, 0])
+    old_total, old_i = max(row), row[i]
+    row[i] = max(0, old_i + v) if add else max(0, v)
+    if row[i] == old_i:
+        return 0
+    append_min(m, i, row[i])
+    delta = max(row) - old_total
+    rec = day(m)
+    src = rec.setdefault("src", [0, 0, 0])
+    src[i] += row[i] - old_i
+    if i == 1:
+        rec["street"] = rec.get("street", 0) + row[i] - old_i
+    rec["steps"] += delta
+    rec["hourly"][time.localtime(m).tm_hour] += delta
+    stats_dirty = True
+    return delta
+
+
+def spread(i, t0, n0, t1, n1, restart_counts=False):
+    """Credit the steps between two counter samples to the minutes they happened in, in proportion to the time in
+    each minute (a 15-minute street sample is spread over its 15 minutes). A lower counter means the phone restarted:
+    the street phone then counts the new value, the main phone counts nothing. A gap over an hour is credited to
+    the minute it ended in, since nothing says when. Returns the steps credited."""
+    d = n1 - n0 if n1 >= n0 else (n1 if restart_counts else 0)
+    if d <= 0:
+        return 0
+    if t1 <= t0 or t1 - t0 > 3600:
+        put_minute(int(t1) // 60 * 60, i, d, add=True)
+        return d
+    given, cum, m = 0, 0.0, int(t0) // 60 * 60
+    while m < t1:
+        cum += d * (min(t1, m + 60) - max(t0, m)) / (t1 - t0)
+        want = d if m + 60 >= t1 else int(cum + 0.5)
+        if want > given:
+            put_minute(m, i, want - given, add=True)
+            given = want
+        m += 60
+    return d
+
+
+def data_age_ref():
+    """When we last heard from any step source (the main phone's reports or the watch loop)."""
+    return max(S["last_sample"], S["watch"]["uploaded_at"])
+
+
+def note_data(t):
+    """Called when a source delivers: after a long silence of all sources, the timer starts again."""
+    last = data_age_ref()
+    if last and t - last > SET["stale_min"] * 60:
+        reset(t, "step data back after a gap")
+
+
+def scan_walk(t):
+    """Look for a walk in the merged per-minute series: move_steps within move_window_s. The timer is reset to the END
+    of that walk, so steps that arrive late (the watch syncs every few minutes, the street phone only at home) still
+    count for when they happened, and a reminder for sitting you had already stopped is never sent. Minutes before the
+    last movement and minutes while away (the timer is paused then) are ignored. Caller holds the lock.
+    Returns True if the timer was reset."""
+    if not SET["enabled"]:
+        return False
+    w = max(1, -(-SET["move_window_s"] // 60))
+    lo = -(-int(S["last_move"]) // 60) * 60                  # first minute that lies fully after the last movement
+    away = [tuple(x) for x in S["away_log"]] + ([(S["away_start"], t + 120)] if S["away"] else [])
+    val = {m: max(r) for m, r in mins.items()
+           if lo <= m <= t and not any(a < m + 60 and m < b for a, b in away)}
+    for m in sorted((m for m, v in val.items() if v > 0), reverse=True):
+        win = [k for k in range(m - (w - 1) * 60, m + 60, 60) if val.get(k)]
+        total = sum(val[k] for k in win)
+        if total >= SET["move_steps"]:
+            end = min(max(win) + 60, t)
+            if S["level_sent"] >= 1:
+                send("moved", steps=total)
+            bump(lambda d: d.__setitem__("moves", d["moves"] + 1))
+            S["goal_t"] = t
+            reset(end, f"{total} steps in {w} min ending {time.strftime('%H:%M', time.localtime(end))}")
+            while len(samples) > 1:
+                samples.popleft()
+            return True
+    return False
+
+
+def add_street(rows):
+    """The street phone sends its backlog of [time, counter] samples when it is home again. The steps between
+    samples are credited to the minutes they happened in. Whether they reset the sitting timer is decided by
+    scan_walk: steps taken while away (the Pi's ping said so) only count for the stats. Caller holds the lock.
+    Returns (steps credited, timer reset)."""
+    t = time.time()
+    st = S["street"]
+    note_data(t)
+    good = sorted({(int(a), int(b)) for a, b in rows if 0 < a <= t + 60 and b >= 0})
+    good = [x for x in good if x[0] > st["last_t"]]
+    total, pt, pn = 0, st["last_t"], st["last_n"]
+    for ts, n in good:
+        if pn is not None:
+            total += spread(1, pt, pn, ts, n, restart_counts=True)
+        pt, pn = ts, n
+    if good:
+        st["last_t"], st["last_n"] = float(good[-1][0]), good[-1][1]
+    st["uploaded_at"] = t
+    write_json("street.json", st)
+    did = scan_walk(t)
+    log("street phone:", len(good), "samples,", total, "steps credited" + (", timer reset" if did else ""))
+    return total, did
+
+
+def add_watch(rows, through, t):
+    """The watch loop sends the per-minute step rows it read from Gadgetbridge's database: [[time, steps], ...]
+    and `through`, the newest minute the database holds (rows with 0 steps are left out). Rows overwrite the
+    watch's value for their minute, so sending the same rows again (the loop re-sends the last few minutes)
+    changes nothing. Caller holds the lock. Returns (rows kept, steps added to the merged series)."""
+    note_data(t)
+    kept, added = 0, 0
+    for ts, v in rows:
+        ts, v = int(ts), int(v)
+        if not (t - 24 * 3600 <= ts <= t + 120 and 0 <= v <= 400):
+            continue
+        m = ts // 60 * 60
+        added += put_minute(m, 2, v)
+        kept += 1
+        if v > 0:
+            S["walk"]["last_step"] = max(S["walk"]["last_step"], min(m + 60, t))
+    W = S["watch"]
+    W["through"] = max(W["through"], min(int(through), int(t) + 120))
+    W["uploaded_at"] = t
+    write_json("watch.json", W)
+    scan_walk(t)
+    log("watch:", kept, "rows,", added, "steps added to the merged series, data through",
+        time.strftime("%H:%M", time.localtime(W["through"])))
+    return kept, added
+
+
+def watch_plan(t):
+    """What the watch loop should do next: how often to ask the watch for data (sync_s), how often to upload
+    (next_s), and from when to send rows. Rows are re-sent from 10 minutes before the newest one we hold."""
+    fast = walk_active(t)
+    return {"ok": True, "since": max(S["watch"]["through"] - 600, int(t) - 24 * 3600),
+            "next_s": SET["walk_upload_s"] if fast else SET["watch_every_s"],
+            "sync_s": SET["walk_sync_s"] if fast else SET["watch_every_s"], "walk": int(fast)}
+
+
+def walk_active(t):
+    """The Walk button was pressed and steps keep coming: the phones and the watch loop run in fast mode.
+    It ends walk_idle_s after the last step (or after the press, if no step came)."""
+    w = S["walk"]
+    return bool(w["start"] and t < max(w["start"], w["last_step"]) + SET["walk_idle_s"])
+
+
 def add_sample(n, manual=False):
-    """Record a report. Returns how many seconds the phone should wait before the next one.
-    manual=True marks a report made from the debug tools (drawn as a hollow dot)."""
+    """One report of the main phone's counter, now. Returns how many seconds to wait before the next upload."""
+    return add_samples([[time.time(), n]], manual)
+
+
+def add_samples(rows, manual=False):
+    """The main phone's counter samples [[time, counter], ...] (the loop samples every 60 s and uploads the queue
+    every few minutes). The steps between samples go to the minutes they happened in. manual=True marks a report
+    made from the debug tools (drawn as a hollow dot). Returns how many seconds the phone should wait before
+    the next upload."""
+    global appended
     t = time.time()
     with lock:
-        pt, pn = S["last_sample"], S["steps"]
-        if pt and pn is not None and 0 < t - pt <= 300 and n >= pn and (n - pn) / (t - pt) * 60 >= SET["walk_spm"]:
-            S["walk_until"] = t + WALK_HOLD_S
-        reports.append([int(t), n, 1] if manual else [int(t), n])
-        append_report(reports[-1])
+        note_data(t)
+        good = sorted({(int(a), int(b)) for a, b in rows if 0 < a <= t + 60 and b >= 0})
+        good = [x for x in good if x[0] > S["last_sample"]]
+        for ts, n in good:
+            reports.append([ts, n, 1] if manual else [ts, n])
+            append_report(reports[-1])
+            pt, pn = S["last_sample"], S["steps"]
+            if pn is not None and pt:
+                if spread(0, pt, pn, ts, n) or n > pn:
+                    S["walk"]["last_step"] = max(S["walk"]["last_step"], float(ts))
+                if n < pn:                          # phone rebooted: counter restarted
+                    samples.clear()
+            samples.append((ts, n))
+            while samples and samples[0][0] < ts - SET["move_window_s"]:
+                samples.popleft()
+            S["last_sample"], S["steps"], S["stale_told"] = float(ts), n, False
         while reports and reports[0][0] < t - KEEP_REPORTS_H * 3600:
             reports.popleft()
         if appended >= 720:
             compact_reports()
-        prev = samples[-1][1] if samples else S["steps"]
-        if samples and n < samples[-1][1]:       # phone rebooted: counter restarted
-            samples.clear()
-            prev = None
-        delta = max(0, n - prev) if prev is not None else 0
-        if delta:
-            def f(d):
-                d["steps"] += delta
-                d["hourly"][time.localtime(t).tm_hour] += delta
-            bump(f)
-        samples.append((t, n))
-        while samples and samples[0][0] < t - SET["move_window_s"]:
-            samples.popleft()
-        first = samples[0][1]
-        was_stale = S["last_sample"] and t - S["last_sample"] > SET["stale_min"] * 60
-        S["last_sample"], S["steps"], S["stale_told"] = t, n, False
-        if was_stale:
-            reset(t, "phone back after a gap")
-        elif n - first >= SET["move_steps"]:
-            if S["level_sent"] >= 1:
-                send("moved", steps=n - first)
-            bump(lambda d: d.__setitem__("moves", d["moves"] + 1))
-            S["goal_t"] = t
-            reset(t, f"{n - first} steps in {int(t - samples[0][0])}s")
-            samples.clear()
-            samples.append((t, n))
+        if mins_appended >= 3000:
+            compact_mins(t)
+        scan_walk(t)
         return next_report_s(t)
 
 
 def next_report_s(t):
-    n = SET["report_walk_s"] if t < S["walk_until"] else SET["report_idle_s"]
+    n = SET["walk_upload_s"] if walk_active(t) else SET["report_walk_s"] if t < S["walk_until"] else SET["report_idle_s"]
     snoozed = S["snooze_until"] and t < S["snooze_until"]
     first = (alarm_levels() or [0])[0]
     # the alarm can only sound when the phone reports: ask for fresh reports from 2 min before the first alarm level
@@ -919,7 +1111,7 @@ def tick():
             S["last_move"] = t
             S["level_sent"] = 0
             return
-        if S["last_sample"] and t - S["last_sample"] > SET["stale_min"] * 60:
+        if data_age_ref() and t - data_age_ref() > SET["stale_min"] * 60:
             S["last_move"] = t
             S["level_sent"] = 0
             if not S["stale_told"]:
@@ -995,7 +1187,21 @@ def presence_state(t):
             "away_for_min": round((t - S["away_start"]) / 60, 1) if S["away"] else 0,
             "last_ping": lp, "ok_1h": sum(x[1] for x in recent), "n_1h": len(recent),
             "street": {"upload_age_s": round(t - S["street"]["uploaded_at"]) if S["street"]["uploaded_at"] else None,
-                       "counter": S["street"]["last_n"], "battery": S["street"]["battery"], "plugged": S["street"]["plugged"], "steps_today": day(t).get("street", 0)}}
+                       "counter": S["street"]["last_n"], "battery": S["street"]["battery"], "plugged": S["street"]["plugged"], "steps_today": day(t).get("src", [0, 0, 0])[1]}}
+
+
+def watch_state(t):
+    W = S["watch"]
+    up = W["uploaded_at"]
+    return {"seen": bool(up), "upload_age_s": round(t - up) if up else None,
+            "through_age_s": round(t - W["through"]) if W["through"] else None,
+            "stale": bool(up and t - up > 3600), "steps_today": day(t).get("src", [0, 0, 0])[2]}
+
+
+def sources_today(t):
+    """Today's steps by source (the merged total is the larger of them per minute, so it is below the sum)."""
+    p, s_, w = day(t).get("src", [0, 0, 0])
+    return {"phone": p, "street": s_, "watch": w, "total": day(t)["steps"]}
 
 
 def window_info(t):
@@ -1013,10 +1219,10 @@ def window_info(t):
 
 def state(t):
     quiet = in_quiet(t)
-    stale = bool(S["last_sample"] and t - S["last_sample"] > SET["stale_min"] * 60)
+    stale = bool(data_age_ref() and t - data_age_ref() > SET["stale_min"] * 60)
     snoozed = bool(S["snooze_until"] and t < S["snooze_until"])
     mode = ("off" if not SET["enabled"] else "away" if S["away"] else "snoozed" if snoozed else "quiet" if quiet
-            else "no-data" if stale or not S["last_sample"] else "watching")
+            else "no-data" if stale or not data_age_ref() else "watching")
     mins = sitting_min(t)
     return {
         "mode": mode, "sitting_min": round(mins, 1), "level": S["level_sent"],
@@ -1024,7 +1230,10 @@ def state(t):
         "snooze_left_min": round(max(0, S["snooze_until"] - t) / 60, 1), "snooze_kind": S["snooze_kind"],
         "snooze_available": avail_snoozes(mins), "alarm": alarm_active(t), "quiet_phase": bool(S.get("quiet_phase")),
         "quiet_now": quiet, "uptime_min": round((t - S["started"]) / 60),
-        "walking": t < S["walk_until"], "report_every_s": next_report_s(t), "presence": presence_state(t), **window_info(t)}
+        "walking": walk_active(t) or t < S["walk_until"], "report_every_s": next_report_s(t), "presence": presence_state(t),
+        "walk": {"active": walk_active(t),
+                 "left_s": max(0, round(max(S["walk"]["start"], S["walk"]["last_step"]) + SET["walk_idle_s"] - t)) if walk_active(t) else 0},
+        "watch": watch_state(t), "sources_today": sources_today(t), **window_info(t)}
 
 
 def full_state():
@@ -1047,6 +1256,22 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(b)
+
+    def phone_reply(self, nxt):
+        """The answer to the main phone's upload: when to upload next, and an alarm or a timer dismissal if due."""
+        with lock:
+            if time.time() - S["stats_flush"] >= 60:      # at most once a minute
+                flush_stats()
+            now = time.time()
+            due = alarm_due(now)
+            nxt = min(nxt, next_report_s(now))            # fast reports as the alarm levels near
+            out = {"ok": True, "next_s": nxt, "sample_s": min(60, nxt), "alarm": int(bool(due)), "pkg": SET["alarm_package"]}
+            if S["dismiss"]:
+                out["dismiss"], S["dismiss"] = 1, False       # once: the phone dismisses the timers we started
+            if due:
+                cfg = SET["notif"][f"level{due}"]
+                out.update(level=due, mode=cfg["alarm_mode"], say=alarm_label(due), vol=cfg["alarm_volume"])
+        return self.reply(200, out)
 
     def body_json(self, limit=4096):
         n = int(self.headers.get("Content-Length") or 0)
@@ -1071,6 +1296,12 @@ class H(BaseHTTPRequestHandler):
                     return self.reply(200, f.read(), "text/plain; charset=utf-8")
             except OSError:
                 return self.reply(404, {"error": "no script"})
+        if u.path == "/watch.sh":        # the Gadgetbridge watch loop; holds no secrets
+            try:
+                with open(WATCH_FILE, "rb") as f:
+                    return self.reply(200, f.read(), "text/plain; charset=utf-8")
+            except OSError:
+                return self.reply(404, {"error": "no script"})
         if u.path == "/phone.sh":        # the Termux loop; holds no secrets
             try:
                 with open(PHONE_FILE, "rb") as f:
@@ -1082,27 +1313,17 @@ class H(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "forbidden"})
         try:
             if u.path == "/steps":
-                nxt = add_sample(int(float(q["steps"][0])))
-                with lock:
-                    if time.time() - S["stats_flush"] >= 60:      # at most once a minute
-                        flush_stats()
-                    now = time.time()
-                    due = alarm_due(now)
-                    nxt = min(nxt, next_report_s(now))            # fast reports as the alarm levels near
-                out = {"ok": True, "next_s": nxt, "alarm": int(bool(due)), "pkg": SET["alarm_package"]}
-                if S["dismiss"]:
-                    out["dismiss"], S["dismiss"] = 1, False       # once: the phone dismisses the timers we started
-                if due:
-                    cfg = SET["notif"][f"level{due}"]
-                    out.update(level=due, mode=cfg["alarm_mode"], say=alarm_label(due), vol=cfg["alarm_volume"])
-                return self.reply(200, out)
+                return self.phone_reply(add_sample(int(float(q["steps"][0]))))
             if u.path == "/steps/batch" and self.command == "POST":
-                if (q.get("device") or [""])[0] != "street":
-                    return self.reply(400, {"error": "device must be street"})
-                body = self.body_json(32768)
+                dev = (q.get("device") or [""])[0]
+                if dev not in ("street", "main"):
+                    return self.reply(400, {"error": "device must be street or main"})
+                body = self.body_json(65536)
                 rows = body["samples"]
                 if not isinstance(rows, list) or len(rows) > 2000:
                     return self.reply(400, {"error": "samples must be a list of up to 2000 [time, counter]"})
+                if dev == "main":                  # the main phone's queue; the reply is the same as for /steps
+                    return self.phone_reply(add_samples(rows))
                 with lock:
                     total, did = add_street(rows)
                     b = body.get("battery")        # optional: {"pct": 0-100, "plugged": bool}
@@ -1110,6 +1331,31 @@ class H(BaseHTTPRequestHandler):
                         street_battery(int(b["pct"]), bool(b.get("plugged")), time.time())
                     flush_stats()
                 return self.reply(200, {"ok": True, "credited": total, "reset": did})
+            if u.path == "/steps/plan":              # cheap check between uploads: has the pace changed (a Walk)?
+                with lock:
+                    nxt = next_report_s(time.time())
+                return self.reply(200, {"ok": True, "next_s": nxt, "sample_s": min(60, nxt)})
+            if u.path == "/steps/watch":
+                if self.command == "POST":
+                    body = self.body_json(65536)
+                    rows = body["rows"]
+                    if not isinstance(rows, list) or len(rows) > 3000:
+                        return self.reply(400, {"error": "rows must be a list of up to 3000 [time, steps]"})
+                    with lock:
+                        kept, added = add_watch(rows, body.get("through", 0), time.time())
+                        flush_stats()
+                        return self.reply(200, dict(watch_plan(time.time()), kept=kept, added=added))
+                with lock:
+                    return self.reply(200, watch_plan(time.time()))
+            if u.path == "/walk":
+                with lock:
+                    now = time.time()
+                    m = SET["walk_snooze_min"]
+                    begin_snooze(m, "walk", now)
+                    S["walk"]["start"] = now
+                    send("snoozed", snooze=m)
+                    log("walk pressed: snoozed", m, "min, fast mode until", SET["walk_idle_s"], "s without a step")
+                return self.reply(200, {"snoozed_min": m, "next_s": SET["walk_upload_s"]})
             if u.path == "/snooze":
                 m = int((q.get("min") or [0])[0])
                 with lock:

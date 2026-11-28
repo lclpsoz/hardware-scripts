@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Termux loop: report the phone's step counter to the Pi, forever.
+# Termux loop: sample the phone's step counter every minute and upload the queue to the Pi, forever.
 # The Pi's reply says how long to wait before the next report (normal and "while walking"
 # intervals are settings on http://steps.lan) and whether to sound the alarm (last reminder
 # level; type, phrase and volume are settings on the page), so this script never needs editing.
@@ -53,27 +53,53 @@ alarm() {
   fi
 }
 
+# The loop SAMPLES the counter every 60 s (30 s while a Walk is active; the Pi says so in `sample_s`) and queues
+# "time counter" lines in ~/.steps-main-queue (24 h kept), so the Pi gets minute-by-minute data even though it
+# only UPLOADS every `next_s` seconds (5 min normally, 30 s during a Walk, 20 s near an alarm level). When the Pi
+# cannot be reached the queue just keeps growing and is sent with the next upload.
+Q=~/.steps-main-queue
+sample_s=60; up_s=300; last_up=0
 while true; do
   if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 200000 ]; then tail -n 300 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"; fi
-  wait=60
   out=$(timeout 20 termux-sensor -s "Step Counter" -n 1 2>/dev/null)
-  n=$(printf '%s' "$out" | grep -A2 '"values"' | grep -oE '[0-9]+(\.[0-9]+)?' | head -1)
+  n=$(printf '%s' "$out" | grep -A2 '"values"' | grep -oE '[0-9]+(\.[0-9]+)?' | head -1 | cut -d. -f1)
+  now=$(date +%s)
   if [ -n "$n" ]; then
-    reply=$(curl -fsS -m 10 "$PI/steps?steps=$n&t=$TOKEN" 2>&1)
-    log "steps=$n reply=$reply"
-    w=$(printf '%s' "$reply" | grep -oE '"next_s": *[0-9]+' | grep -oE '[0-9]+$')
-    [ -n "$w" ] && wait=$w
-    pk=$(printf '%s' "$reply" | grep -oE '"pkg": *"[^"]*"' | sed 's/^"pkg": *"//; s/"$//')
-    if printf '%s' "$reply" | grep -qE '"alarm": *1'; then
-      say=$(printf '%s' "$reply" | grep -oE '"say": *"[^"]*"' | sed 's/^"say": *"//; s/"$//')
-      pct=$(printf '%s' "$reply" | grep -oE '"vol": *[0-9]+' | grep -oE '[0-9]+$')
-      mode=$(printf '%s' "$reply" | grep -oE '"mode": *"[a-z]+"' | grep -oE '[a-z]+"$' | tr -d '"')
-      alarm "$say" "$pct" "$mode" "$pk"
-    elif printf '%s' "$reply" | grep -qE '"dismiss": *1'; then
-      dismiss_timers "$pk"
-    fi
+    echo "$now $n" >> "$Q"
+    tail -n 2900 "$Q" > "$Q.tmp" && mv "$Q.tmp" "$Q"
   else
     log "no step counter value (termux-sensor gave: $out)"
   fi
-  sleep "$wait"
+  if [ -s "$Q" ] && [ $((now - last_up)) -ge "$up_s" ]; then
+    cnt=$(wc -l < "$Q"); [ "$cnt" -gt 1500 ] && cnt=1500     # the Pi takes at most 2000 rows per upload; the rest goes next time
+    body=$(head -n "$cnt" "$Q" | awk 'BEGIN{printf "{\"samples\":["} {printf "%s[%s,%s]", (NR>1?",":""), $1, $2} END{print "]}"}')
+    if reply=$(curl -fsS -m 15 --connect-timeout 4 -X POST -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
+               -d "$body" "$PI/steps/batch?device=main" 2>&1); then
+      tail -n +$((cnt + 1)) "$Q" > "$Q.tmp"; mv "$Q.tmp" "$Q"      # sent: drop exactly what was sent
+      last_up=$now
+      log "sent $cnt samples (last $n) reply=$reply"
+      w=$(printf '%s' "$reply" | grep -oE '"next_s": *[0-9]+' | grep -oE '[0-9]+$')
+      [ -n "$w" ] && up_s=$w
+      w=$(printf '%s' "$reply" | grep -oE '"sample_s": *[0-9]+' | grep -oE '[0-9]+$')
+      [ -n "$w" ] && sample_s=$w
+      pk=$(printf '%s' "$reply" | grep -oE '"pkg": *"[^"]*"' | sed 's/^"pkg": *"//; s/"$//')
+      if printf '%s' "$reply" | grep -qE '"alarm": *1'; then
+        say=$(printf '%s' "$reply" | grep -oE '"say": *"[^"]*"' | sed 's/^"say": *"//; s/"$//')
+        pct=$(printf '%s' "$reply" | grep -oE '"vol": *[0-9]+' | grep -oE '[0-9]+$')
+        mode=$(printf '%s' "$reply" | grep -oE '"mode": *"[a-z]+"' | grep -oE '[a-z]+"$' | tr -d '"')
+        alarm "$say" "$pct" "$mode" "$pk"
+      elif printf '%s' "$reply" | grep -qE '"dismiss": *1'; then
+        dismiss_timers "$pk"
+      fi
+    else
+      log "Pi not reachable, $cnt samples kept: $reply"
+    fi
+  fi
+  if [ -s "$Q" ] && [ $((now - last_up)) -lt "$up_s" ]; then
+    # no upload this round: a cheap look at the Pi's pace, so a Walk (fast mode) is noticed within a minute
+    r=$(curl -fsS -m 6 --connect-timeout 3 -H "X-Token: $TOKEN" "$PI/steps/plan" 2>/dev/null)
+    w=$(printf '%s' "$r" | grep -oE '"next_s": *[0-9]+' | grep -oE '[0-9]+$'); [ -n "$w" ] && up_s=$w
+    w=$(printf '%s' "$r" | grep -oE '"sample_s": *[0-9]+' | grep -oE '[0-9]+$'); [ -n "$w" ] && sample_s=$w
+  fi
+  sleep "$sample_s"
 done
