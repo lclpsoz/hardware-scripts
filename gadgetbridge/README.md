@@ -2,6 +2,8 @@
 
 Gadgetbridge (Android) keeps a Huawei Watch Fit 3's data in a SQLite database. This folder holds a phone-side loop that keeps that database fresh and exports it, and a laptop-side panel that shows at a glance whether the export is working and whether new steps arrived.
 
+Custom watchfaces for the same watch, built without Huawei software, are in [watchface/](watchface/README.md).
+
 ```
 watch --Bluetooth--> Gadgetbridge (phone) --export--> Gadgetbridge.db --one line / 30 s--> laptop panel
                       ^ ACTIVITY_SYNC                  ^ TRIGGER_EXPORT
