@@ -12,7 +12,7 @@
 # on the home Wi-Fi, so the battery history no longer has a hole for every outing. Nothing is sent that names a
 # network, device or account: only the battery numbers and 0/1/2/3 flags for a fixed list of switches.
 #
-# `bash ~/street-steps.sh probe` sends nothing and queues nothing: it prints what this phone offers (see probe below).
+# `bash ~/street-steps.sh probe` and `probe2` send nothing and queue nothing: they print what this phone offers (see below).
 . ~/.steps-env
 Q=~/.steps-queue
 LOG=~/street-steps.log
@@ -32,6 +32,72 @@ if [ "$1" = probe ]; then
   echo "== screen state without root (needs a one-time adb grant, see the docs): "
   out=$(timeout 5 dumpsys power 2>&1 | grep -m1 -E 'mWakefulness=|Permission Denial' | cut -c1-120); echo "${out:-not available}"
   rm -f "$SS"; exit 0
+fi
+
+# Probe 2: run by hand. Tries every way a plain Termux (no root) may have to see switches, traffic, screen state and
+# wake-ups, and prints what each route answers and how long it takes, so the cheap ones can go in the 15-minute run.
+# Sends and stores nothing; the result is copied to the clipboard to paste back. MAC and IP addresses are masked.
+# It lists no SSID, operator, account or device id: only the fields named below.
+if [ "$1" = probe2 ]; then
+  OUT=~/probe2.txt
+  rd() { if [ -e "$1" ]; then v=$(timeout 2 head -c 160 "$1" 2>/dev/null | head -n 1); echo "$1 = ${v:-(unreadable or empty)}"; fi; }
+  run() { l=$1; shift; a=$(date +%s%N); o=$(timeout -k 1 8 "$@" 2>&1 < /dev/null | head -n 6 | cut -c1-120)
+          echo "-- $l [$(( ($(date +%s%N) - a) / 1000000 )) ms]"; [ -n "$o" ] && echo "$o"; }
+  {
+  echo "== A. identity"
+  echo "android $(getprop ro.build.version.release) sdk $(getprop ro.build.version.sdk) $(getprop ro.product.model) kernel $(uname -r) uid $(id -u)"
+  echo "== B. settings read one key at a time (the list command gave only 3 keys)"
+  for k in global:bluetooth_on global:wifi_on global:mobile_data global:airplane_mode_on global:low_power global:zen_mode \
+           global:wifi_scan_always_enabled global:ble_scan_always_enabled global:nfc_on secure:location_mode secure:nfc_on \
+           secure:bluetooth_on secure:nearby_sharing_enabled secure:nearby_share_enabled global:data_roaming system:screen_off_timeout; do
+    a=$(date +%s%N); v=$(timeout 3 settings get "${k%%:*}" "${k#*:}" 2>&1 < /dev/null | head -c 80 | head -n 1)
+    echo "$k = ${v:-(empty)} [$(( ($(date +%s%N) - a) / 1000000 )) ms]"
+  done
+  run "content provider (bluetooth_on)" content query --uri content://settings/global/bluetooth_on
+  echo "== C. system properties (getprop), only radio and service state"
+  run "getprop total" sh -c 'getprop | wc -l'
+  getprop 2>/dev/null | grep -E '^\[(bluetooth|wlan|wifi|nfc|dhcp\.wlan0|init\.svc\.[a-z_.-]*(bluetooth|wpa|wifi|nfc|hotspot|tether)|gsm\.(network\.type|sim\.state)|sys\.usb\.state|persist\.(bluetooth|sys\.usb|vendor\.bluetooth|vendor\.wifi))' \
+    | grep -viE 'mac|addr|serial|imei|ssid|operator|dns|iccid|number|hostname|gateway|server|ipaddress|domain' | head -40
+  echo "== D. network interfaces and traffic (bytes since boot)"
+  for d in /sys/class/net/*; do echo "$(basename "$d") $(cat "$d/operstate" 2>/dev/null) $(cat "$d/carrier" 2>/dev/null)"; done
+  [ -r /proc/net/dev ] && awk 'NR > 2 { printf "%s rx %s tx %s\n", $1, $2, $10 }' /proc/net/dev | head -12 || echo "/proc/net/dev not readable"
+  rd /proc/net/wireless
+  echo "== E. radios (rfkill) and Bluetooth"
+  for r in /sys/class/rfkill/rfkill*; do [ -e "$r" ] && echo "$(basename "$r") $(cat "$r/type" 2>/dev/null) state=$(cat "$r/state" 2>/dev/null)"; done
+  ls /sys/class/bluetooth 2>&1 | head -3
+  echo "== F. screen"
+  for p in /sys/class/backlight/*/brightness /sys/class/backlight/*/actual_brightness /sys/class/backlight/*/bl_power \
+           /sys/class/leds/lcd-backlight/brightness /sys/class/graphics/fb0/blank /sys/class/graphics/fb0/power_state \
+           /sys/class/lcd/panel/actual_mask_brightness; do rd "$p"; done
+  echo "== G. power supply (battery, charger, wireless)"
+  for d in /sys/class/power_supply/*; do
+    echo "# $(basename "$d")"
+    for f in status current_now current_avg voltage_now temp capacity charge_counter cycle_count health charge_type online present time_to_full_now; do rd "$d/$f"; done
+  done 2>&1 | sed 's#/sys/class/power_supply/##' | head -60
+  echo "== H. wake-ups and kernel state"
+  rd /proc/uptime; rd /proc/loadavg; rd /sys/power/wake_lock; rd /sys/power/wakeup_count; rd /proc/wakelocks
+  rd /sys/kernel/wakeup_reasons/last_resume_reason; rd /sys/kernel/wakeup_reasons/last_suspend_time
+  run "debugfs wakeup_sources" sh -c 'head -n 3 /sys/kernel/debug/wakeup_sources'
+  echo "wakeup sources readable: $(ls /sys/class/wakeup 2>/dev/null | wc -l); most active (name, count, total ms):"
+  for w in /sys/class/wakeup/wakeup*; do [ -r "$w/name" ] && echo "$(cat "$w/name" 2>/dev/null | cut -c1-30) $(cat "$w/active_count" 2>/dev/null) $(cat "$w/total_time_ms" 2>/dev/null)"; done | sort -k2 -nr | head -8
+  echo "cpu freq kHz: $(for c in /sys/devices/system/cpu/cpu[0-7]; do cat "$c/cpufreq/scaling_cur_freq" 2>/dev/null || echo off; done | tr '\n' ' ')"
+  echo "thermal:"; for z in /sys/class/thermal/thermal_zone[0-5]; do echo "$(cat "$z/type" 2>/dev/null) $(cat "$z/temp" 2>/dev/null)"; done
+  echo "== I. Android services from the shell (all fail without the DUMP grant, see docs)"
+  run "dumpsys list" dumpsys -l
+  run "dumpsys power" sh -c 'dumpsys power | grep -E "mWakefulness=|mScreenOn|Permission Denial|Wake Locks" | head -4'
+  run "dumpsys bluetooth_manager" sh -c 'dumpsys bluetooth_manager | head -4'
+  run "dumpsys wifi" sh -c 'dumpsys wifi | grep -m3 -E "Wi-Fi is|mWifiEnabled|Permission Denial"'
+  run "cmd list" sh -c 'cmd -l | head -3'
+  run "cmd wifi status" sh -c 'cmd wifi status | head -3'
+  run "service list (bluetooth and wifi lines)" sh -c 'service list | grep -iE "bluetooth|wifi" | head -4'
+  echo "== J. Termux:API calls (each starts a Java process: note the ms)"
+  run "wifi connection" sh -c 'termux-wifi-connectioninfo | grep -E "supplicant_state|rssi|link_speed|frequency|ssid_hidden"'
+  run "telephony" sh -c 'termux-telephony-deviceinfo | grep -E "\"(data_state|data_activity|network_type|sim_state|phone_type|network_roaming)\""'
+  run "notifications (app names only)" sh -c 'termux-notification-list | grep -o "\"packageName\": *\"[^\"]*\"" | sort | uniq -c | sort -nr | head -12'
+  echo "== end"
+  } 2>&1 | sed -E 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/MAC/g; s/[0-9]{1,3}(\.[0-9]{1,3}){3}/IP/g' | tee "$OUT"
+  termux-clipboard-set < "$OUT" 2>/dev/null && echo ">> copied to the clipboard: paste it back (also saved in $OUT)"
+  exit 0
 fi
 
 # Output goes to a file, not a $(...) pipe: if termux-sensor hangs, its children could keep a pipe open and
