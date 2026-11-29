@@ -36,7 +36,7 @@ Endpoints (token in header X-Token or ?t=):
   GET  /phone.sh              the Termux loop script (no token)
   POST /api/settings          JSON body with any settings, validated
   POST /api/test              {"type": "level2"|"moved"|...} send that notification
-  GET  /api/battery?hours=168 street phone battery rows [time, percent, charging, temp*10, mA, status, flags, ms] (kept in
+  GET  /api/battery?hours=168 street phone battery rows [time, percent, charging, temp*10, mA, status, flags, ms, state] (kept in
                               /data/battery.jsonl, 60 days; older rows and old-phone rows have only the first three)
   GET  /api/pings?hours=3     ping results of the last 1-168 h (kept in /data/pings.jsonl, so a restart keeps them)
   POST /api/debug/steps       {"n": N} fake report with the counter raised by N (hollow dot)
@@ -887,10 +887,11 @@ def battery_warn(pct, plugged, t):
 
 
 FLAGS_OK = re.compile(r"^(?:[a-z][0-3-]){1,16}$")
+XSTATE_OK = re.compile(r"^[A-Za-z0-9_.:;,+-]{1,260}$")     # key:value;key:value from the phone, see docs 12
 
 
 def street_battery_samples(rows, t):
-    """New phone script: its queue of readings [time, pct, plugged, temp*10, mA, status, flags, ms], taken on every run
+    """New phone script: its queue of readings [time, pct, plugged, temp*10, mA, status, flags, ms, state], taken on every run
     (also while out) and sent when it is home. Fields after the third are optional and checked one by one, because
     this comes from the LAN. Readings not newer than the last stored one are dropped (a retry after a lost reply).
     The newest reading drives the warning. Caller holds the lock. Returns how many were stored."""
@@ -902,7 +903,7 @@ def street_battery_samples(rows, t):
         ts, pct, plug = int(r[0]), r[1], int(bool(r[2]))
         if not (last < ts <= t + 60 and 0 <= pct <= 100):
             continue
-        ext = [None] * 5
+        ext = [None] * 6
         for i, (v, lim) in enumerate(((3, 1500), (4, 20000))):            # temperature in 0.1 C, current in mA
             if len(r) > v and isinstance(r[v], (int, float)) and abs(r[v]) <= lim:
                 ext[i] = int(r[v])
@@ -912,6 +913,8 @@ def street_battery_samples(rows, t):
             ext[3] = r[6]
         if len(r) > 7 and isinstance(r[7], (int, float)) and 0 <= r[7] < 600000:
             ext[4] = int(r[7])
+        if len(r) > 8 and isinstance(r[8], str) and XSTATE_OK.match(r[8]):
+            ext[5] = r[8]
         good.append([ts, int(pct), plug] + ext)
     good.sort(key=lambda x: x[0])
     for g in good:
