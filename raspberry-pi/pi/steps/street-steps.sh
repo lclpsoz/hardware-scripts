@@ -182,7 +182,8 @@ rm -f "$TMP"
 # da its activity, nt network type, ap apps that show a notification (a foreground service is one; Termux is left out),
 # sg mobile signal in dBm (only after `signal on`). Every run, from a system property: gt network type ("Unknown" in
 # airplane mode), and lb the experiment label while `exp` is on (then everything is read every run).
-# flags: n1/n0 NFC on. The Android settings (Bluetooth, location...) are not readable on this phone, see the docs.
+# flags: always "-" now. NFC was read from nfc.initialized, which stays true with NFC switched off, so it was wrong and
+# is gone. The Android settings (Bluetooth, location, NFC...) are not readable on this phone, see the docs.
 # Output goes to files, not pipes, for the same hang reason as the sensor above.
 BQ=~/.batt-queue
 BT=$(mktemp)
@@ -222,7 +223,7 @@ if [ $((now - $(cat "$SLOWF" 2>/dev/null || echo 0))) -ge "$every" ]; then
   rm -f "$W"
   x="$x;w:${ws:--};wr:${wr:--};ds:${ds:--};da:${da:--};nt:${nt:--};ap:${ap:--}"
 fi
-nf=$(getprop nfc.initialized 2>/dev/null); case "$nf" in true) flags=n1;; false) flags=n0;; *) flags=n-;; esac
+flags=-
 ms=$(( ($(date +%s%N) - t0) / 1000000 ))
 if [ -n "$pct" ]; then
   [ "$plugged" = true ] && pl=1 || pl=0
