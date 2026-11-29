@@ -39,6 +39,7 @@
                  background: var(--awaybg); border: 1px solid var(--away); border-left-width: 6px; color: var(--text); }
   .away-banner .ic { font-size: 28px; line-height: 1; }
   .away-banner b { color: var(--away); }
+  .mutedband { position: absolute; top: -4px; height: 20px; border-radius: 3px; opacity: .55; background: repeating-linear-gradient(45deg, var(--accent) 0 3px, transparent 3px 7px); }
   .card.paused .big, .card.paused .bar { opacity: .45; filter: grayscale(.7); }
   .dev { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
   .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--wait); margin-right: 6px; vertical-align: -1px; }
@@ -369,7 +370,7 @@
       </div>
       <p class="hint" style="margin-top:14px"><b>Walk button</b> (in the reminders and on this page): snoozes and watches your steps closely until you stop.</p>
       <div class="form">
-        <label class="f">Walk snoozes for (min)<input type="number" id="s_walk_snooze_min" min="1" max="60"></label>
+        <label class="f">Walk mutes for at least (min)<input type="number" id="s_walk_snooze_min" min="1" max="60"></label>
         <label class="f">Phones upload every (s) during a Walk<input type="number" id="s_walk_upload_s" min="5" max="300"></label>
         <label class="f">Watch sync every (s) during a Walk<input type="number" id="s_walk_sync_s" min="2" max="120"></label>
         <label class="f">Walk ends after (s) without a step<input type="number" id="s_walk_idle_s" min="30" max="600"></label>
@@ -450,7 +451,7 @@ function showLogin() {
   clearInterval(timer); timer = null;
 }
 function fmtAge(s) { return s == null ? '–' : s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; }
-const MODES = { watching: 'watching', away: 'away · paused', snoozed: 'snoozed', quiet: 'quiet hours', 'no-data': 'no phone data', off: 'reminders off' };
+const MODES = { watching: 'watching', away: 'away · paused', snoozed: 'reminders muted', quiet: 'quiet hours', 'no-data': 'no phone data', off: 'reminders off' };
 
 const NOTIF_META = [
   ['level1', 'Level 1 · light', true], ['level2', 'Level 2 · mid', true], ['level3', 'Level 3 · high', true], ['level4', 'Level 4 · constant', true],
@@ -616,6 +617,12 @@ function render(d) {
   });
   $('legend').textContent = 'Minutes sitting before each reminder: ' + lv.join(' / ') + ' (light, mid, high, constant)';
   const pct = Math.min(100, st.sitting_min / max * 100);
+  $('bar').querySelectorAll('.mutedband').forEach(e => e.remove());
+  if (st.mode === 'snoozed' && st.snooze_from_min != null) {      // the stretch where reminders are muted
+    const e = document.createElement('div'); e.className = 'mutedband';
+    const from = Math.min(100, st.snooze_from_min / max * 100), to = Math.min(100, (st.sitting_min + st.snooze_left_min) / max * 100);
+    e.style.left = from + '%'; e.style.width = Math.max(0, to - from) + '%'; $('bar').appendChild(e);
+  }
   $('fill').style.width = pct + '%';
   $('fill').style.background = st.level >= 3 ? 'var(--bad)' : st.level >= 1 ? 'var(--warn)' : 'var(--ok)';
   const pr = st.presence || {}, away = st.mode === 'away';
@@ -629,7 +636,8 @@ function render(d) {
   renderPace(st);
   followTick(st);
   const next = lv.find(v => v > st.sitting_min);
-  $('next').textContent = st.mode !== 'watching' ? '' : next ? 'next reminder in ' + Math.ceil(next - st.sitting_min) + ' min' : 'constant reminders until you walk';
+  const nl = lv.filter(v => v > st.sitting_min && v - st.sitting_min < st.snooze_left_min);
+  $('next').textContent = st.mode === 'snoozed' ? 'reminders muted ' + Math.ceil(st.snooze_left_min) + ' min more' + (nl.length ? ' · level ' + (lv.indexOf(nl[nl.length - 1]) + 1) + ' is due meanwhile' : '') : st.mode !== 'watching' ? '' : next ? 'next reminder in ' + Math.ceil(next - st.sitting_min) + ' min' : 'constant reminders until you walk';
 
   const snz = $('snz'); snz.textContent = '';
   const add = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; snz.appendChild(b); };
@@ -637,7 +645,7 @@ function render(d) {
   if (st.snooze_available.length) { const l = document.createElement('span'); l.className = 'snzl'; l.textContent = 'Snooze'; snz.appendChild(l); }
   st.snooze_available.slice().sort((a, b) => a - b).forEach(m => add(m + ' min', () => snooze(m)));
   if (st.mode === 'snoozed') add('Resume now', async () => { await api('/resume'); refresh(); }, 'primary');
-  $('snzNote').textContent = st.walk.active ? 'Walk: watching your steps closely (the phones upload every ' + settings.walk_upload_s + ' s, the watch syncs every ' + settings.walk_sync_s + ' s); it ends ' + settings.walk_idle_s + ' s after your last step. ' + (st.mode === 'snoozed' ? 'Snoozed, ' + Math.ceil(st.snooze_left_min) + ' min left.' : '') : st.mode === 'snoozed' ? 'Snoozed, ' + Math.ceil(st.snooze_left_min) + ' min left. The sitting timer is paused and carries on afterwards.' : '';
+  $('snzNote').textContent = st.walk.active ? 'Walk: watching your steps closely (the phones upload every ' + settings.walk_upload_s + ' s, the watch syncs every ' + settings.walk_sync_s + ' s); it ends ' + settings.walk_idle_s + ' s after your last step. ' + (st.mode === 'snoozed' ? 'Reminders muted, ' + Math.ceil(st.snooze_left_min) + ' min left.' : '') : st.mode === 'snoozed' ? 'Reminders and phone alarms are muted for ' + Math.ceil(st.snooze_left_min) + ' more min. The sitting timer keeps counting.' : '';
 
   $('tSteps').textContent = t.steps.toLocaleString();
   $('tLong').textContent = Math.round(t.longest_min) + ' min';
@@ -756,23 +764,24 @@ function frame(svg, t0, t1, ymax, unit, g = G) {
 let GAP_MIN = 6;   // minutes without a report that count as "no data" (set from the report interval)
 
 const RG = { L: 36, R: 474, T: 7, B: 49 };
-function drawRate(j) {
-  const svg = $('rate'), s = j.samples, t1 = j.now, t0 = t1 - j.hours * 3600;
+function drawRate(m) {
+  // Steps per minute from the merged per-minute series (a minute counts the larger of phone, street phone and watch),
+  // the same numbers the sitting timer uses. Buckets are 1 min for 1 h, wider for longer ranges; time inside a
+  // gap (no source reporting) does not count as data.
+  const svg = $('rate'), t1 = m.now, t0 = t1 - m.hours * 3600;
   const thr = settings.move_steps / (settings.move_window_s / 60);
-  // Steps per minute: cut time into buckets (1 min for 1 h, wider for longer ranges) and spread
-  // each interval between two reports over the buckets it covers. Gaps and phone restarts add nothing.
-  const bw = Math.max(60, Math.round(j.hours * 3600 / 120 / 60) * 60), nb = Math.ceil((t1 - t0) / bw);
-  const steps = new Array(nb).fill(0), cov = new Array(nb).fill(0);
+  const bw = Math.max(60, Math.round(m.hours * 3600 / 120 / 60) * 60), nb = Math.ceil((t1 - t0) / bw);
+  const steps = new Array(nb).fill(0), cov = new Array(nb).fill(bw);
   let total = 0;
-  for (let i = 1; i < s.length; i++) {
-    const a = s[i - 1][0], b = s[i][0], d = s[i][1] - s[i - 1][1];
-    if (d < 0 || b <= a || (b - a) / 60 > GAP_MIN * 1.7) continue;
-    total += d;
-    for (let k = Math.max(0, Math.floor((a - t0) / bw)); k < nb && t0 + k * bw < b; k++) {
-      const lo = Math.max(a, t0 + k * bw), hi = Math.min(b, t0 + (k + 1) * bw);
-      if (hi > lo) { steps[k] += d * (hi - lo) / (b - a); cov[k] += hi - lo; }
-    }
-  }
+  m.minutes.forEach(x => {
+    const k = Math.floor((x[0] - t0) / bw);
+    if (k >= 0 && k < nb) { steps[k] += x[4]; total += x[4]; }
+  });
+  m.gaps.forEach(([a, b]) => {
+    for (let k = Math.max(0, Math.floor((a - t0) / bw)); k < nb && t0 + k * bw < b; k++)
+      cov[k] -= Math.max(0, Math.min(b, t0 + (k + 1) * bw) - Math.max(a, t0 + k * bw));
+  });
+  cov[nb - 1] -= Math.max(0, t0 + nb * bw - t1);          // the unfinished last bucket
   const bars = [];
   let peak = 0, covered = 0;
   for (let k = 0; k < nb; k++) if (cov[k] >= Math.min(30, bw / 2)) {
@@ -786,7 +795,7 @@ function drawRate(j) {
   });
   el('line', { class: 'thr', x1: RG.L, x2: RG.R, y1: Y(thr), y2: Y(thr) }, svg);
   el('text', { class: 'warn', x: RG.R, y: Y(thr) - 3, 'text-anchor': 'end' }, svg, 'moving: ' + Math.round(thr) + '/min');
-  $('rateNote').textContent = bars.length ? total + ' steps over ' + Math.round(covered / 60) + ' min of data · average ' + (total / (covered / 60)).toFixed(1) + '/min · fastest ' + peak.toFixed(0) + '/min · one bar = ' + (bw >= 120 ? bw / 60 + ' min' : '1 min') : 'Not enough reports yet (need two in a row).';
+  $('rateNote').textContent = bars.length ? total + ' steps over ' + Math.round(covered / 60) + ' min of data · average ' + (total / (covered / 60)).toFixed(1) + '/min · fastest ' + peak.toFixed(0) + '/min · one bar = ' + (bw >= 120 ? bw / 60 + ' min' : '1 min') : 'No data from any source in this range yet.';
 }
 
 function drawReports(j, m) {
@@ -870,7 +879,7 @@ function battState(r) {            // row = [time, pct, charging, temp*10, mA, s
   return txt;
 }
 async function loadSamples() {
-  try { GAP_MIN = Math.max(6, 3 * (settings.report_idle_s || 60) / 60); const j = await api('/api/samples?hours=' + range); drawRate(j); drawReports(j, await api('/api/minutes?hours=' + range)); drawPings(await api('/api/pings?hours=' + range)); drawBattery(await api('/api/battery?hours=168')); } catch (e) { if (e.message !== 'token') msg('Cannot load reports: ' + e.message, 'err'); }
+  try { GAP_MIN = Math.max(6, 3 * (settings.report_idle_s || 60) / 60); const j = await api('/api/samples?hours=' + range); const mm = await api('/api/minutes?hours=' + range); drawRate(mm); drawReports(j, mm); drawPings(await api('/api/pings?hours=' + range)); drawBattery(await api('/api/battery?hours=168')); } catch (e) { if (e.message !== 'token') msg('Cannot load reports: ' + e.message, 'err'); }
 }
 document.querySelectorAll('#rng button').forEach(b => b.onclick = () => {
   range = Number(b.dataset.h);

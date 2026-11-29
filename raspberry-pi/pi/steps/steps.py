@@ -5,12 +5,12 @@ The phone posts its cumulative step counter to /steps. If fewer than move_steps
 steps happen within move_window_s seconds, the "sitting" timer keeps running.
 Escalation (minutes sitting): level 1 light (ntfy prio 3), 2 mid (4), 3 high (5),
 4 constant (prio 5 every repeat_s seconds) until you walk.
-Snooze (30/5/1 min, the long ones only while you have not sat too long) PAUSES the
-sitting timer; it carries on from where it was when the snooze ends.
+Snooze (30/5/1 min, the long ones only while you have not sat too long) MUTES reminders and phone
+alarms; the sitting timer keeps counting, and the level reached is sent when the snooze ends.
 
 Presence: the service pings the street phone (found by its Wi-Fi MAC address) every 60 s. This is not
 the phone that sends the step reports (that one stays home). If no ping reply has been seen for presence_away_min minutes, you are "away": the sitting
-timer is PAUSED (like a snooze) and nothing is sent until the phone is seen again.
+timer is PAUSED and nothing is sent until the phone is seen again.
 
 Settings (editable in the web page, saved to /data/settings.json) start from the
 environment variables below. Daily stats are kept in /data/stats.json (30 days),
@@ -27,9 +27,9 @@ Endpoints (token in header X-Token or ?t=):
   POST /steps/watch           the watch loop's per-minute rows {"rows": [[unix time, steps], ...], "through": unix time};
                               the reply says what to do next (since, next_s, sync_s). GET gives the same plan.
   GET  /steps/plan            {"next_s", "sample_s"}: how the main phone loop should pace itself right now (polled between uploads)
-  POST /walk                  the Walk button: snooze for walk_snooze_min and run fast mode until walk_idle_s without a step
-  POST /snooze?min=15         pause for one of the snooze lengths offered right now
-  GET  /resume                cancel the snooze
+  POST /walk                  the Walk button: snooze for at least walk_snooze_min (it grows while you keep walking) and run fast mode until walk_idle_s without a step
+  POST /snooze?min=15         mute reminders for one of the snooze lengths offered right now
+  GET  /resume                cancel the snooze (the timer was never paused)
   GET  /status                small JSON state
   GET  /api/state             everything the page shows
   GET  /api/samples?hours=1   phone reports (time, counter) of the last 1-24 h, thinned to ~900 points
@@ -102,10 +102,10 @@ NOTIF_DEFAULTS = {
                "repeat_s": int(E("REPEAT_S", "20")),
                "alarm_mode": "timer", "alarm_text": "\U0001F6B6 Time to walk! Sitting {min} min", "alarm_volume": 50, "alarm_repeat_s": 60},
     "moved": {"title": "Good", "msg": "Moved enough, timer reset. You can stop walking.", "prio": 4},
-    "snoozed": {"title": "Snoozed", "msg": "Snoozed {snooze} min. The sitting timer is paused.", "prio": 1},
+    "snoozed": {"title": "Snoozed", "msg": "Snoozed {snooze} min. Reminders are muted, the sitting timer keeps counting ({min} min now).", "prio": 1},
     # After the loud phase of level 4 (loud_limit_min) all sound stops and this quiet one repeats instead.
     "giveup": {"title": "Still sitting", "msg": "{min} min without moving. Sounds are paused until you move.", "prio": 2, "repeat_s": 900},
-    "snooze_end": {"title": "Snooze ended", "msg": "Snooze over, the sitting timer continues at {min} min.", "prio": 2},
+    "snooze_end": {"title": "Snooze ended", "msg": "Snooze over, you have been sitting {min} min.", "prio": 2},
     # Street phone battery: sent when an upload shows it at or below battery_warn_pct and unplugged; repeat_s = min gap.
     "battery": {"title": "Charge the street phone", "msg": "Street phone battery is at {battery}%. Plug it in.", "prio": 4, "repeat_s": 840},
     "silent": {"title": "Steps: phone silent", "msg": "No step data from the phone for {stale} min; reminders paused.", "prio": 2},
@@ -586,10 +586,9 @@ def bump(fn):
 
 # ---------- notifications ----------
 def sitting_min(t=None):
-    """Minutes sitting; frozen while a snooze or being away pauses the timer."""
+    """Minutes sitting; frozen only while being away. A snooze mutes reminders but the timer keeps counting."""
     t = t or time.time()
-    snoozed = S["snooze_until"] and t < S["snooze_until"] and S["snooze_start"]
-    end = S["away_start"] if S["away"] else S["snooze_start"] if snoozed else t
+    end = S["away_start"] if S["away"] else t
     return max(0.0, end - S["last_move"]) / 60
 
 
@@ -705,10 +704,11 @@ def alarm_due(now):
 
 
 def begin_snooze(minutes, kind, t):
-    """Start (or replace) a snooze. It pauses the sitting timer; extending keeps the original start."""
+    """Start (or replace) a snooze. It mutes reminders and phone alarms; the sitting timer keeps counting."""
     want_dismiss()
-    if not (S["snooze_until"] and t < S["snooze_until"]):
-        S["snooze_start"] = t
+    if S["snooze_until"] and t < S["snooze_until"]:
+        log("snooze replaced:", S["snooze_kind"], "->", kind, f"({minutes} min)")   # one snooze at a time, no 'ended' for the old one
+    S["snooze_start"] = t
     S["snooze_until"], S["snooze_kind"] = t + minutes * 60, kind
     save_state()
     bump(lambda d: d["snoozes"].__setitem__(kind, d["snoozes"].get(kind, 0) + 1))
@@ -1156,12 +1156,8 @@ def next_report_s(t):
 
 
 def end_snooze(t):
-    """A snooze PAUSES the sitting timer: the time spent snoozed is added back, so the timer carries
-    on from where it was. (If you really walked during the snooze, the timer was already reset.)"""
-    if S["snooze_start"] and S["last_move"] < S["snooze_start"]:
-        S["last_move"] += max(0.0, t - S["snooze_start"])
-        if S["l4_since"]:
-            S["l4_since"] += max(0.0, t - S["snooze_start"])
+    """A snooze only MUTES reminders and phone alarms; the sitting timer kept counting, so the level reached
+    meanwhile is sent by the next tick."""
     S["snooze_until"], S["snooze_kind"], S["snooze_start"] = 0.0, "", 0.0
     save_state()
 
@@ -1178,10 +1174,13 @@ def tick():
         elif S["away"]:
             resume_home(t)                   # presence switched off while away
         if S["snooze_until"]:
+            if S["snooze_kind"] == "walk" and walk_active(t):       # a Walk snooze lasts as long as the walk
+                w = S["walk"]
+                S["snooze_until"] = max(S["snooze_until"], max(w["start"], w["last_step"]) + SET["walk_idle_s"])
             if t < S["snooze_until"]:
-                return                       # paused: the timer neither runs nor resets
+                return                       # muted: the timer keeps counting, nothing is sent
             end_snooze(S["snooze_until"])
-            log("snooze ended, timer continues at", round((t - S["last_move"]) / 60, 1), "min")
+            log("snooze ended, sitting", round((t - S["last_move"]) / 60, 1), "min")
             send("snooze_end")
             return
         if not SET["enabled"] or in_quiet(t):
@@ -1328,7 +1327,7 @@ def state(t):
     return {
         "mode": mode, "sitting_min": round(mins, 1), "level": S["level_sent"],
         "steps": S["steps"], "last_sample_age_s": round(t - S["last_sample"]) if S["last_sample"] else None,
-        "snooze_left_min": round(max(0, S["snooze_until"] - t) / 60, 1), "snooze_kind": S["snooze_kind"],
+        "snooze_left_min": round(max(0, S["snooze_until"] - t) / 60, 1), "snooze_from_min": round(max(0.0, S["snooze_start"] - S["last_move"]) / 60, 1) if snoozed and S["snooze_start"] else None, "snooze_kind": S["snooze_kind"],
         "snooze_available": avail_snoozes(mins), "alarm": alarm_active(t), "quiet_phase": bool(S.get("quiet_phase")),
         "quiet_now": quiet, "uptime_min": round((t - S["started"]) / 60),
         "walking": walk_active(t) or t < S["walk_until"], "report_every_s": next_report_s(t), "presence": presence_state(t),
