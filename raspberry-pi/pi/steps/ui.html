@@ -863,20 +863,24 @@ function drawBattery(j) {
   s.forEach(x => { const c = el('circle', { class: x[2] ? 'pok' : 'dt', cx: X(x[0]), cy: Y(x[1]), r: s.length > 300 ? 1.5 : 2.4 }, svg); el('title', {}, c, new Date(x[0] * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) + ' · ' + x[1] + '%' + (x[2] ? ' (charging)' : '')); });
   if (!s.length) el('text', { x: 240, y: 65, 'text-anchor': 'middle' }, svg, 'no battery readings yet (the phone sends one with each upload at home)');
   const l = s[s.length - 1];
-  $('battNote').textContent = l ? 'Last reading ' + l[1] + '%' + (l[2] ? ' (charging)' : '') + ', ' + fmtAge(Math.round(Date.now() / 1000 - l[0])) + '. ' + battState(l) + ' The phone reads the battery on every run and sends the backlog when it is home, so outings show too.' : '';
+  $('battNote').textContent = l ? 'Last reading ' + l[1] + '%' + (l[2] ? ' (charging)' : '') + ', ' + fmtAge(Math.round(Date.now() / 1000 - l[0])) + '. ' + battState(l) + ' Wi-Fi, mobile data and notifications are read about once an hour.' : '';
 }
-const BATT_FLAGS = { w: 'Wi-Fi', b: 'Bluetooth', d: 'mobile data', a: 'airplane mode', l: 'location', n: 'NFC', p: 'battery saver', z: 'do not disturb', s: 'Wi-Fi scanning', e: 'Bluetooth scanning' };
-function battState(r) {            // row = [time, pct, charging, temp*10, mA, status, flags, ms]; old rows stop after three fields
+function battState(r) {            // row = [time, pct, charging, temp*10, mA, status, flags, ms, x]; old rows stop earlier
   const bits = [];
   if (r[3] != null) bits.push((r[3] / 10).toFixed(1) + ' °C');
   if (r[4] != null) bits.push(r[4] + ' mA');
-  let txt = bits.length ? bits.join(', ') + '. ' : '';
-  if (r[6]) {
-    const on = [], off = [], unk = [];
-    (r[6].match(/[a-z][0-3-]/g) || []).forEach(p => { const n = BATT_FLAGS[p[0]] || p[0]; (p[1] === '-' ? unk : p[1] === '0' ? off : on).push(n); });
-    txt += 'On: ' + (on.join(', ') || 'none') + '. Off: ' + (off.join(', ') || 'none') + (unk.length ? '. Unknown: ' + unk.join(', ') : '') + '.';
-  }
-  return txt;
+  const x = {};
+  (r[8] || '').split(';').forEach(p => { const i = p.indexOf(':'); if (i > 0 && p.slice(i + 1) !== '-') x[p.slice(0, i)] = p.slice(i + 1); });
+  if (x.cc) bits.push(x.cc + ' mAh left');
+  if (x.v) bits.push(x.v + ' mV');
+  if (x.lb) bits.unshift('experiment "' + x.lb + '"');
+  if (x.gt) bits.push('radio ' + x.gt.replace(/,/g, '/'));
+  if (x.sg) bits.push('signal ' + x.sg + ' dBm');
+  if (x.w) bits.push('Wi-Fi ' + x.w.toLowerCase() + (x.wr ? ' ' + x.wr + ' dBm' : ''));
+  if (x.ds) bits.push('mobile data ' + x.ds + (x.nt ? ' (' + x.nt + ')' : '') + (x.da ? ', ' + x.da : ''));
+  if (x.ap) bits.push('notifications from ' + x.ap.split('+').join(', '));
+  if (r[6] === 'n1') bits.push('NFC on'); else if (r[6] === 'n0') bits.push('NFC off');
+  return bits.length ? bits.join(' · ') + '.' : '';
 }
 async function loadSamples() {
   try { GAP_MIN = Math.max(6, 3 * (settings.report_idle_s || 60) / 60); const j = await api('/api/samples?hours=' + range); const mm = await api('/api/minutes?hours=' + range); drawRate(mm); drawReports(j, mm); drawPings(await api('/api/pings?hours=' + range)); drawBattery(await api('/api/battery?hours=168')); } catch (e) { if (e.message !== 'token') msg('Cannot load reports: ' + e.message, 'err'); }
