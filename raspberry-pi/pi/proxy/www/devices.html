@@ -272,7 +272,7 @@ function lanes(W) {
   track('Charging', L.segs.charge, 'var(--ok)');
   const wifi = []; let c = Math.max(L.t0, L.pingStart || L.t0); L.segs.wifiAway.forEach(([a, b]) => { wifi.push([c, a]); c = b; }); wifi.push([c, L.t1]);
   track('Wi-Fi connected (pings answered)', L.pingStart ? wifi : [], 'var(--ok)', L.pingStart ? '' : 'no pings');
-  track('Mobile data on', L.segs.data, 'var(--accent)', L.has ? '' : 'not logged yet');
+  track('Mobile data in use (only readable off Wi-Fi)', L.segs.data, 'var(--accent)', L.has ? '' : 'not logged yet');
   track('Airplane mode on', L.segs.air, 'var(--away)', L.has ? '' : 'not logged yet');
   return s + ticks(W, l, r, L.t0, L.t1, y - 2) + '</svg>';
 }
@@ -346,10 +346,13 @@ function state() {                         // the latest values, with how old th
   const x = {}; for (let i = R.length - 1; i >= 0 && Object.keys(x).length < 8; i--) Object.keys(R[i].x).forEach(k => { if (!(k in x)) x[k] = R[i].x[k]; });
   const chips = [];
   const home = lp && lp[1] === 1 && Date.now() / 1000 - lp[0] < 300;
-  chips.push(`<span class="pill ${home ? 'ok' : ''}"><span class="dot ${home ? 'ok' : ''}"></span><b>${home ? 'At home' : lp ? 'Not answering the Pi' : 'No pings'}</b>${x.wr && home ? ', Wi-Fi ' + x.wr + ' dBm' : ''}</span>`);
-  if (x.ds) chips.push(`<span class="pill"><span class="dot ${x.ds === 'connected' ? 'ok' : ''}"></span><b>Mobile data</b> ${x.ds === 'connected' ? 'on' : 'off'}${x.nt && x.nt !== 'unknown' ? ' (' + esc(x.nt) + ')' : ''}</span>`);
+  chips.push(`<span class="pill ${home ? 'ok' : ''}"><span class="dot ${home ? 'ok' : ''}"></span><b>${home ? 'At home' : lp ? 'Not answering the Pi' : 'No pings'}</b></span>`);
+  if (x.w) { const on = x.w === 'COMPLETED', off = x.w === 'UNINITIALIZED';
+    chips.push(`<span class="pill ${on ? 'ok' : ''}"><span class="dot ${on ? 'ok' : ''}"></span><b>Wi-Fi</b> ${on ? 'connected' + (x.wr ? ', ' + x.wr + ' dBm' : '') : off ? 'off' : 'on, not connected'}</span>`); }
+  if (x.ds) {                              // tested: data_state reads "disconnected" on Wi-Fi whether mobile data is on or off
+    const onWifi = x.w === 'COMPLETED', conn = x.ds === 'connected';
+    chips.push(`<span class="pill"><span class="dot ${conn ? 'ok' : ''}"></span><b>Mobile data</b> ${conn ? 'in use' + (x.nt && x.nt !== 'unknown' ? ' (' + esc(x.nt) + ')' : '') : onWifi ? 'cannot tell while on Wi-Fi' : 'off'}</span>`); }
   if (x.gt) chips.push(`<span class="pill ${/^unknown/i.test(x.gt) ? 'warn' : ''}"><span class="dot ${/^unknown/i.test(x.gt) ? 'warn' : ''}"></span><b>Airplane mode</b> ${/^unknown/i.test(x.gt) && (!x.nt || x.nt === 'unknown') ? 'on' : 'off'}</span>`);
-  if (last.n1 != null && R.some(r => r.n1)) chips.push(`<span class="pill"><span class="dot ok"></span><b>NFC</b> on</span>`);
   if (x.ap) chips.push(`<span class="pill warn"><span class="dot warn"></span><b>Notifications from</b> ${esc(x.ap.split('+').join(', '))}</span>`);
   return { last, age, chips: chips.join(''), home, x };
 }
@@ -371,7 +374,7 @@ function drawDetail() {
   $('hero').innerHTML = `<div class="hero"><span class="big">${l.p}%</span><span class="pill ${l.c ? 'ok' : ''}"><b>${l.c ? 'charging' : 'on battery'}</b></span><span class="small">${l.temp != null ? l.temp.toFixed(1) + ' °C · ' : ''}last reading ${fDT(l.t)} (${ago(st.age)})</span></div>`;
   $('chips').innerHTML = st.chips;
   const idle = typicalIdle(); $('plotnote').textContent = 'Each shaded period is cut from the log by rules: charging, a flat 100 % on the charger, a drop faster than 3.5 points an hour (heavy use), time out of the house, and steady stretches whose rate changes.' + (idle != null ? ' Typical idle drain is ' + idle.toFixed(2) + ' points an hour.' : '');
-  $('lanenote').textContent = S.rows.some(r => r.x.ds || r.x.gt) ? '' : 'Mobile data and airplane mode appear here once the phone runs the new script and the Pi has been updated.';
+  $('lanenote').textContent = S.rows.some(r => r.x.ds || r.x.gt) ? '' : 'Mobile data and airplane mode appear here once the phone runs the new script. Mobile data can only be read while the phone is off Wi-Fi: on Wi-Fi Android reports it as disconnected whether it is on or off.';
   redraw();
 }
 function redraw() {

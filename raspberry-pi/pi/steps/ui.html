@@ -933,10 +933,9 @@ function battState(r) {            // row = [time, pct, charging, temp*10, mA, s
   if (x.lb) bits.unshift('experiment "' + x.lb + '"');
   if (x.gt) bits.push('radio ' + x.gt.replace(/,/g, '/'));
   if (x.sg) bits.push('signal ' + x.sg + ' dBm');
-  if (x.w) bits.push('Wi-Fi ' + x.w.toLowerCase() + (x.wr ? ' ' + x.wr + ' dBm' : ''));
-  if (x.ds) bits.push('mobile data ' + x.ds + (x.nt ? ' (' + x.nt + ')' : '') + (x.da ? ', ' + x.da : ''));
+  if (x.w) bits.push(x.w === 'UNINITIALIZED' ? 'Wi-Fi off' : 'Wi-Fi ' + x.w.toLowerCase() + (x.wr ? ' ' + x.wr + ' dBm' : ''));
+  if (x.ds) bits.push(x.ds === 'connected' ? 'mobile data in use' + (x.nt ? ' (' + x.nt + ')' : '') : x.w === 'COMPLETED' ? 'mobile data not readable on Wi-Fi' : 'mobile data off');
   if (x.ap) bits.push('notifications from ' + x.ap.split('+').join(', '));
-  if (r[6] === 'n1') bits.push('NFC on'); else if (r[6] === 'n0') bits.push('NFC off');
   return bits.length ? bits.join(' · ') + '.' : '';
 }
 async function loadSamples() {
