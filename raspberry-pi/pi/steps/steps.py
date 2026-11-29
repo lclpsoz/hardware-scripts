@@ -68,6 +68,11 @@ PORT = int(E("STEPS_PORT", "8097"))
 PUBLIC = E("STEPS_PUBLIC_URL", "http://192.168.0.250:8097")  # used by the snooze buttons
 DATA = E("DATA_DIR", "/data")
 UI_FILE = E("UI_FILE", "/app/ui.html")
+ICON_DIR = E("ICON_DIR", "/app/icons")
+MANIFEST = {"name": "Steps reminders", "short_name": "Steps", "start_url": "/", "scope": "/", "display": "standalone",
+            "background_color": "#ad1457", "theme_color": "#ad1457",
+            "icons": [{"src": f"/icon-{n}.png", "sizes": f"{n}x{n}", "type": "image/png", "purpose": p}
+                      for n in (192, 512) for p in ("any", "maskable")]}
 PHONE_FILE = E("PHONE_FILE", "/app/phone.sh")
 STREET_FILE = E("STREET_FILE", "/app/street.sh")
 WATCH_FILE = E("WATCH_FILE", "/app/watch.sh")
@@ -1393,6 +1398,14 @@ class H(BaseHTTPRequestHandler):
                     return self.reply(200, f.read(), "text/html; charset=utf-8")
             except OSError:
                 return self.reply(404, {"error": "no ui"})
+        if u.path == "/manifest.webmanifest":   # makes the browser's "install app" use the page's icon
+            return self.reply(200, MANIFEST, "application/manifest+json")
+        if u.path in ("/icon-192.png", "/icon-512.png"):
+            try:
+                with open(os.path.join(ICON_DIR, u.path[1:]), "rb") as f:
+                    return self.reply(200, f.read(), "image/png")
+            except OSError:
+                return self.reply(404, {"error": "no icon"})
         if u.path == "/street.sh":       # the street phone's job script; holds no secrets
             try:
                 with open(STREET_FILE, "rb") as f:
