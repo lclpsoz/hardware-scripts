@@ -21,6 +21,7 @@ Messages are split by kind, one ntfy topic each, so the phone can give each its 
 | `<base>-prices` | Prices | an SSD that goes below R$ 1 per GB at Kabum, from the `prices` container (all other price changes are only on http://prices.lan) ([pi/prices/](pi/prices/README.md)) |
 | `<steps topic>` (in `~/steps/config.env`) | Steps | sitting reminders, moved, snoozed, snooze ended |
 | `<steps topic>-phone` | Street phone | street phone battery low, street phone silent |
+| `<base>-test` | Test | only the timed messages of [scripts/ntfy-stream-test.sh](scripts/ntfy-stream-test.sh); safe to mute, nothing else is ever sent here |
 
 A "Resolved: ..." message goes to the same topic as its alert. The suffix lives in `TOPIC_SUFFIX` in [pi/alerts/alerts.py](pi/alerts/alerts.py) (`category()` decides which topic a condition uses), in `notify` in [laptop/lib/common.sh](laptop/lib/common.sh) (fifth argument) and in `PHONE_TYPES` in [pi/steps/steps.py](pi/steps/steps.py).
 
@@ -75,6 +76,21 @@ curl http://127.0.0.1:2586/$base -H "Title: Prices: tap to subscribe" -H "Click:
 ```
 
 `secure=false` is required because `ntfy.lan` has no HTTPS; the parameter is NOT called `insecure` (the first `-prices` link on 2026-11-26 used that name, the app subscribed over HTTPS and showed a warning with "reconnecting"; if that happens, unsubscribe the broken entry and tap a corrected link). `display=` sets the name shown in the app. Used for `-prices`.
+
+### Test that messages arrive on time
+
+Use the `<base>-test` topic (subscribe with the one-tap link below, name it "Test"). From the laptop:
+
+```
+ssh pi 'bash -s' < raspberry-pi/scripts/ntfy-stream-test.sh          # probe + 5 messages, 20 s apart
+ssh pi 'bash -s -- 8 15' < raspberry-pi/scripts/ntfy-stream-test.sh  # 8 messages, 15 s apart
+```
+
+The script first opens a live stream on a throwaway topic and reports whether a message arrives straight from ntfy and through the proxy (the Pi's own resolver is not Pi-hole, so the script reaches the proxy with `--resolve`). On 2026-11-29 both paths delivered in about a second: the proxy does not buffer the stream. Then it sends the timed messages to `<base>-test`, each stamped with its send time: compare that stamp with the time the phone shows. A healthy path delivers within about a second; a gap of many seconds, or several messages landing together, means the stream is being held back.
+
+To test what the phone or the watch (Gadgetbridge) drops when notifications come close together, run from the laptop `bash raspberry-pi/scripts/ntfy-burst.sh COUNT GAP [PRIORITY]` (for example `6 1` is six messages one second apart; the gap accepts decimals). `ssh pi 'bash -s -- matrix' < raspberry-pi/scripts/ntfy-stream-test.sh` sends one message per priority and then a burst. Finding of 2026-11-29: priorities 1 to 5 all reach the watch, but in a burst of four messages one second apart the watch showed only the first and the last, while the ntfy app got all four; with a 3 s gap all arrived.
+
+One-tap subscribe link for the test topic (same method as above, `ntfy://ntfy.lan/${base}-test?secure=false&display=Test`).
 
 **Limits:** the server is only reachable on the home network (the name `ntfy.lan` comes from Pi-hole). Away from home you get nothing until Tailscale or similar is set up ([PENDING.md](PENDING.md)). Anyone on the LAN who knows the topic can read and publish, so it is a long random string.
 
