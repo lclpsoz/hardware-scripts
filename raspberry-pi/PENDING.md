@@ -20,6 +20,7 @@ What is still open on the Pi and the laptop-side services, in priority order. Up
 ## 2b. Parked projects
 
 - **Estimate work time from Pi-hole queries of the work laptop**: first pass done 2026-11-21, not being worked on. Method, caveats and next steps in [14-work-time-estimate.md](14-work-time-estimate.md).
+- **Faster walk detection from the watch**: investigated 2026-11-29, nothing built. Step data can't be faster than about a minute; the watch's music volume + works as a Walk button that Termux can read. Findings and next steps in [gadgetbridge/walk-detection.md](../gadgetbridge/walk-detection.md).
 
 ## 3. Waiting on something outside
 
