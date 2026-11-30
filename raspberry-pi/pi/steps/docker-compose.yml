@@ -20,6 +20,14 @@ services:
       - ./watch-loop.sh:/app/watch.sh:ro
       - ./main-loop.sh:/app/main.sh:ro
       - ./data:/data
+      # Pi-hole's folder, read-only, for its API password (cli_pw): the main phone's DNS queries show when it was
+      # in use. The folder, not the file: Pi-hole writes cli_pw anew at each start (same as the focus container).
+      - type: bind
+        source: ../pihole/etc-pihole          # ~/pihole next to ~/steps
+        target: /run/pihole
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
     tmpfs:
       - /tmp

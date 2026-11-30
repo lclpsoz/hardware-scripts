@@ -99,6 +99,7 @@ This folder holds:
 | [09-encrypted-dns.md](09-encrypted-dns.md) | Encrypted upstream DNS: pros, cons, options, draft |
 | [10-ad-blocking.md](10-ad-blocking.md) | Blocking status, list comparison, what DNS can't block |
 | [11-notifications.md](11-notifications.md) | ntfy push alerts: what you get, phone setup, how it is built |
+| [19-main-phone-battery.md](19-main-phone-battery.md) | Main phone battery (Termux): findings, night experiment results, bugs found and lessons |
 | [16-power-supply-tests.md](16-power-supply-tests.md) | Test sequence for the generic supply against the official one, with pass criteria and the swap steps |
 | [scripts/psu-test.sh](scripts/psu-test.sh) | Runs that sequence from the laptop (uses `psu-test-pi.sh` and `psu-dns-load.py`) |
 | [laptop/](laptop/README.md) | Laptop-side services (daily backup, more later) with a shared framework |
