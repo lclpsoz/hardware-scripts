@@ -216,7 +216,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
      "goal_t": 0.0, "stale_told": False, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
 # Pause bank (reward.json): minutes earned by walking beyond the goal (runs) and outside (outings), spent as a real pause.
-RW = {"bank": 0.0, "cs": 0.0, "run": None, "last": None, "celebrate_t": 0.0, "log": [], "outings": []}
+RW = {"bank": 0.0, "cs": 0.0, "run": None, "last": None, "celebrate_t": 0.0, "log": [], "outings": [], "best": {"day": "", "level": 0}}
 samples = deque()
 stats = {}            # "YYYY-MM-DD" -> day record
 stats_dirty = False
@@ -1647,6 +1647,21 @@ def bank_add(mins, kind, note, t):
     return got
 
 
+def best_level(t):
+    """The highest level of a finished run today (the run in progress does not count, it is what tries to beat it)."""
+    b = RW["best"]
+    return b["level"] if b["day"] == time.strftime("%Y-%m-%d", time.localtime(t)) else 0
+
+
+def note_best(level, t):
+    """A run ended at `level`: keep it if it is the best of its day. Caller holds the lock."""
+    d = time.strftime("%Y-%m-%d", time.localtime(t))
+    b = RW["best"]
+    if b["day"] != d:
+        b["day"], b["level"] = d, 0
+    b["level"] = max(b["level"], level)
+
+
 def run_eval(t):
     """Runs: the goal (move_steps in move_window_s) starts a run, then every reward_step_steps more must come within
     reward_step_s of the previous target. Each block of steps earns reward_min_per_step minutes for the bank. The merged
@@ -1661,7 +1676,8 @@ def run_eval(t):
     m = max(-(-int(RW["cs"]) // 60) * 60, now_m - 24 * 3600)
     ar = [(a, b) for a, b in S["away_log"]] + ([(S["away_start"], t + 3600)] if S["away"] else [])
     fresh = data_age_ref()
-    old = json.dumps([RW["cs"], RW["run"], RW["last"]])
+    W = S["watch"]
+    old = json.dumps([RW["cs"], RW["run"], RW["last"], RW["best"]])
     inherit = RW["run"]["credited"] if RW["run"] else 0
     run, recent, cs = None, [], RW["cs"]
     gain = 0.0
@@ -1678,6 +1694,7 @@ def run_eval(t):
         else:
             if away:
                 RW["last"] = {"level": run["level"], "total": run["total"], "end_t": m}
+                note_best(run["level"], m)
                 cs, run, recent = m + 60, None, []
             else:
                 run["total"] += v
@@ -1689,11 +1706,15 @@ def run_eval(t):
                 if run["level"] > lv0:
                     celebrate = max(celebrate, min(t, m + 60))
                 elif m + 60 >= run["deadline"]:
-                    if m + 60 <= t and fresh >= m + 60:
+                    # The watch delivers minute m about 70 s after it ends, while the phone reports every 30 s: a phone
+                    # report alone must not close a run. While the watch is active, wait until it holds a minute after m.
+                    watch_late = t - W["uploaded_at"] < 240 and W["through"] < m + 60
+                    if m + 60 <= t and fresh >= m + 60 and not watch_late:
                         d = run["level"] - run["credited"]
                         if d > 0:
                             gain += d * SET["reward_min_per_step"]
                         RW["last"] = {"level": run["level"], "total": run["total"], "end_t": m + 60}
+                        note_best(run["level"], m + 60)
                         cs, run, recent = m + 60, None, []
                     else:
                         break                # the data of this minute may not have arrived yet: decide later
@@ -1707,7 +1728,7 @@ def run_eval(t):
     if gain > 0:
         lvl = run["level"] if run else RW["last"]["level"]
         bank_add(gain, "run", f"level {lvl}", t)
-    if gain > 0 or json.dumps([RW["cs"], RW["run"], RW["last"]]) != old:
+    if gain > 0 or json.dumps([RW["cs"], RW["run"], RW["last"], RW["best"]]) != old:
         save_reward()
 
 
@@ -1790,7 +1811,7 @@ def end_pause(t, refund=True):
 def reward_state(t):
     R, run = RW, RW["run"]
     out = {"bank_min": R["bank"], "cap_min": SET["bank_cap_min"], "step": SET["reward_step_steps"], "step_s": SET["reward_step_s"],
-           "min_per_step": SET["reward_min_per_step"], "log": R["log"][-8:][::-1],
+           "min_per_step": SET["reward_min_per_step"], "log": R["log"][-8:][::-1], "best_level": best_level(t),
            "run": None, "last": R["last"], "celebrate_age_s": round(t - R["celebrate_t"]) if R["celebrate_t"] else None,
            "day_pause": {"steps_needed": SET["day_pause_steps"], "steps_today": day(t)["steps"], "available": day(t)["steps"] >= SET["day_pause_steps"]},
            "pause": {"active": bool(S["pause_start"]), "kind": "day" if S["pause_free"] else "bank", "left_s": max(0, round(S["pause_until"] - t)) if S["pause_start"] else 0,
