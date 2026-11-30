@@ -12,10 +12,12 @@
   :root {
     --bg: #f6f6f4; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66;
     --line: #e2e2dc; --accent: #c2185b; --ok: #2e7d32; --bad: #c62828; --warn: #ef6c00; --wait: #9e9e99; --away: #3949ab; --awaybg: #e8eaf6;
+    --lv: #7a5af0; --lv2: #5b3fd0; --lvbase: #2a1f5c;
+    --wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 10'%3E%3Cpath d='M0 10V5Q10 0 20 5T40 5V10Z'/%3E%3C/svg%3E");
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #151514; --card: #1f1f1d; --text: #ecece8; --muted: #a3a39c;
-            --line: #33332f; --accent: #f06292; --ok: #66bb6a; --bad: #ef5350; --warn: #ffa726; --wait: #77776f; --away: #9fa8da; --awaybg: #232640; }
+            --line: #33332f; --accent: #f06292; --ok: #66bb6a; --bad: #ef5350; --warn: #ffa726; --wait: #77776f; --away: #9fa8da; --awaybg: #232640; --lv: #8e74ff; --lv2: #6a4fe0; --lvbase: #251c52; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -281,6 +283,30 @@
   .agebox { --ac: var(--ok); } .agebox[data-state="warn"] { --ac: var(--warn); } .agebox[data-state="bad"] { --ac: var(--bad); }
   .tile2 { background: color-mix(in srgb, var(--ac) 16%, var(--card)); border: 2px solid var(--ac); } .tile2 small, .tile2 em { color: var(--ac); } .tile2 b { color: var(--ac); letter-spacing: -.03em; }
   .hatched { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ac) 28%, transparent) 0 9px, transparent 9px 18px) !important; }
+  /* Level block: one violet hue (the delay colours stay green/orange/red), rank by icons and motion, today's best */
+  .lvx { position: relative; flex: 1.3; min-height: 132px; border-radius: 24px; color: #fff; overflow: hidden; isolation: isolate; text-align: center; line-height: 1; display: grid; grid-template-rows: 22px 1fr 20px; align-items: center; justify-items: center; padding: 12px 10px; row-gap: 4px; min-width: 0; }
+  .lvx .base { position: absolute; inset: 0; z-index: -2; background: var(--lvbase); }
+  .lvx .fill { position: absolute; left: 0; right: 0; bottom: 0; z-index: -1; background: linear-gradient(to top, var(--lv2), var(--lv)); transition: height .5s cubic-bezier(.3,.8,.3,1); }
+  .lvx .wave { position: absolute; left: 0; right: 0; top: -9px; height: 10px; background: var(--lv); animation: lvwave 2.2s linear infinite; -webkit-mask: var(--wm) repeat-x 0 0 / 40px 10px; mask: var(--wm) repeat-x 0 0 / 40px 10px; }
+  @keyframes lvwave { to { -webkit-mask-position: 40px 0; mask-position: 40px 0; } }
+  .lvx .spark { position: absolute; bottom: 0; width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,.7); opacity: 0; animation: lvrise 3s ease-in infinite; }
+  @keyframes lvrise { 0% { transform: translateY(0) scale(.6); opacity: 0; } 15% { opacity: .9; } 100% { transform: translateY(-120px) scale(1); opacity: 0; } }
+  .lvx small { font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; text-shadow: 0 1px 2px rgba(0,0,0,.4); display: flex; align-items: center; gap: 6px; }
+  .lvx b { font-size: 62px; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; text-shadow: 0 2px 6px rgba(0,0,0,.4); position: relative; z-index: 1; }
+  .lvx .lvchip { font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; background: rgba(0,0,0,.36); border-radius: 99px; padding: 3px 10px; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+  .lvx svg { fill: currentColor; flex: none; } .lvx .lvchip svg { width: 14px; height: 14px; } .lvx .rank { display: inline-flex; gap: 1px; } .lvx .rank svg { width: 14px; height: 14px; }
+  .lvx .crown { width: 22px; height: 22px; fill: #fff; filter: drop-shadow(0 1px 3px rgba(0,0,0,.5)); }
+  .lvx .emb { position: absolute; left: 50%; top: 50%; width: 104px; height: 104px; margin: -52px 0 0 -52px; z-index: 0; fill: rgba(255,255,255,.14); stroke: rgba(255,255,255,.55); stroke-width: 2; }
+  .lvx .pips { display: flex; gap: 3px; justify-content: center; width: 100%; }
+  .lvx .pips i { width: 11px; height: 11px; border-radius: 50%; background: rgba(255,255,255,.26); flex: none; }
+  .lvx .pips i.on { background: #fff; } .lvx .pips i.cur { transform: scale(1.3); } .lvx .pips i.best { box-shadow: 0 0 0 2px #fff; }
+  .lvx.rec::before { content: ""; position: absolute; inset: -60%; z-index: -1; background: conic-gradient(from 0deg, transparent 0 55%, rgba(255,255,255,.85) 75%, transparent 90%); animation: lvspin 2.4s linear infinite; }
+  .lvx.rec::after { content: ""; position: absolute; inset: 3px; border-radius: 21px; z-index: -1; background: var(--lvbase); }
+  .lvx.rec .fill { left: 3px; right: 3px; bottom: 3px; border-radius: 0 0 21px 21px; overflow: hidden; }
+  @keyframes lvspin { to { transform: rotate(360deg); } }
+  .lvx.rec b { animation: lvbeat 1s ease-in-out infinite; }
+  @keyframes lvbeat { 50% { transform: scale(1.08); } }
+  @media (prefers-reduced-motion: reduce) { .lvx .wave, .lvx .spark, .lvx.rec::before, .lvx.rec b { animation: none; } .lvx .fill { transition: none; } }
   /* Level over the main phone clock on the left, the watch timeline on the right */
   .bcol { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .bcol .lv { flex: 1.3; min-height: 124px; grid-template-rows: 18px 1fr 18px; } .bcol .lv b { font-size: 74px; }
@@ -754,6 +780,34 @@ function watchTimeline(st, es, wage, lag, ws) {
   if (wage != null) { const from = Math.max(0, x(wage)); h += '<div class="tl-br" style="left:' + from + '%;right:0"></div><div class="tl-bl" style="left:' + (from + (100 - from) / 2) + '%">' + mmss(wage) + '</div>'; }
   return '<div class="tl">' + h + '</div>';
 }
+// Level block: rank icons, emblem and pips, a fill that rises with the progress to the next level, today's best
+const LVI = {
+  chev: '<svg viewBox="0 0 16 16"><path d="M2 11l6-6 6 6-2 2-4-4-4 4z"/></svg>', dia: '<svg viewBox="0 0 16 16"><path d="M8 1l6 7-6 7-6-7z"/></svg>',
+  crown: '<svg viewBox="0 0 24 24"><path d="M3 18l-1-11 5 4 5-8 5 8 5-4-1 11z"/></svg>', flag: '<svg viewBox="0 0 16 16"><path d="M3 1h2v14H3zM6 2l8 3-8 3z"/></svg>',
+};
+function lvRank(l) {
+  const t = l <= 1 ? 0 : l <= 3 ? 1 : l <= 5 ? 2 : l <= 7 ? 3 : 4;
+  if (t === 0) return '<svg viewBox="0 0 16 16" style="width:8px;height:8px"><circle cx="8" cy="8" r="6"/></svg>';
+  return t === 4 ? LVI.dia : '<span class="rank">' + LVI.chev.repeat(t) + '</span>';
+}
+function lvEmblem(l, rec) {
+  const p = rec ? '<path d="M14 80l-4-48 22 18 18-34 18 34 22-18-4 48z"/>' : l <= 1 ? '<circle cx="50" cy="50" r="38"/>' : l <= 3 ? '<path d="M50 8l36 12v28c0 22-16 38-36 46C30 86 14 70 14 48V20z"/>'
+    : l <= 7 ? '<path d="M50 6l12 28 30 3-23 20 7 30-26-16-26 16 7-30L8 37l30-3z"/>' : '<path d="M50 4l40 46-40 46L10 50z"/>';
+  return '<svg class="emb" viewBox="0 0 100 100">' + p + '</svg>';
+}
+function lvBlock(run, rw, best) {
+  const L = run.level, P = Math.max(0, Math.min(99, Math.round(run.seg / rw.step * 100))), rec = best > 0 && L > best, tie = best > 0 && L === best;
+  const ns = Math.min(3 + L, 14), dur = (3.4 - Math.min(L, 10) * .17).toFixed(2);
+  let sp = '';
+  for (let i = 0; i < ns; i++) sp += '<i class="spark" style="left:' + ((i * 37 + 9) % 92 + 2) + '%;animation-delay:-' + (i * .43).toFixed(2) + 's;animation-duration:' + dur + 's"></i>';
+  const n = Math.min(Math.max(best, L, 8), 16);
+  let pips = '';
+  for (let i = 1; i <= n; i++) pips += '<i class="' + (i <= L ? 'on ' : '') + (i === best ? 'best ' : '') + (i === L ? 'cur' : '') + '"></i>';
+  const chip = rec ? LVI.crown + 'New best ' + L : tie ? LVI.flag + 'Tied best ' + best : best ? LVI.flag + 'Best today ' + best : '+' + run.credited_min + ' min banked';
+  return '<div class="lvx lv-run' + (rec ? ' rec' : '') + '" title="Level ' + L + ' · ' + P + '% to level ' + (L + 1) + ' · +' + run.credited_min + ' min banked' + (best ? ' · best of today: ' + best : '') + '"><div class="base"></div>' +
+    '<div class="fill" style="height:' + P + '%"><div class="wave" style="animation-duration:' + (2.6 - Math.min(L, 10) * .13).toFixed(2) + 's"></div>' + sp + '</div>' + lvEmblem(L, rec) +
+    '<div class="pips">' + pips + '</div><b>' + L + '</b><span class="lvchip">' + chip + '</span></div>';
+}
 function drawPg() {
   const st = PG.st, el = $('pg'), rw = st.reward || {}, run = rw.run, es = (Date.now() - PG.t0) / 1000;
   const celeb = settings.goal_celebrate_s || 60;
@@ -795,8 +849,9 @@ function drawPg() {
   stamp.classList.toggle('hidden', !risky);
   if (risky) stamp.textContent = over ? 'DEADLINE PASSED · WAITING FOR THE PHONE TO CONFIRM' : 'ALMOST THERE, BUT THE DATA IS ' + mmss(age) + ' OLD · THE BAR MAY BE BEHIND';
   // band: level | you · gap · need | age
-  const lv = inRun ? '<div class="lv ok"><small>Level</small><b>' + run.level + '</b><em>+' + run.credited_min + ' min banked</em></div>'
-    : '<div class="lv ' + (go ? 'bad' : 'off') + '"><small>Level</small><b>–</b><em>' + goal + ' steps to start</em></div>';
+  const best = rw.best_level || 0;
+  const lv = inRun ? lvBlock(run, rw, best)
+    : '<div class="lv ' + (go ? 'bad' : 'off') + '"><small>Level</small><b>–</b><em>' + goal + ' steps to start' + (best ? ' · best today ' + best : '') + '</em></div>';
   const you = pace == null ? null : Math.round(pace), d = need == null || you == null ? null : need - you;
   const col = d == null ? '' : d > 0 ? 'bad' : 'ok';
   const chip = d == null ? '–' : d > 0 ? '▲ +' + d : '✓ ' + (-d);

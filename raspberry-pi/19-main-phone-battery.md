@@ -89,6 +89,7 @@ Android's 1 h 38 min over 10 h (about 10 min an hour) is far more than that. Mos
   - real use has 5 or more (up to 41).
 - **The Pi finds the phone's address from the phone's own requests**, so no address is stored anywhere.
 - **Limit:** queries that the router relays over IPv6 are logged as the router, so a little use can be missed.
+- **Daytime check (30 Nov, 12:10–20:40, 30 intervals of 10 min with the new loop):** intervals the proxy called "not in use" still ranged from 0 to 537 mAh/h (median 210), against a median of 389 for "in use". So the proxy misses a lot of daytime use (screen on, music, video and the like make few new domains). It is good enough for the settled night hours, where the 30 min settle rule applies, but **do not compare loop settings with daytime data**.
 
 ### The 02:34 boundary on the devices page
 
@@ -138,9 +139,39 @@ Still not visible from Termux: which single sync brought the data (the database 
 
 Decided with the owner: sync once a few seconds after each minute ends and check that minute; 0 counts as final (the newest-rows logging stays to catch a change); retry 5, 10 and 20 s after the first try in a Walk, 30 s at the normal pace; slow down after 3 unanswered syncs. The first-try delay is an experiment (1, 3, 5, 8 s in turn, every try logged) to find the shortest one that works. A retry starts only after the previous try ends (about 7 s with the 4 s wait and the export), so the planned +5 s retry runs at about +7 s. The Pi now answers the held request on time (it checked every 2 s, so the phone could wake up to 2 s late). Tested on the laptop with a fake Gadgetbridge that hands over a minute 3 s after its end: tries at 3 and 5 s found the minute at once, a try at 1 s missed and its retry found it; with no answer, 3 syncs in a row led to the slower pace. One test mistake worth remembering: a loop started with a relative path was not matched by the kill pattern and kept running next to the next test. Deployed on the Pi 30 Nov 12:10 (backups `.bak-aligned`); it runs on the phone once the install line is re-run.
 
+### Aligned sync: first results (30 Nov, 12:15–20:40)
+
+Data: `watch_ups.jsonl` records with an `at` field (169 uploads, 178 tries, 175 first tries) and the battery rows (`cj` CPU per job) from the 12:10 deploy on. Walks at 12:45, 14:00, 15:23, 16:35, 18:33 and 20:28; the phone charged 13:24–15:34. Numbers for a future agent to start from:
+
+- **172 of 175 first tries found their minute at once, at every first-try delay.** By the delay actually used (the plan plus 0–1 s of wake-up lag): 1–2 s 45 tries, 0 missed; 3–4 s 37, 1 missed; 5–7 s 48, 1 missed; 8–9 s 45, 1 missed. The 3 misses came within 3 minutes of each other in one Walk (15:22, 15:24, 15:25, with the watch not answering yet), while a 1 s try at 15:23 and an 8 s try at 15:26 in the same Walk worked. So the misses were the watch being late, not the delay. Each retry (at +13 to +19 s) found the minute.
+- **The first-try delay does not change the result in this range, so 1 s is as good as 8 s and gets the minute 7 s sooner.** A minute reaches the Pi a median **13 s** after it ends (9 to 27 s; 92 Walk uploads, p90 17 s), against a median 23 s before. Arrival time is the delay plus about 8 s (1 s → 9 s, 5 s → 13 s, 8 s → 16 s).
+- **The experiment cannot test anything below about +7 s.** A try is: sync request, a fixed `WSETTLE` wait of 4 s, then the export (mark, request, 2 s wait, read). So even a "1 s" try reads the database about 7 s after the minute ended. The old finding "a minute is ready within about 6 s" is only an upper bound; the true earliest moment is unknown.
+- **0 is final, again.** In every snapshot of all uploads, 618 minutes with a counted value (490 of them 0) and none ever showed two different values; the 173 changed minutes in `watch_rows.jsonl` each appear once. Combined with the first study (10 of 10), nothing says a 0 turns into a count later. The newest-rows logging stays on.
+- **Walk cost in Termux CPU, per 10 minutes:** 25–31 s in total, against 114 s in the old Walk. Syncs plus exports 18–22 s (old: 106 s). Roughly 1 sync a minute against about 8. At the normal pace it is unchanged, 6.5–8 s per 10 min (about 45 s an hour).
+- **Walk CPU is now mostly the two Termux:API calls per minute** (the sync request and the export request each start a JVM, about 1 s of CPU each). The upload job is 2–5 s per 10 min in a Walk. It sometimes reaches 3–9 s outside a Walk (15:14, 18:34), probably because a reminder or alarm near made the phone report faster; not checked.
+- **Idle drain with the loop at the normal pace and the wake-lock held: about 50 mAh/h.** 15:44–16:34, the phone left alone after charging: 3985 → 3945 mAh in 50 min. That matches the settled night value (55–60 mAh/h), so **the loop itself is not what drains the phone when it is left alone.** Most of the day's drain (200–600 mAh/h) is phone use.
+- **Walk battery cost is not measurable from daytime data.** The five Walk intervals ranged from 90 to 569 mAh/h, inside the noise of the proxy-"idle" intervals (0–537). The "115 mAh in 10 min for the old Walk" and the 65 mAh seen at 12:44–12:54 for the new one were each one interval with unknown phone use and must not be read as a saving. The solid savings are the CPU, the number of syncs and the lower latency.
+- **Charging:** 14 % to 80 % between 13:24 and 15:34 at about 275 mAh per 10 min, then the status turned to "not charging" at 80 %, which looks like a charge limit (not checked). Rows taken while charging are left out of drain numbers.
+- **The slow-down after 3 unanswered syncs has not triggered yet in real data.** Watch for the loop log line `watch: no answer 3 times, syncing less often`, e.g. after the watch is switched off or far from the phone.
+
+#### What I believed that these hours changed
+
+1. *"Syncing 1 s after the minute reads the minute at +1 s."* No: it reads at about +7 s (fixed waits). The shortest first-try delay is therefore not the real floor.
+2. *"The largest remaining Walk cost is the upload job."* I said that after a first look at one row; the sync and export calls are about 20 of the 27 s in a Walk. The upload job is the second item.
+3. *"A Walk now costs 65 mAh against 115 mAh."* Both were single intervals mixed with phone use; there is no battery result for the change yet.
+4. *"Daytime idle drain is about 90–140 mAh/h."* From 12:14 to 12:44, which had some use. A quiet stretch (15:44–16:34) shows about 50 mAh/h.
+5. *"The Pi-hole proxy tells idle from use."* At night yes; in the daytime it misses a lot (above).
+6. *"The Walk CPU would drop from about 10 min to about 2 min an hour."* It dropped from about 11 to about 3 min an hour (27 s per 10 min).
+
 ## Open questions and next steps
 
-- **After a few nights with little use**, compare base, sensor5, nolock and idle-nolock in `/api/exp`, then choose the day's pace: wake-lock or not, and whether to read the step counter every minute or only at each 5-minute upload.
-- **First-try delay:** after some Walks, read the `at` tries in `watch_ups.jsonl` and keep the shortest delay that finds the minute on the first try, then drop the others.
-- **Termux:API's own cost:** watch the call times and leftovers. A direct number needs Android's per-app counters (`dumpsys batterystats`), which needs a one-time adb grant from the laptop.
-- **Why the phone stays awake** with the wake-lock released: not known yet.
+Everything below is deployed and running; no code is waiting. The aligned sync went to the Pi at 12:10 on 30 Nov and the phone runs it. The night experiment (22:00–06:00, base, sensor5, nolock, idle-nolock) starts its first night with these settings on 30 Nov.
+
+1. **Set the first-try delay to 1 s** (`OFFS=(1 3 5 8)` in `main-loop.sh`; one value, the other tries stay as retries). Evidence: 45 of 45 tries at 1–2 s found the minute, and 1 s arrives 7 s sooner than 8 s. The rotation could stay a little longer if more proof is wanted, but there is no sign of a difference. Deploy as always: diff the Pi against the repo, back up, ask the owner for permission for that deploy, copy `main-loop.sh` (it is served, no container restart is needed), and the owner re-runs the install line on the phone.
+2. **Find the real earliest moment** with a small second experiment: rotate `WSETTLE` (4, 2, 1 s) and the 2 s wait in the export, and log when the read happened and whether the minute was there. Worth about 3–5 s less latency per sync; low priority, since a minute already reaches the Pi in a median 13 s.
+3. **Read `/api/exp?days=14` after two or three nights** (blocks are 1 h, the first 15 min and the 30 min after phone use are left out). Choose the day's pace from the nights only: wake-lock or not (`nolock`), reading the step counter every minute or every 5 minutes (`sensor5`). Daytime data cannot decide this (see Phone use from Pi-hole).
+4. **Test the slow-down once:** switch the watch's Bluetooth off for 15 minutes while the loop runs and look for the log line and the lower pace on the page. The retries rescued all 3 late minutes without it.
+5. **Walk battery in a controlled way:** carry the phone with the screen off and note the start and end of a Walk; with enough Walks that are free of use, compare intervals. A direct number for Gadgetbridge and Termux:API needs Android's per-app counters (`dumpsys batterystats`), which needs a one-time adb grant from the laptop.
+6. **Two Termux:API calls a minute are the remaining Walk cost** (sync request and export request). Ideas, not tried: a sync request that Gadgetbridge itself exports (if it has such an option), or a longer pace in a Walk when the steps are steady (this risks a late minute).
+7. **Upload job spikes** (3–9 s per 10 min outside Walks): check whether they match a reminder or alarm near, from the plan signature.
+8. **Why the phone stays awake** with the wake-lock released: not known yet.
