@@ -30,8 +30,8 @@ Endpoints (token in header X-Token or ?t=):
   GET  /steps/plan?wait=N&sig=S  main-loop.sh: held until the plan differs from S or N s pass (see main_plan); its
                               uploads send {"loop": "main", "samples": [...], "battery_samples": [...]} and get the plan
   GET  /main.sh               main-loop.sh, the one Termux loop for steps, watch and battery (no token)
-  GET  /api/exp?days=14       main phone battery experiment: drain per variant (see EXP_VARIANTS)
-  POST /walk                  the Walk button: snooze for at least walk_snooze_min (it grows while you keep walking) and run fast mode until walk_idle_s without a step
+  GET  /api/exp?days=14       main phone battery experiment: drain per variant (see EXP_VARIANTS_ALL)
+  POST /walk                  the Walk button: snooze for at least walk_snooze_min (it grows while you keep walking) and run fast mode until walk_idle_s without a step (but at least walk_wait_s after the press)
   POST /snooze?min=15         mute reminders for one of the snooze lengths offered right now
   GET  /resume                cancel the snooze (the timer was never paused)
   GET  /status                small JSON state
@@ -49,6 +49,7 @@ Endpoints (token in header X-Token or ?t=):
   POST /api/debug/alarm       {"level": 3} play that level's phone alarm once, at the next report
   GET  /health                no token
 """
+import bisect
 import copy
 import hmac
 import re
@@ -86,9 +87,33 @@ KEEP_REPORTS_H = 24
 KEEP_BATT_H = 1440          # street phone battery history: 60 days, about 96 lines a day (60 bytes each)
 KEEP_BATT_MAIN_H = 720      # main phone battery history: 30 days (one reading per 10 min, per 5 min in the experiment)
 KEEP_WATCH_H = 168          # watch uploads and per-minute watch changes: a week, to study how fresh the watch data is
+KEEP_USAGE_H = 720          # main phone use from Pi-hole, 5-minute bins: 30 days
+PIHOLE_URL = E("PIHOLE_URL", "http://127.0.0.1:8080").rstrip("/")
+PIHOLE_PW_FILE = E("PIHOLE_PW_FILE", "/run/pihole/cli_pw")   # Pi-hole writes its API password there (folder mounted read-only)
 KEEP_MIN_H = 26             # per-minute step series kept (24 h of watch rows plus a margin)
 KEEP_PINGS_H = 168          # a week of pings: about 1,440 lines (60 KB) a day
 ARP_FILE = E("ARP_FILE", "/proc/net/arp")
+
+
+# Main phone battery experiment (main-loop.sh): inside exp_start..exp_end AND quiet hours, each hour runs one variant;
+# the order shifts by one every night, so every variant visits every hour. The phone tags its battery readings
+# with the variant, and /api/exp compares the drain per variant. Keys: sample = step counter every N s, up = upload
+# to the Pi, sync = ask the watch for data and upload its rows, batt = battery reading, lock = hold the Termux
+# wake-lock, poll = check the plan every N s (the old way; 0 = one held request the Pi answers when the plan changes).
+# 0 turns a job off.
+_EB = {"sample": 60, "up": 300, "sync": 300, "batt": 300, "lock": 1, "poll": 0}
+EXP_VARIANTS_ALL = [
+    ("base", _EB),                                                   # what the day does
+    ("poll30", dict(_EB, poll=30)),                                  # plan checked every 30 s, like the two old loops
+    ("slow", dict(_EB, sample=180, up=900, sync=900)),
+    ("nolock", dict(_EB, lock=0)),
+    ("nolock-slow", dict(_EB, sample=180, up=900, sync=900, lock=0)),
+    ("nowatch", dict(_EB, sync=0)),                                  # no Gadgetbridge sync: what the watch part costs
+    ("sensor5", dict(_EB, sample=300)),                              # step counter read only with the upload
+    ("idle", dict(_EB, sample=0, up=0, sync=0)),                     # only battery readings: the floor with the lock
+    ("idle-nolock", dict(_EB, sample=0, up=0, sync=0, lock=0)),      # the floor
+]
+EXP_DEFAULT = ["base", "poll30", "slow", "nolock", "nolock-slow", "nowatch", "idle", "idle-nolock"]   # the first night's set
 
 
 def _quiet_default():
@@ -148,6 +173,7 @@ DEFAULTS = {
     "walk_snooze_min": 5,                               # the Walk button snoozes this long ...
     "walk_upload_s": 30,                                # ... and the phones upload this often while it is active
     "walk_sync_s": 8,                                   # ... and the watch loop asks the watch for data this often
+    "walk_wait_s": 120,                                 # after the press, Walk waits at least this long for a first step (the watch reports whole minutes, so its first step shows up late)
     "walk_idle_s": 90,                                  # Walk ends after this long without a step (counted from the press until the first step)
     "day_pause_steps": 10000,                           # "Pause for the day" is offered once today's steps reach this
     "reward_step_steps": 100,                           # after the goal, every this many more steps earn pause time ...
@@ -159,9 +185,13 @@ DEFAULTS = {
     "goal_celebrate_s": 60,                             # the "Goal reached!" celebration on the web page stays this long
     "watch_every_s": 300,                               # watch loop: sync and upload this often normally
     "main_batt_s": 600,                                 # main phone loop: battery reading this often (0 = off)
-    "exp_on": True,                                     # main phone battery experiment (EXP_VARIANTS), only inside quiet hours
+    "exp_on": True,                                     # main phone battery experiment (EXP_VARIANTS_ALL), only inside quiet hours
     "exp_start": "22:00",                               # ... from this time
     "exp_end": "06:00",                                 # ... to this time, one variant per hour
+    "exp_variants": list(EXP_DEFAULT),    # which variants rotate (in this order)
+    "exp_skip_min": 15,                                 # the first minutes of each hour do not count (the change settles)
+    "exp_settle_min": 30,                               # nor this long after the phone was in use (Pi-hole)
+    "usage_domains": 5,                                 # "in use" = this many different domains in 5 minutes (quiet nights: 1-4)
     "presence_enabled": True,                           # pause the timer while the phone is not on the home network
     "presence_name": E("PRESENCE_NAME", "Street phone"),
     "presence_mac": E("PRESENCE_MAC", "").lower(),      # the street phone's Wi-Fi address (its IP changes); empty = presence check off
@@ -182,7 +212,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "walk": {"start": 0.0, "last_step": 0.0},        # Walk button: fast mode runs while steps keep coming
      "pause_start": 0.0, "pause_until": 0.0, "pause_free": False,           # pause bank spent: the sitting clock is frozen between these
      "away_log": [],                                   # [[start, end], ...] of past away periods (a walk in one resets the timer to its end)
-     "batt_told": 0.0,
+     "batt_told": 0.0, "main_ip": "",
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
      "goal_t": 0.0, "stale_told": False, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
 # Pause bank (reward.json): minutes earned by walking beyond the goal (runs) and outside (outings), spent as a real pause.
@@ -198,6 +228,7 @@ pings = deque()       # [unix time, 1 if the phone answered else 0, round-trip m
 battery_log = deque()   # [unix time, percent, 1 if charging(, more)] of every reading from the street phone, last 60 days
 battery_main = deque()  # the same for the main phone (main-loop.sh), last 30 days
 wrows_appended = 0      # lines appended to watch_rows.jsonl since it was last rewritten
+usage = deque()         # [5-minute bin start, queries, different domains] of the main phone in Pi-hole, last 30 days
 pings_appended = 0    # lines appended to pings.jsonl since it was last rewritten
 appended = 0          # lines appended to reports.jsonl since it was last rewritten compactly
 
@@ -234,7 +265,7 @@ def save_state():
                               "snooze_start": S["snooze_start"],
                               "last_move": S["last_move"], "saved_at": time.time(),
                               "away": S["away"], "away_start": S["away_start"], "last_home": S["last_home"],
-                              "phone_ip": S["phone_ip"], "away_log": S["away_log"],
+                              "phone_ip": S["phone_ip"], "away_log": S["away_log"], "main_ip": S["main_ip"],
                               "pause_start": S["pause_start"], "pause_until": S["pause_until"], "pause_free": S["pause_free"]})
 
 
@@ -427,6 +458,7 @@ def load():
     ok, _ = validate(saved)
     SET.update(ok)
     S["phone_ip"] = str(d.get("phone_ip") or "")
+    S["main_ip"] = str(d.get("main_ip") or "")
     if float(d.get("pause_until") or 0) > time.time() and float(d.get("pause_start") or 0) > 0:   # a pause running across a restart
         S["pause_start"], S["pause_until"], S["pause_free"] = float(d["pause_start"]), float(d["pause_until"]), bool(d.get("pause_free"))
     rw = read_json("reward.json")
@@ -504,6 +536,18 @@ def load():
         except OSError:
             pass
     compact_jsonl("watch_rows.jsonl", time.time() - KEEP_WATCH_H * 3600)
+    compact_jsonl("usage_main.jsonl", time.time() - KEEP_USAGE_H * 3600)
+    try:
+        with open(os.path.join(DATA, "usage_main.jsonl")) as f:
+            for line in f:
+                try:
+                    x = json.loads(line)
+                    if isinstance(x, list) and len(x) == 3 and all(isinstance(v, int) for v in x) and (not usage or x[0] > usage[-1][0]):
+                        usage.append(x)
+                except ValueError:
+                    pass
+    except OSError:
+        pass
     st = read_json("stats.json")
     if isinstance(st, dict):
         stats.update(st)
@@ -558,6 +602,7 @@ def validate(d):
     num("walk_upload_s", 5, 300)
     num("walk_sync_s", 2, 120)
     num("walk_idle_s", 30, 600)
+    num("walk_wait_s", 30, 600)
     num("goal_celebrate_s", 5, 600)
     num("day_pause_steps", 1000, 100000)
     num("reward_step_steps", 10, 2000)
@@ -570,6 +615,16 @@ def validate(d):
     num("main_batt_s", 0, 3600)
     hhmm("exp_start")
     hhmm("exp_end")
+    num("exp_skip_min", 0, 50)
+    num("exp_settle_min", 0, 240)
+    num("usage_domains", 2, 100)
+    if "exp_variants" in d:
+        v = d["exp_variants"]
+        names = [n for n, _ in EXP_VARIANTS_ALL]
+        if isinstance(v, list) and 1 <= len(v) <= 12 and all(x in names for x in v):
+            out["exp_variants"] = list(v)
+        else:
+            err.append("exp_variants must be a list of 1-12 of: " + ", ".join(names))
     num("presence_every_s", 10, 300)
     num("presence_away_min", 1, 240)
     num("battery_warn_pct", 5, 90)
@@ -1059,6 +1114,76 @@ def save_battery(rec, t, dq=None, name="battery.jsonl", keep_h=KEEP_BATT_H):
         log("battery not saved:", e)
 
 
+# ---------- main phone use, from Pi-hole ----------
+# Termux cannot see whether the screen is on, but the phone's apps make DNS queries while it is used. Every 5 minutes
+# the Pi-hole API gives the main phone's queries (its address is taken from its own requests to this service), and
+# each 5-minute bin keeps [start, queries, different domains]. Local names (.lan, reverse lookups) are left out: the
+# loop and the ntfy app make those all the time. On quiet nights a bin has 1-4 domains (background sync); real use
+# has more (usage_domains). Queries the router relays over IPv6 show as the router, not the phone, so a little use
+# can be missed.
+def pihole_api(method, path, sid=None, body=None):
+    h = {"Content-Type": "application/json"}
+    if sid:
+        h["sid"] = sid
+    req = urllib.request.Request(PIHOLE_URL + path, method=method, headers=h,
+                                 data=json.dumps(body).encode() if body is not None else None)
+    with urllib.request.urlopen(req, timeout=30) as r:
+        b = r.read()
+    return json.loads(b) if b else {}
+
+
+def use_fetch(ip, t0, t1):
+    """The address's queries in [t0, t1) as (time, domain). One login per call (Pi-hole keeps few sessions)."""
+    with open(PIHOLE_PW_FILE) as f:
+        pw = f.read().strip()
+    sid = pihole_api("POST", "/api/auth", body={"password": pw})["session"]["sid"]
+    out = []
+    try:
+        a = t0
+        while a < t1:
+            b = min(a + 3600, t1)
+            qs = urllib.parse.urlencode({"client_ip": ip, "from": a, "until": b, "length": 20000})
+            d = pihole_api("GET", "/api/queries?" + qs, sid)
+            out += [(x["time"], x["domain"]) for x in d.get("queries", [])
+                    if (x.get("client") or {}).get("ip") == ip and isinstance(x.get("time"), (int, float))]
+            a = b
+    finally:
+        try:
+            pihole_api("DELETE", "/api/auth", sid)
+        except Exception:
+            pass
+    return out
+
+
+def use_loop():
+    """Fill `usage` up to the last complete 5-minute bin (catching up to 48 h after a restart or on the first run)."""
+    time.sleep(20)
+    while True:
+        try:
+            ip = S["main_ip"]
+            if ip and os.path.exists(PIHOLE_PW_FILE):
+                end = int(time.time()) // 300 * 300 - 300            # the last bin surely complete
+                start = max(usage[-1][0] + 300 if usage else 0, end - 48 * 3600)
+                if start <= end:
+                    bins = {}
+                    for ts, dom in use_fetch(ip, start, end + 300):
+                        if not isinstance(dom, str) or dom.endswith((".lan", ".arpa", ".local")):
+                            continue
+                        k = int(ts) // 300 * 300
+                        if start <= k <= end:
+                            bins.setdefault(k, []).append(dom)
+                    new = [[k, len(bins.get(k, ())), len(set(bins.get(k, ())))] for k in range(start, end + 1, 300)]
+                    with lock:
+                        usage.extend(new)
+                        while usage and usage[0][0] < time.time() - KEEP_USAGE_H * 3600:
+                            usage.popleft()
+                    with open(os.path.join(DATA, "usage_main.jsonl"), "a") as f:
+                        f.writelines(json.dumps(x) + "\n" for x in new)
+        except Exception as e:
+            log("phone use from Pi-hole failed:", e)
+        time.sleep(300)
+
+
 # ---------- per-minute steps from three sources ----------
 def put_minute(m, i, v, add=False):
     """Set (or add to) source i's steps in minute m (0 main phone, 1 street phone, 2 watch). The day and hour totals
@@ -1228,25 +1353,6 @@ def watch_plan(t):
             "sync_s": SET["walk_sync_s"] if fast else SET["watch_every_s"], "walk": int(fast)}
 
 
-# Main phone battery experiment (main-loop.sh): inside exp_start..exp_end AND quiet hours, each hour runs one variant;
-# the order shifts by one every night, so every variant visits every hour. The phone tags its battery readings
-# with the variant, and /api/exp compares the drain per variant. Keys: sample = step counter every N s, up = upload
-# to the Pi, sync = ask the watch for data and upload its rows, batt = battery reading, lock = hold the Termux
-# wake-lock, poll = check the plan every N s (the old way; 0 = one held request the Pi answers when the plan changes).
-# 0 turns a job off.
-_EB = {"sample": 60, "up": 300, "sync": 300, "batt": 300, "lock": 1, "poll": 0}
-EXP_VARIANTS = [
-    ("base", _EB),                                                   # what the day does
-    ("poll30", dict(_EB, poll=30)),                                  # plan checked every 30 s, like the two old loops
-    ("slow", dict(_EB, sample=180, up=900, sync=900)),
-    ("nolock", dict(_EB, lock=0)),
-    ("nolock-slow", dict(_EB, sample=180, up=900, sync=900, lock=0)),
-    ("nowatch", dict(_EB, sync=0)),                                  # no Gadgetbridge sync: what the watch part costs
-    ("idle", dict(_EB, sample=0, up=0, sync=0)),                     # only battery readings: the floor with the lock
-    ("idle-nolock", dict(_EB, sample=0, up=0, sync=0, lock=0)),      # the floor
-]
-
-
 def hm(s):
     return int(s[:2]) * 60 + int(s[3:])
 
@@ -1262,8 +1368,9 @@ def exp_variant(t):
         return None
     start = int(t) - lt.tm_sec - into * 60            # when the window opened tonight
     night = (start + lt.tm_gmtoff) // 86400
-    i = (into // 60 + night) % len(EXP_VARIANTS)
-    name, p = EXP_VARIANTS[i]
+    vs = SET["exp_variants"] or EXP_DEFAULT
+    name = vs[(into // 60 + night) % len(vs)]
+    p = dict(EXP_VARIANTS_ALL)[name]
     return name, p, start + into // 60 * 3600
 
 
@@ -1287,75 +1394,136 @@ def main_plan(t):
     return p
 
 
-def exp_summary(t, days):
-    """Drain per experiment variant from the main phone's battery readings. A segment is a run of readings with the
-    same label, unplugged, no gap over 20 min; its drain is the charge counter's drop (mAh, `cc`) and the percent drop
-    over its length. `sl` (seconds the phone slept beyond what the loop asked, i.e. suspended) and `nw` (loop
-    wake-ups) are summed. Segments under 30 min are left out of the totals."""
-    def xs(r):
-        d = {}
-        if len(r) > 8 and isinstance(r[8], str):
-            for kv in r[8].split(";"):
-                k, _, v = kv.partition(":")
+def xstate(r):
+    """The key:value state field of a battery row as a dict ("-" values left out)."""
+    d = {}
+    if len(r) > 8 and isinstance(r[8], str):
+        for kv in r[8].split(";"):
+            k, _, v = kv.partition(":")
+            if v and v != "-":
                 d[k] = v
-        return d
+    return d
 
-    def num(v):
-        try:
-            return float(v)
-        except (TypeError, ValueError):
-            return None
 
-    segs, cur = [], None
+def fnum(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+CPU_JOBS = ("sample", "battery", "upload", "sync", "watch", "wait")     # order of main-loop.sh's `cj` field
+
+
+def exp_summary(t, days):
+    """Drain per experiment variant from the main phone's battery readings.
+    A block is a run of readings with the same label, unplugged, no gap over 20 min. Each step between two readings
+    counts as clean unless it starts in the first exp_skip_min of its block (the change settling) or the phone was in
+    use (a Pi-hole bin with usage_domains or more domains) from exp_settle_min before the step to its end. Drain is
+    the charge counter's drop (mAh); `mah_per_h` uses clean steps only, `median` is the median of their rates (one
+    spike cannot move it), `all_mah_per_h` uses every step. CPU (seconds per hour) comes from the phone's `cj` (the
+    loop and its commands, per job) and `ap` (the Termux:API app, pid and total ticks) and is counted on every step:
+    the phone's use does not change it."""
+    dom, settle, skip = SET["usage_domains"], SET["exp_settle_min"] * 60, SET["exp_skip_min"] * 60
+    busy = [u[0] for u in usage if u[2] >= dom]
+
+    def used(a, b):                                    # a bin in use overlapping [a - settle, b]
+        i = bisect.bisect_left(busy, a - settle - 300)
+        return i < len(busy) and busy[i] < b
+
+    blocks, cur = [], None
     for r in battery_main:
         if r[0] < t - days * 86400:
             continue
-        lb = xs(r).get("lb", "-")
-        if r[2] or lb in ("", "-"):
+        x = xstate(r)
+        lb = x.get("lb", "")
+        if r[2] or not lb:
             cur = None
             continue
-        if cur and cur["lb"] == lb and r[0] - cur["rows"][-1][0] <= 1200:
-            cur["rows"].append(r)
+        if cur and cur["lb"] == lb and r[0] - cur["rows"][-1][0][0] <= 1200:
+            cur["rows"].append((r, x))
         else:
-            cur = {"lb": lb, "rows": [r]}
-            segs.append(cur)
+            cur = {"lb": lb, "rows": [(r, x)]}
+            blocks.append(cur)
     out, per = [], {}
-    for sg in segs:
-        rows = sg["rows"]
-        a, b = rows[0], rows[-1]
-        h = (b[0] - a[0]) / 3600
-        ca, cb = num(xs(a).get("cc")), num(xs(b).get("cc"))
-        later = [xs(r) for r in rows[1:]]
-        sl = sum(num(x.get("sl")) or 0 for x in later)
-        nw = sum(num(x.get("nw")) or 0 for x in later)
-        rec = {"label": sg["lb"], "start": a[0], "hours": round(h, 2), "pct_drop": a[1] - b[1],
-               "mah": round(ca - cb) if ca is not None and cb is not None else None,
-               "asleep_pct": round(100 * sl / (b[0] - a[0])) if b[0] > a[0] else None, "wakes": int(nw),
-               "readings": len(rows)}
+    for bl in blocks:
+        rows, t0 = bl["rows"], bl["rows"][0][0][0]
+        tot = {"h": 0.0, "mah": 0.0, "ch": 0.0, "cmah": 0.0, "uh": 0.0, "sh": 0.0, "sl": 0.0, "nw": 0, "rates": [],
+               "cpu": [0.0] * len(CPU_JOBS), "api": 0.0, "cpu_h": 0.0, "api_h": 0.0}
+        for (r0, x0), (r1, x1) in zip(rows, rows[1:]):
+            dt = r1[0] - r0[0]
+            if dt <= 0:
+                continue
+            c0, c1 = fnum(x0.get("cc")), fnum(x1.get("cc"))
+            d = c0 - c1 if c0 is not None and c1 is not None else None
+            h = dt / 3600
+            tot["h"] += h
+            tot["sl"] += fnum(x1.get("sl")) or 0
+            tot["nw"] += int(fnum(x1.get("nw")) or 0)
+            if d is not None:
+                tot["mah"] += d
+            if r0[0] < t0 + skip:
+                tot["sh"] += h
+            elif used(r0[0], r1[0]):
+                tot["uh"] += h
+            elif d is not None:
+                tot["ch"] += h
+                tot["cmah"] += d
+                if dt >= 120:
+                    tot["rates"].append(d / h)
+            cj = [fnum(v) for v in x1.get("cj", "").split(",")] if x1.get("cj") else []
+            if len(cj) == len(CPU_JOBS) and None not in cj:
+                tot["cpu"] = [a + b / 100 for a, b in zip(tot["cpu"], cj)]
+                tot["cpu_h"] += h
+            a0, a1 = x0.get("ap", "").split(","), x1.get("ap", "").split(",")
+            if len(a0) == 2 and len(a1) == 2 and a0[0] == a1[0] and fnum(a0[1]) is not None and fnum(a1[1]) is not None:
+                tot["api"] += max(0, fnum(a1[1]) - fnum(a0[1])) / 100
+                tot["api_h"] += h
+        rates = sorted(tot["rates"])
+        rec = {"label": bl["lb"], "start": t0, "end": rows[-1][0][0], "hours": round(tot["h"], 2),
+               "mah": round(tot["mah"]), "clean_hours": round(tot["ch"], 2),
+               "mah_per_h": round(tot["cmah"] / tot["ch"], 1) if tot["ch"] >= 0.25 else None,
+               "median": round(rates[len(rates) // 2], 1) if rates else None,
+               "use_hours": round(tot["uh"], 2), "skip_hours": round(tot["sh"], 2),
+               "pct_drop": rows[0][0][1] - rows[-1][0][1],
+               "asleep_pct": round(100 * tot["sl"] / (tot["h"] * 3600)) if tot["h"] else None, "wakes": tot["nw"],
+               "cpu_s_per_h": {j: round(v / tot["cpu_h"], 1) for j, v in zip(CPU_JOBS, tot["cpu"])} if tot["cpu_h"] else None,
+               "api_s_per_h": round(tot["api"] / tot["api_h"], 1) if tot["api_h"] else None, "readings": len(rows)}
         out.append(rec)
-        if h >= 0.5:
-            g = per.setdefault(sg["lb"], {"hours": 0.0, "pct": 0, "mah": 0, "mah_hours": 0.0, "segments": 0, "sl": 0.0, "nw": 0})
-            g["hours"] += h
-            g["pct"] += rec["pct_drop"]
-            g["segments"] += 1
-            g["sl"] += sl
-            g["nw"] += nw
-            if rec["mah"] is not None:
-                g["mah"] += rec["mah"]
-                g["mah_hours"] += h
-    summary = {lb: {"segments": g["segments"], "hours": round(g["hours"], 1),
-                    "pct_per_h": round(g["pct"] / g["hours"], 2),
-                    "mah_per_h": round(g["mah"] / g["mah_hours"], 1) if g["mah_hours"] else None,
-                    "asleep_pct": round(100 * g["sl"] / (g["hours"] * 3600)), "wakes_per_h": round(g["nw"] / g["hours"])}
-               for lb, g in per.items()}
-    return {"now": int(t), "days": days, "variants": [n for n, _ in EXP_VARIANTS], "summary": summary, "segments": out}
+        g = per.setdefault(bl["lb"], {"blocks": 0, "h": 0.0, "mah": 0.0, "ch": 0.0, "cmah": 0.0, "uh": 0.0, "rates": [],
+                                      "sl": 0.0, "nw": 0, "cpu": [0.0] * len(CPU_JOBS), "cpu_h": 0.0, "api": 0.0, "api_h": 0.0})
+        g["blocks"] += 1
+        for k in ("h", "mah", "ch", "cmah", "uh", "sl", "nw", "cpu_h", "api", "api_h"):
+            g[k] += tot[k]
+        g["rates"] += tot["rates"]
+        g["cpu"] = [a + b for a, b in zip(g["cpu"], tot["cpu"])]
+    summary = {}
+    for lb, g in per.items():
+        rates = sorted(g["rates"])
+        summary[lb] = {"blocks": g["blocks"], "hours": round(g["h"], 1), "clean_hours": round(g["ch"], 1), "use_hours": round(g["uh"], 1),
+                       "mah_per_h": round(g["cmah"] / g["ch"], 1) if g["ch"] >= 0.25 else None,
+                       "median": round(rates[len(rates) // 2], 1) if rates else None,
+                       "all_mah_per_h": round(g["mah"] / g["h"], 1) if g["h"] else None,
+                       "asleep_pct": round(100 * g["sl"] / (g["h"] * 3600)) if g["h"] else None,
+                       "wakes_per_h": round(g["nw"] / g["h"]) if g["h"] else None,
+                       "cpu_s_per_h": {j: round(v / g["cpu_h"], 1) for j, v in zip(CPU_JOBS, g["cpu"])} if g["cpu_h"] else None,
+                       "api_s_per_h": round(g["api"] / g["api_h"], 1) if g["api_h"] else None}
+    return {"now": int(t), "days": days, "variants": list(SET["exp_variants"]), "all_variants": [n for n, _ in EXP_VARIANTS_ALL],
+            "skip_min": SET["exp_skip_min"], "settle_min": SET["exp_settle_min"], "domains_in_use": dom,
+            "summary": summary, "blocks": out}
 
 
 def walk_active(t):
     """The Walk button was pressed and steps keep coming: the phones and the watch loop run in fast mode.
-    It ends walk_idle_s after the last step (or after the press, if no step came)."""
+    It ends walk_idle_s after the last step, but not before walk_wait_s after the press (the watch only reports whole
+    minutes, so its first step can take that long to show up)."""
+    return bool(S["walk"]["start"] and t < walk_end())
+
+
+def walk_end():
+    """When the running Walk ends: walk_idle_s after the last step, but at least walk_wait_s after the press."""
     w = S["walk"]
-    return bool(w["start"] and t < max(w["start"], w["last_step"]) + SET["walk_idle_s"])
+    return max(w["start"] + SET["walk_wait_s"], w["last_step"] + SET["walk_idle_s"])
 
 
 def add_sample(n, manual=False):
@@ -1607,7 +1775,7 @@ def tick():
         if S["snooze_until"]:
             if S["snooze_kind"] == "walk" and walk_active(t):       # a Walk snooze lasts as long as the walk
                 w = S["walk"]
-                S["snooze_until"] = max(S["snooze_until"], max(w["start"], w["last_step"]) + SET["walk_idle_s"])
+                S["snooze_until"] = max(S["snooze_until"], walk_end())
             if t < S["snooze_until"]:
                 return                       # muted: the timer keeps counting, nothing is sent
             end_snooze(S["snooze_until"])
@@ -1748,6 +1916,14 @@ def window_info(t):
             "goal_age_s": round(t - S["goal_t"]) if S["goal_t"] else None}
 
 
+def last_step_t(t):
+    """When the newest step in the merged per-minute series happened, or None. Sources only give whole minutes (the
+    watch) or counter samples spread over their span (phones), so the minute is the resolution: a step in minute m is
+    taken to be at its end, capped at now (the same rule as the Walk button). Zero-step reports and uploads do not move it."""
+    best = max((m for m, r in mins.items() if m <= t and max(r) > 0), default=None)
+    return None if best is None else min(best + 60, t)
+
+
 def state(t):
     quiet = in_quiet(t)
     stale = bool(data_age_ref() and t - data_age_ref() > SET["stale_min"] * 60)
@@ -1763,9 +1939,10 @@ def state(t):
         "quiet_now": quiet, "uptime_min": round((t - S["started"]) / 60),
         "walking": walk_active(t) or t < S["walk_until"], "report_every_s": next_report_s(t), "presence": presence_state(t),
         "walk": {"active": walk_active(t),
-                 "left_s": max(0, round(max(S["walk"]["start"], S["walk"]["last_step"]) + SET["walk_idle_s"] - t)) if walk_active(t) else 0},
+                 "left_s": max(0, round(walk_end() - t)) if walk_active(t) else 0},
         "watch": watch_state(t), "sources_today": sources_today(t), "reward": reward_state(t),
         "data_age_s": round(t - max(data_age_ref(), S["street"]["uploaded_at"])) if max(data_age_ref(), S["street"]["uploaded_at"]) else None,
+        "last_step_age_s": None if last_step_t(t) is None else round(t - last_step_t(t)),
         **window_info(t)}
 
 
@@ -1866,6 +2043,7 @@ class H(BaseHTTPRequestHandler):
                 if not isinstance(rows, list) or len(rows) > 2000:
                     return self.reply(400, {"error": "samples must be a list of up to 2000 [time, counter]"})
                 if dev == "main":                  # the main phone's queue; the reply is the same as for /steps
+                    S["main_ip"] = self.client_address[0]  # for its Pi-hole queries (use_loop); the address can change
                     bs = body.get("battery_samples")       # main-loop.sh only
                     if isinstance(bs, list) and len(bs) <= 700:
                         with lock:
@@ -1882,6 +2060,8 @@ class H(BaseHTTPRequestHandler):
                     flush_stats()
                 return self.reply(200, {"ok": True, "credited": total, "reset": did})
             if u.path == "/steps/plan":              # cheap check between uploads: has the pace changed (a Walk)?
+                if "sig" in q:
+                    S["main_ip"] = self.client_address[0]
                 if "sig" not in q:                   # steps-loop.sh: answer at once
                     with lock:
                         nxt = next_report_s(time.time())
@@ -1915,7 +2095,7 @@ class H(BaseHTTPRequestHandler):
                     begin_snooze(m, "walk", now)
                     S["walk"]["start"] = now
                     send("snoozed", snooze=m)
-                    log("walk pressed: snoozed", m, "min, fast mode until", SET["walk_idle_s"], "s without a step")
+                    log("walk pressed: snoozed", m, "min, fast mode for at least", SET["walk_wait_s"], "s, then until", SET["walk_idle_s"], "s without a step")
                 return self.reply(200, {"snoozed_min": m, "next_s": SET["walk_upload_s"]})
             if u.path == "/snooze":
                 m = int((q.get("min") or [0])[0])
@@ -1992,6 +2172,13 @@ class H(BaseHTTPRequestHandler):
                 with lock:
                     rows = [x for x in (battery_main if main else battery_log) if x[0] >= t - h * 3600]
                 return self.reply(200, {"now": int(t), "hours": h, "warn": SET["battery_warn_pct"], "battery": rows})
+            if u.path == "/api/usage":                   # main phone use from Pi-hole: [bin start, queries, domains] per 5 min
+                h = max(1, min(KEEP_USAGE_H, int((q.get("hours") or [48])[0])))
+                t = time.time()
+                with lock:
+                    rows = [x for x in usage if x[0] >= t - h * 3600]
+                return self.reply(200, {"now": int(t), "hours": h, "domains_in_use": SET["usage_domains"],
+                                        "settle_min": SET["exp_settle_min"], "known": bool(S["main_ip"]), "bins": rows})
             if u.path == "/api/exp":                     # the main phone battery experiment, drain per variant
                 d = max(1, min(30, int((q.get("days") or [14])[0])))
                 with lock:
@@ -2071,5 +2258,6 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, shutdown)
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=presence_loop, daemon=True).start()
+    threading.Thread(target=use_loop, daemon=True).start()
     log("steps listening on", PORT, "topic set:", bool(TOPIC))
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

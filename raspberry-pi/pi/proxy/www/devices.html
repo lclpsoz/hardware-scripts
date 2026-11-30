@@ -75,7 +75,7 @@
   <div id="app">
     <div class="top">
       <div><h1 id="title">Devices</h1><p class="sub" id="subtitle">Phones and the watch, battery first.</p></div>
-      <div id="tools" class="hidden"><span class="seg" id="rng"><button data-d="1">1 d</button><button data-d="3">3 d</button><button data-d="7" class="on">7 d</button></span></div>
+      <div id="tools" class="hidden"><span class="seg" id="rng"><button data-d="1">1 d</button><button data-d="3">3 d</button><button data-d="7" class="on">7 d</button><button data-d="night" id="rng-night">Last night</button></span></div>
     </div>
     <div id="err" class="small err"></div>
 
@@ -85,6 +85,7 @@
       <p class="small" style="margin:0 0 10px"><a href="#" id="back">All devices</a></p>
       <div class="card"><div id="hero"></div><div id="chips" class="chips"></div></div>
       <div class="card sect"><h2>Battery</h2><p class="note" id="plotnote"></p><div class="chart" id="c-plot"></div></div>
+      <div class="card sect main-only"><h2>Battery drain</h2><p class="note" id="drainnote"></p><div class="seg" id="drainopts" style="margin:4px 0 10px;flex-wrap:wrap"></div><div class="chart" id="c-drain"></div><div class="chips" id="drainkey"></div></div>
       <div class="card sect main-only"><h2>Night experiment</h2><div id="c-exp"></div></div>
       <div class="card sect st-only"><h2>What the phone was doing</h2><div class="chart" id="c-lanes"></div><p class="note" id="lanenote"></p></div>
       <div class="card sect"><h2>Drain by hour</h2><p class="note">Percentage points lost per hour of the day. Pale is quiet, red is more than 2 points an hour, green is charging.</p><div class="chart" id="c-heat"></div></div>
@@ -100,7 +101,7 @@
 'use strict';
 const $ = id => document.getElementById(id), HR = 3600000, DAY = 864e5;
 let token = ''; try { token = localStorage.getItem('stepsToken') || ''; } catch (e) {}
-const S = { days: 7, rows: [], pings: [], periods: [], away: [], now: 0, dev: 'street', street: [], main: [], periodsBy: { street: [], main: [] }, exp: null };
+const S = { usage: [], win: null, days: 7, rows: [], pings: [], periods: [], away: [], now: 0, dev: 'street', street: [], main: [], periodsBy: { street: [], main: [] }, exp: null };
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const p2 = n => String(n).padStart(2, '0');
 const fT = t => { const d = new Date(t); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
@@ -224,7 +225,7 @@ function ticks(W, l, r, t0, t1, y) {
   return s;
 }
 function xscale(W, l, r, t0, t1) { return t => l + (t - t0) / (t1 - t0) * (W - l - r); }
-function domain() { const R = S.rows; if (!R.length) return [0, 1]; return [R[0].t - 0.5 * HR, R[R.length - 1].t + 0.5 * HR]; }
+function domain() { if (S.win) return S.win; const R = S.rows; if (!R.length) return [0, 1]; return [R[0].t - 0.5 * HR, R[R.length - 1].t + 0.5 * HR]; }
 
 // ---------- plot with period bands and rate labels ----------
 function plotBands(W) {
@@ -384,19 +385,141 @@ function mainState(R) {
 function expCard() {
   const e = S.exp;
   if (!e) return '<p class="note">The experiment data is not available.</p>';
-  const sm = e.summary, names = e.variants.filter(n => sm[n]);
-  let s = '<p class="note">From 22:00 to 06:00, inside quiet hours, each hour runs one variant of the phone loop; the order shifts by one hour every night. Drain is the charge counter\'s drop in the hours the phone was off the charger (hours under 30 min are left out). <i>Asleep</i> is the share of the hour the phone was suspended.</p>';
-  if (!names.length) s += '<p class="note"><b>No full hour measured yet.</b> Hours without uploads (the idle variants) arrive with the first upload after 06:00.</p>';
+  const sm = e.summary, names = (e.all_variants || e.variants).filter(n => sm[n]), cpuT = v => v.cpu_s_per_h ? Object.values(v.cpu_s_per_h).reduce((a, b) => a + b, 0) : null;
+  let s = `<p class="note">From 22:00 to 06:00, inside quiet hours, each hour runs one variant of the phone loop; the order shifts by one hour every night. Drain is the charge counter's drop while off the charger. Only <b>counted</b> time is used: not the first ${e.skip_min} min of an hour (the change settling) and not from ${e.settle_min} min before to the end of any 5 minutes in which the phone was in use (${e.domains_in_use} or more different domains in Pi-hole). <i>Median</i> is the typical 5-minute rate, which one spike cannot move. CPU is seconds per hour of the loop with its commands, and of the Termux:API app (it arrives once the phone runs the new script).</p>`;
+  if (!names.length) s += '<p class="note"><b>No counted hour yet.</b> Hours without uploads (the idle variants) arrive with the first upload after 06:00.</p>';
   else {
-    const mx = Math.max(...names.map(n => sm[n].mah_per_h || 0), 1);
-    s += '<div class="tscroll"><table class="t"><tr><th>Variant</th><th>mAh per hour</th><th>% per hour</th><th>Asleep</th><th>Rounds/h</th><th>Hours</th></tr>' + names.map(n => { const v = sm[n];
-      return `<tr><td><b>${esc(n)}</b><br><span class="small">${esc(EXPV[n] || '')}</span></td><td>${v.mah_per_h != null ? `<span class="bar" style="width:${Math.round(70 * v.mah_per_h / mx)}px"></span>${v.mah_per_h.toFixed(0)}` : '–'}</td><td>${v.pct_per_h.toFixed(2)}</td><td>${v.asleep_pct} %</td><td>${v.wakes_per_h}</td><td>${v.hours} (${v.segments})</td></tr>`; }).join('') + '</table></div>';
+    const mx = Math.max(...names.map(n => sm[n].median || sm[n].mah_per_h || 0), 1);
+    s += '<div class="tscroll"><table class="t"><tr><th>Variant</th><th>Median mAh/h</th><th>Counted mAh/h</th><th>All mAh/h</th><th>Counted h</th><th>In use h</th><th>Asleep</th><th>Rounds/h</th><th>CPU s/h</th></tr>' + names.map(n => { const v = sm[n], c = cpuT(v);
+      return `<tr><td><span class="dot" style="background:${vc(n)}"></span><b>${esc(n)}</b><br><span class="small">${esc(EXPV[n] || '')}</span></td><td>${v.median != null ? `<span class="bar" style="width:${Math.round(70 * v.median / mx)}px;background:${vc(n)}"></span>${v.median.toFixed(0)}` : '–'}</td><td>${v.mah_per_h != null ? v.mah_per_h.toFixed(0) : '–'}</td><td>${v.all_mah_per_h != null ? v.all_mah_per_h.toFixed(0) : '–'}</td><td>${v.clean_hours} of ${v.hours}</td><td>${v.use_hours}</td><td>${v.asleep_pct != null ? v.asleep_pct + ' %' : '–'}</td><td>${v.wakes_per_h ?? '–'}</td><td>${c != null ? c.toFixed(0) + (v.api_s_per_h != null ? ' + ' + v.api_s_per_h.toFixed(0) + ' API' : '') : '–'}</td></tr>`; }).join('') + '</table></div>';
     const left = e.variants.filter(n => !sm[n]); if (left.length) s += `<p class="note">Not measured yet: ${left.map(esc).join(', ')}.</p>`;
   }
-  const seg = e.segments.slice(-24).reverse();
-  if (seg.length) s += '<h2 style="margin-top:14px">Hour by hour</h2><div class="tscroll"><table class="t"><tr><th>Started</th><th>Variant</th><th>Length</th><th>mAh</th><th>Points</th><th>Asleep</th><th>Rounds</th></tr>' +
-    seg.map(g => `<tr><td>${fDT(g.start * 1000)}</td><td>${esc(g.label)}</td><td>${Math.round(g.hours * 60)} min</td><td>${g.mah != null ? g.mah : '–'}</td><td>${g.pct_drop}</td><td>${g.asleep_pct != null ? g.asleep_pct + ' %' : '–'}</td><td>${g.wakes}</td></tr>`).join('') + '</table></div>';
+  const bl = (e.blocks || []).slice(-24).reverse();
+  if (bl.length) s += '<h2 style="margin-top:14px">Hour by hour</h2><div class="tscroll"><table class="t"><tr><th>Started</th><th>Variant</th><th>Median mAh/h</th><th>Counted mAh/h</th><th>Counted</th><th>In use</th><th>Asleep</th><th>Rounds</th><th>CPU s/h</th></tr>' +
+    bl.map(g => { const c = g.cpu_s_per_h ? Object.values(g.cpu_s_per_h).reduce((a, b) => a + b, 0) : null;
+      return `<tr><td>${fDT(g.start * 1000)}</td><td><span class="dot" style="background:${vc(g.label)}"></span>${esc(g.label)}</td><td>${g.median != null ? g.median.toFixed(0) : '–'}</td><td>${g.mah_per_h != null ? g.mah_per_h.toFixed(0) : '–'}</td><td>${Math.round(g.clean_hours * 60)} of ${Math.round(g.hours * 60)} min</td><td>${Math.round(g.use_hours * 60)} min</td><td>${g.asleep_pct != null ? g.asleep_pct + ' %' : '–'}</td><td>${g.wakes}</td><td>${c != null ? c.toFixed(0) + (g.api_s_per_h != null ? ' + ' + g.api_s_per_h.toFixed(0) : '') : '–'}</td></tr>`; }).join('') + '</table></div>';
   return s;
+}
+
+// ---------- main phone: battery drain in detail ----------
+const VC = { base: '#1e88e5', poll30: '#8e24aa', slow: '#00897b', nolock: '#f4511e', 'nolock-slow': '#afb42b', nowatch: '#8d6e63', sensor5: '#5c6bc0', idle: '#78909c', 'idle-nolock': '#ec407a' };
+const vc = n => VC[n] || 'var(--wait)';
+const VDARK = new Set(['nolock-slow']);     // light strip colors that need dark text
+function blocksOf(R) {                    // experiment hours from the readings' labels
+  const out = []; let cur = null;
+  R.forEach(r => { const lb = r.x.lb; if (!lb || r.c) { cur = null; return; }
+    if (cur && cur.lb === lb && r.t - cur.b <= 20 * 60000) cur.b = r.t; else { cur = { lb, a: r.t, b: r.t }; out.push(cur); } });
+  out.forEach((b, i) => { const n = out[i + 1]; if (n && n.a - b.b <= 20 * 60000) b.b = n.a; });   // touch the next hour
+  return out;
+}
+function useInfo() {                      // 5-minute bins in use, and the rules from the Pi
+  const dom = S.exp ? S.exp.domains_in_use : 5, settle = (S.exp ? S.exp.settle_min : 30) * 60000, skip = (S.exp ? S.exp.skip_min : 15) * 60000;
+  const busy = S.usage.filter(u => u[2] >= dom).map(u => u[0] * 1000);
+  return { dom, settle, skip, busy, used: (a, b) => busy.some(u => u + 5 * 60000 > a - settle && u < b) };
+}
+function drainSteps(R) {                  // one step per pair of readings: mAh used, and the rate
+  const U = useInfo(), B = blocksOf(R), st = [];
+  for (let i = 1; i < R.length; i++) {
+    const a = R[i - 1], b = R[i], dt = (b.t - a.t) / HR, ca = +a.x.cc, cb = +b.x.cc;
+    if (dt <= 0 || dt > 0.75 || !isFinite(ca) || !isFinite(cb)) continue;
+    const chg = a.c || b.c, bl = B.find(x => b.t > x.a && b.t <= x.b + 1000 && x.lb === b.x.lb);
+    const why = chg ? 'charging' : bl && a.t < bl.a + U.skip ? 'first ' + Math.round(U.skip / 60000) + ' min of the hour' : U.used(a.t, b.t) ? 'phone in use' : '';
+    st.push({ a: a.t, b: b.t, dt, mah: ca - cb, rate: chg ? null : (ca - cb) / dt, chg, lb: b.x.lb, why, ra: a, rb: b });
+  }
+  return st;
+}
+function capacityOf(R) {                  // mAh for 100 %, from the charge counter and the percent
+  const v = R.filter(r => r.p >= 20 && isFinite(+r.x.cc)).map(r => +r.x.cc * 100 / r.p).sort((a, b) => a - b);
+  return v.length ? v[v.length >> 1] : null;
+}
+function smooth(st, win) {               // the average rate in a window of `win` ms around each step (mAh over hours)
+  return st.filter(s => !s.chg).map(s => { const m = (s.a + s.b) / 2, w = st.filter(x => !x.chg && (x.a + x.b) / 2 >= m - win / 2 && (x.a + x.b) / 2 <= m + win / 2);
+    const h = w.reduce((a, x) => a + x.dt, 0); return [m, h > 0 ? w.reduce((a, x) => a + x.mah, 0) / h : null]; }).filter(p => p[1] != null);
+}
+function drainNote() {
+  const has = S.usage.length > 0;
+  return 'Each bar is the battery used between two readings (5 min apart at night, 10 in the day), from the charge counter, in mAh per hour; the dark line is the 30-minute average. ' +
+    'The colored strip on top shows the experiment hour; grey bars are not counted in the experiment (first minutes of an hour, or the phone in use). ' +
+    (has ? 'The lane below shows the phone\'s use from Pi-hole: different domains its apps asked for in each 5 minutes; orange means in use, and the pale orange after it the settling time.' : 'Phone use from Pi-hole appears once the Pi has collected it.');
+}
+// what the drain chart shows; all on by default, the choice is kept in this browser
+const DOPTS = [['bars', 'Bars'], ['avg', '30-min average'], ['exp', 'Experiment hours'], ['use', 'Phone use'], ['temp', 'Temperature']];
+S.dopt = Object.fromEntries(DOPTS.map(([k]) => [k, true]));
+try { Object.assign(S.dopt, JSON.parse(localStorage.getItem('drainOpts') || '{}')); } catch (e) {}
+function drainOpts() {
+  $('drainopts').innerHTML = DOPTS.map(([k, t]) => `<button data-k="${k}" class="${S.dopt[k] ? 'on' : ''}" aria-pressed="${S.dopt[k]}">${t}</button>`).join('');
+  $('drainopts').querySelectorAll('button').forEach(b => b.onclick = () => { S.dopt[b.dataset.k] = !S.dopt[b.dataset.k];
+    try { localStorage.setItem('drainOpts', JSON.stringify(S.dopt)); } catch (e) {}
+    const el = $('c-drain'); drainOpts(); el.innerHTML = drain(Math.floor(el.clientWidth) || 600); wireDrain(); });
+}
+function drain(W) {
+  const O = S.dopt, [t0, t1] = domain(), R = S.rows, narrow = W < 560, l = 40, r = 44, X = xscale(W, l, r, t0, t1), U = useInfo();
+  const bT = 4, bH = O.exp ? 20 : 0, top = bT + bH + (O.exp ? 12 : 14), h = narrow ? 200 : 260;
+  const uT = top + h + 30, uH = O.use ? 46 : 0, tT = uT + uH + (O.use ? 30 : 0), tH = O.temp ? 36 : 0, end = O.temp ? tT + tH : O.use ? uT + uH : top + h, H = end + 26;
+  const st = drainSteps(R).filter(x => x.b >= t0 && x.a <= t1), rates = st.filter(x => x.rate != null && x.dt >= 2 / 60).map(x => x.rate).sort((a, b) => a - b);
+  const p95 = rates.length ? rates[Math.floor(rates.length * 0.95)] : 200, ymax = Math.max(150, Math.ceil(Math.min(p95 * 1.15, 900) / 50) * 50), Y = v => top + h - Math.max(0, Math.min(v, ymax)) / ymax * h;
+  const cap = capacityOf(S.allRows), B = blocksOf(R).filter(b => b.b >= t0 && b.a <= t1);
+  let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" id="drainsvg">`;
+  if (O.exp) {                            // experiment strip
+    s += `<rect x="${l}" y="${bT}" width="${W - l - r}" height="${bH}" rx="5" fill="var(--bg)"/>`;
+    B.forEach(b => { const xa = X(Math.max(b.a, t0)), xb = X(Math.min(b.b, t1)), w = xb - xa; if (w <= 0) return;
+      s += `<rect x="${xa}" y="${bT}" width="${Math.max(w - 1, 1)}" height="${bH}" rx="4" fill="${vc(b.lb)}"/>`;
+      const sk = X(Math.min(b.a + U.skip, b.b)); if (sk > xa) s += `<rect x="${xa}" y="${bT}" width="${sk - xa}" height="${bH}" rx="4" fill="var(--card)" fill-opacity=".45"/>`;
+      if (w > b.lb.length * 6.6 + 10) s += `<text x="${(xa + xb) / 2}" y="${bT + 14}" text-anchor="middle" style="fill:${VDARK.has(b.lb) ? '#1d1d1b' : '#fff'};font-weight:700;font-size:11px">${esc(b.lb)}</text>`; });
+  }
+  if (O.use) U.busy.forEach(u => { if (u + 5 * 60000 < t0 || u > t1) return; const a = X(Math.max(u, t0)), b = X(Math.min(u + 5 * 60000, t1)), c = X(Math.min(u + 5 * 60000 + U.settle, t1));
+    s += `<rect x="${b}" y="${top}" width="${Math.max(c - b, 0)}" height="${h}" fill="var(--warn)" fill-opacity=".07"/><rect x="${a}" y="${top}" width="${Math.max(b - a, 1)}" height="${h}" fill="var(--warn)" fill-opacity=".2"/>`; });
+  st.filter(x => x.chg).forEach(x => s += `<rect x="${X(x.a)}" y="${top}" width="${Math.max(X(x.b) - X(x.a), 1)}" height="${h}" fill="var(--ok)" fill-opacity=".14"/>`);
+  const step = ymax > 500 ? 200 : ymax > 250 ? 100 : 50;           // grid, left mAh/h, right %/h
+  for (let v = 0; v <= ymax; v += step) s += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>` + (cap ? `<text x="${W - r + 6}" y="${Y(v) + 4}">${(v * 100 / cap).toFixed(v * 100 / cap < 10 ? 1 : 0)}</text>` : '');
+  s += `<text x="${l - 6}" y="${top - 4}" text-anchor="end" class="t" style="font-weight:600">mAh/h</text>` + (cap ? `<text x="${W - r + 6}" y="${top - 4}" class="t" style="font-weight:600">%/h</text>` : '');
+  if (O.bars) st.filter(x => x.rate != null && x.dt >= 2 / 60).forEach(x => { const xa = X(x.a), xb = X(x.b), y = Y(x.rate);
+    const grey = O.exp && x.why, col = grey ? 'var(--wait)' : O.exp && x.lb ? vc(x.lb) : 'var(--accent)';
+    s += `<rect x="${xa + 0.6}" y="${y}" width="${Math.max(xb - xa - 1.2, 1)}" height="${top + h - y}" rx="1.5" fill="${col}" fill-opacity="${grey ? .45 : O.avg ? .62 : .8}"/>`;
+    if (x.rate > ymax) s += `<path d="M${(xa + xb) / 2 - 4} ${top + 7}L${(xa + xb) / 2} ${top}L${(xa + xb) / 2 + 4} ${top + 7}Z" fill="var(--bad)"/><text x="${(xa + xb) / 2}" y="${top + 18}" text-anchor="middle" style="fill:var(--bad);font-weight:700;font-size:10px">${Math.round(x.rate)}</text>`; });
+  const sm = smooth(st, 30 * 60000).filter(p => p[0] >= t0 && p[0] <= t1);
+  if (O.avg && sm.length > 1) { const d = path(sm.map(([t, v]) => [X(t), Y(v)])), col = O.bars ? 'var(--text)' : 'var(--accent)';
+    s += `<path d="${d}" fill="none" stroke="var(--card)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="${O.bars ? 2.4 : 2.8}" stroke-linejoin="round" stroke-linecap="round"/>`; }
+  if (O.use) {                            // phone use lane
+    const ub = S.usage.filter(u => u[0] * 1000 >= t0 - 5 * 60000 && u[0] * 1000 <= t1), dmax = Math.max(U.dom * 2, ...ub.map(u => u[2]), 1), uY = v => uT + uH - Math.min(v, dmax) / dmax * uH;
+    s += `<text x="${l}" y="${uT - 8}" class="t" style="font-weight:600">Phone in use (Pi-hole: different domains per 5 min)</text><rect x="${l}" y="${uT}" width="${W - l - r}" height="${uH}" rx="5" fill="var(--bg)"/>`;
+    if (!ub.length) s += `<text x="${l + 8}" y="${uT + uH / 2 + 4}">not collected for this time yet</text>`;
+    ub.forEach(u => { if (!u[2]) return; const a = X(Math.max(u[0] * 1000, t0)), b = X(Math.min(u[0] * 1000 + 5 * 60000, t1)), y = uY(u[2]);
+      s += `<rect x="${a + 0.5}" y="${y}" width="${Math.max(b - a - 1, 1)}" height="${uT + uH - y}" rx="1.5" fill="${u[2] >= U.dom ? 'var(--warn)' : 'var(--wait)'}"/>`; });
+    if (ub.length) s += `<line x1="${l}" x2="${W - r}" y1="${uY(U.dom)}" y2="${uY(U.dom)}" stroke="var(--warn)" stroke-dasharray="4 3"/><text x="${W - r + 6}" y="${uY(U.dom) + 4}" style="fill:var(--warn)">${U.dom}</text>`;
+  }
+  if (O.temp) {                           // temperature lane
+    const tr = R.filter(x => x.temp != null && x.t >= t0 && x.t <= t1);
+    s += `<text x="${l}" y="${tT - 8}" class="t" style="font-weight:600">Battery temperature</text><rect x="${l}" y="${tT}" width="${W - l - r}" height="${tH}" rx="5" fill="var(--bg)"/>`;
+    if (tr.length > 1) { const lo = Math.floor(Math.min(...tr.map(x => x.temp))), hi = Math.max(Math.ceil(Math.max(...tr.map(x => x.temp))), lo + 2), tY = v => tT + tH - 4 - (v - lo) / (hi - lo) * (tH - 8);
+      s += `<path d="${path(tr.map(x => [X(x.t), tY(x.temp)]))}" fill="none" stroke="var(--warn)" stroke-width="1.8" stroke-linejoin="round"/><text x="${W - r + 6}" y="${tT + 10}">${hi}°</text><text x="${W - r + 6}" y="${tT + tH}">${lo}°</text>`; }
+  }
+  s += ticks(W, l, r, t0, t1, end);
+  s += `<line id="dxh" y1="${bT}" y2="${end}" stroke="var(--text)" stroke-opacity=".45" style="display:none"/>`;
+  s += `<rect id="dhit" x="${l}" y="${bT}" width="${W - l - r}" height="${end - bT}" fill="transparent"/></svg>`;
+  const names = O.exp ? [...new Set(B.map(b => b.lb))] : [];         // key
+  $('drainkey').innerHTML = names.map(n => `<span class="pill"><span class="dot" style="background:${vc(n)}"></span><b>${esc(n)}</b> ${esc(EXPV[n] || '')}</span>`).join('') +
+    (O.exp && O.bars ? '<span class="pill"><span class="dot" style="background:var(--wait)"></span>not counted</span>' : '') +
+    (O.use ? '<span class="pill"><span class="dot" style="background:var(--warn)"></span>phone in use</span>' : '') + (O.avg ? '<span class="pill"><b>—</b> 30-min average</span>' : '');
+  S.drainSteps = st; S.drainCap = cap;
+  return s;
+}
+function wireDrain() {
+  const svg = $('drainsvg'); if (!svg) return; const box = $('c-drain'), tip = $('tip'), [t0, t1] = domain(), W = svg.viewBox.baseVal.width, l = 40, r = 44, U = useInfo();
+  svg.addEventListener('pointermove', e => {
+    const b = svg.getBoundingClientRect(), x = Math.min(Math.max((e.clientX - b.left) * (W / b.width), l), W - r), t = t0 + (x - l) / (W - l - r) * (t1 - t0);
+    const st = S.drainSteps.find(q => t >= q.a && t <= q.b) || S.drainSteps.reduce((best, q) => !best || Math.abs((q.a + q.b) / 2 - t) < Math.abs((best.a + best.b) / 2 - t) ? q : best, null);
+    if (!st) return;
+    const sm = smooth(S.drainSteps, 30 * 60000).reduce((best, p) => !best || Math.abs(p[0] - t) < Math.abs(best[0] - t) ? p : best, null);
+    const ub = S.usage.filter(u => u[0] * 1000 < st.b && u[0] * 1000 + 5 * 60000 > st.a), dom = ub.length ? Math.max(...ub.map(u => u[2])) : null;
+    const pc = v => S.drainCap ? ' (' + (v * 100 / S.drainCap).toFixed(2) + ' %/h)' : '';
+    tip.innerHTML = `<b>${st.rate != null ? Math.round(st.rate) + ' mAh/h' : 'charging'}</b>${st.rate != null ? pc(st.rate) : ''}<br>${fT(st.a)}–${fT(st.b)} · ${Math.round(st.mah)} mAh in ${Math.round(st.dt * 60)} min` +
+      (sm ? `<br>30-min average ${Math.round(sm[1])} mAh/h` : '') + `<br>${st.lb ? 'experiment: ' + esc(st.lb) : 'normal pace'}${st.rb.x.lk ? ', wake-lock ' + (st.rb.x.lk === '1' ? 'held' : 'released') : ''}` +
+      (dom != null ? `<br>Pi-hole: ${dom} domains in 5 min${dom >= U.dom ? ' (in use)' : ''}` : '') + (st.rb.temp != null ? `<br>${st.rb.temp.toFixed(1)} °C` : '') + (st.why ? `<br><i>not counted: ${esc(st.why)}</i>` : st.lb ? '<br>counted' : '');
+    const px = l + ((st.a + st.b) / 2 - t0) / (t1 - t0) * (W - l - r); $('dxh').style.display = ''; $('dxh').setAttribute('x1', px); $('dxh').setAttribute('x2', px);
+    const bb = box.getBoundingClientRect(); tip.style.opacity = 1; tip.style.left = Math.min(Math.max(e.clientX - bb.left + 14, 0), bb.width - tip.offsetWidth) + 'px'; tip.style.top = (e.clientY - bb.top - 40 + box.offsetTop) + 'px';
+  });
+  svg.addEventListener('pointerleave', () => { tip.style.opacity = 0; $('dxh').style.display = 'none'; });
 }
 
 function drawOverview() {
@@ -428,7 +551,8 @@ function drawDetail() {
   const main = S.dev === 'main', st = main ? mainState(S.allRows) : state(S.allRows), l = st.last;
   $('hero').innerHTML = `<div class="hero"><span class="big">${l.p}%</span><span class="pill ${l.c ? 'ok' : ''}"><b>${l.c ? (main ? 'on the charger' : 'charging') : 'on battery'}</b></span><span class="small">${l.temp != null ? l.temp.toFixed(1) + ' °C · ' : ''}last reading ${fDT(l.t)} (${ago(st.age)})</span></div>`;
   $('chips').innerHTML = st.chips;
-  const idle = typicalIdle(S.allPeriods); $('plotnote').textContent = 'Each shaded period is cut from the log by rules: charging, a flat 100 % on the charger, a drop faster than 3.5 points an hour (heavy use), ' + (main ? '' : 'time out of the house, ') + 'and steady stretches whose rate changes.' + (idle != null ? ' Typical idle drain is ' + idle.toFixed(2) + ' points an hour.' : '') + (main ? ' One reading every 10 minutes (every 5 during the night experiment).' : '');
+  $('drainnote').innerHTML = main ? drainNote() : '';
+  const idle = typicalIdle(S.allPeriods); $('plotnote').textContent = 'Each shaded period is cut from the log by rules: charging, a flat 100 % on the charger, a drop faster than 3.5 points an hour (heavy use), ' + (main ? '' : 'time out of the house, ') + 'and steady stretches whose rate changes.' + (idle != null ? ' Typical idle drain is ' + idle.toFixed(2) + ' points an hour.' : '') + (main ? ' One reading every 10 minutes (every 5 during the night experiment). The drain chart below shows the battery used in each 5 minutes.' : '');
   $('lanenote').textContent = S.rows.some(r => r.x.ds || r.x.gt) ? '' : 'Mobile data and airplane mode appear here once the phone runs the new script. Mobile data can only be read while the phone is off Wi-Fi: on Wi-Fi Android reports it as disconnected whether it is on or off.';
   redraw();
 }
@@ -443,7 +567,7 @@ function redraw() {
     $('c-lanes').innerHTML = lanes(W($('c-lanes')));
     $('c-gaps').innerHTML = gaps(W($('c-gaps')));
     $('c-ping').innerHTML = pingChart(W($('c-ping')));
-  } else $('c-exp').innerHTML = expCard();
+  } else { $('c-exp').innerHTML = expCard(); drainOpts(); $('c-drain').innerHTML = drain(W($('c-drain'))); wireDrain(); }
 }
 const devOf = () => location.hash === '#street-phone' ? 'street' : location.hash === '#main-phone' ? 'main' : null;
 function route() {
@@ -453,23 +577,34 @@ function route() {
   document.querySelectorAll('.main-only').forEach(e => e.classList.toggle('hidden', dev !== 'main'));
   $('title').textContent = detail ? name : 'Devices'; $('subtitle').textContent = detail ? (dev === 'main' ? 'Battery, the Termux loop and the night experiment.' : 'Battery and what it was doing.') : 'Phones and the watch, battery first.';
   document.title = detail ? name + ' · Devices' : 'Devices';
+  $('rng-night').classList.toggle('hidden', dev !== 'main');
+  if (detail && dev !== S.dev) { S.days = dev === 'main' ? 'night' : 7; document.querySelectorAll('#rng button').forEach(x => x.classList.toggle('on', x.dataset.d === String(S.days))); }
   if (detail) { S.dev = dev; S.allRows = S[dev]; S.allPeriods = S.periodsBy[dev]; filter(); drawDetail(); } else drawOverview();
 }
+function nightWin(e) {                       // 21:30 to 07:30 around the last night (the one running, after 21:30)
+  const d = new Date(e), m = d.getHours() * 60 + d.getMinutes(), st = new Date(e); st.setHours(21, 30, 0, 0);
+  if (m < 21 * 60 + 30) st.setDate(st.getDate() - 1);
+  return [st.getTime(), st.getTime() + 10 * HR];
+}
 function filter() {
-  const e = S.allRows[S.allRows.length - 1].t, a = e - S.days * DAY; S.rows = S.allRows.filter(r => r.t >= a - 2 * HR);
-  const pi = pingsInfo(S.pings); S.away = S.dev === 'street' ? pi.away : []; S.periods = findPeriods(S.rows, S.away.filter(w => w[1] > a));
+  const e = S.allRows[S.allRows.length - 1].t;
+  if (S.days === 'night' && S.dev === 'main') { S.win = nightWin(e); S.rows = S.allRows.filter(r => r.t >= S.win[0] - 10 * 60000 && r.t <= S.win[1] + 10 * 60000); }
+  else { const days = S.days === 'night' ? 1 : S.days, a = e - days * DAY; S.win = null; S.rows = S.allRows.filter(r => r.t >= a - 2 * HR); }
+  if (!S.rows.length) S.rows = S.allRows.slice(-2);
+  const a = S.rows[0].t, pi = pingsInfo(S.pings); S.away = S.dev === 'street' ? pi.away : [];
+  S.periods = findPeriods(S.rows, S.away.filter(w => w[1] > a));
 }
 async function load() {
   try {
     $('err').textContent = '';
     const soft = p => api(p).catch(e => { if (e.message === 'token') throw e; return null; });   // an older Pi lacks the main phone's endpoints
-    const [b, p, m, x] = await Promise.all([api('/api/battery?hours=1440'), api('/api/pings?hours=168'), soft('/api/battery?hours=720&device=main'), soft('/api/exp?days=14')]);
-    S.street = prep(b.battery); S.main = m ? prep(m.battery) : []; S.pings = p.pings; S.now = b.now; S.exp = x;
+    const [b, p, m, x, u] = await Promise.all([api('/api/battery?hours=1440'), api('/api/pings?hours=168'), soft('/api/battery?hours=720&device=main'), soft('/api/exp?days=14'), soft('/api/usage?hours=720')]);
+    S.street = prep(b.battery); S.main = m ? prep(m.battery) : []; S.pings = p.pings; S.now = b.now; S.exp = x; S.usage = u ? u.bins : []; S.useInfo = u;
     S.periodsBy = { street: findPeriods(S.street, pingsInfo(S.pings).away), main: findPeriods(S.main, []) };
     route();
   } catch (e) { if (e.message !== 'token') $('err').textContent = 'Cannot load: ' + e.message; }
 }
-document.querySelectorAll('#rng button').forEach(b => b.onclick = () => { S.days = +b.dataset.d; document.querySelectorAll('#rng button').forEach(x => x.classList.toggle('on', x === b)); route(); });
+document.querySelectorAll('#rng button').forEach(b => b.onclick = () => { S.days = b.dataset.d === 'night' ? 'night' : +b.dataset.d; document.querySelectorAll('#rng button').forEach(x => x.classList.toggle('on', x === b)); route(); });
 window.addEventListener('hashchange', route);
 let rt; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(redraw, 80); }).observe(document.body);
 setInterval(() => { if (!document.hidden) load(); }, 60000);

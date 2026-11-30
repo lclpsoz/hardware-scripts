@@ -1,0 +1,126 @@
+# Main phone battery: Termux investigation (29–30 Nov 2026)
+
+Findings, numbers and the bugs found while making the main phone's Termux loop cheaper. How the loop and the experiment work is in [12-sedentary-reminders.md](12-sedentary-reminders.md#main-phone-loop-and-battery). The devices page views are in [16-devices-page.md](16-devices-page.md). Each deploy and its undo is in [CHANGES.md](CHANGES.md).
+
+## Starting point
+
+- **29 Nov, afternoon:** in Android's Device care, *Termux:Boot* was the top battery user, at 4.5 % of the 23 % used since the last charge (about 34 mAh an hour). The owner saw it on par with a 30-minute Claude call plus 30 minutes of Instagram.
+- **Cause, estimated from the scripts:** two loops on their own clocks, under a `termux-wake-lock` held all the time.
+  - `steps-loop.sh`: a step sample every 60 s and a plan check about every minute.
+  - `watch-loop.sh`: a plan check every 30 s and a watch sync every 5 min.
+  - Together about 250 wake-ups an hour. Each `termux-*` and `am` call starts a Java process.
+- **30 Nov, morning:** Device care named *Termux:API* instead: 3.7 % of 30 % over 10 h (about 18 mAh an hour), with 1 h 38 min of CPU, 6 h 20 min of wake-lock and 20,386 Wi-Fi packets.
+  - Termux and its plugins are shown under one name, so the label changes between days. *Termux:API* may also be counted on its own (see below).
+  - The first 2 h 50 min of those 10 h were still the old loops.
+
+## What was built
+
+- **`main-loop.sh`** replaces both loops. Each round runs every job that is due. The wait between rounds is one request that the Pi holds open and answers when the plan changes, so the phone doesn't poll. A battery reading is taken every 10 min.
+- **Night experiment, 22:00–06:00, inside quiet hours:**
+  - One variant per hour, with the order shifting by one hour each night.
+  - It counts only settled time: not the first 15 min of an hour, and not from 30 min before any phone use to its end.
+  - Phone use comes from Pi-hole (below). Results are at `/api/exp`.
+- **Measurements in each battery reading:**
+  - the charge counter in mAh;
+  - time the phone was suspended;
+  - wake-ups;
+  - CPU per job;
+  - Termux:API call times, timeouts, late watch exports and leftover calls.
+- **devices.lan, main phone page:**
+  - the battery plot with periods, as for the street phone;
+  - a drain chart: 5-minute bars, a 30-minute average, the experiment hours, phone use from Pi-hole and temperature, each part can be hidden;
+  - the experiment tables.
+
+## Findings
+
+### Watch data freshness
+
+From 249 watch uploads, 28–29 Nov:
+- **The current minute is already in Gadgetbridge's database when the loop reads it.** The newest minute was a median 27 s old at upload (90th percentile 60 s, maximum 76 s).
+- **The watch does not lag.** In normal mode every upload had a newer minute. In fast mode (40 s apart), 30 % of uploads had none, which is just two uploads landing in the same minute.
+- **The felt "about one minute late" comes from our side:** whole-minute rows plus the upload interval.
+- **Not answered yet: whether a minute is corrected after it first arrives.** A first look said "never", but that was wrong: `minutes.jsonl` is rewritten on every restart, which erases corrections. `watch_rows.jsonl` (every changed minute, kept a week) now answers it, together with the late-export count.
+
+### Night 1 (29→30 Nov)
+
+Counted drain per variant, median of 5-minute steps, after the rules above:
+
+| Hour | Variant | Median mAh/h | Note |
+| --- | --- | --- | --- |
+| 00 | nolock-slow | – | phone in use for most of the hour |
+| 01 | nowatch | 240 | still settling after use |
+| 02 | idle | 119 | settling ends around 02:30 |
+| 03 | idle-nolock | – | phone in use at 03:40 |
+| 04 | base | 60 | one 536 mAh/h spike at 04:55, battery at 34.8 °C, no use seen |
+| 05 | poll30 | 60 | |
+
+- **The time of night mattered more than the variant.** Plain per-hour averages ranked the variants in the order they ran: the cheapest one (poll30) was simply last.
+- **After the phone is used, the drain needs about 90 minutes to settle**, as Android goes into deep sleep. Use stopped around 01:00; the drain fell from about 250 to 130 mAh/h by 02:00 and about 100 by 02:40.
+  - Switching variants inside a quiet stretch (03:00, 04:00, 05:00) showed nothing.
+  - So hour-long blocks are kept, with the settling time left out. 30-minute blocks would mostly measure settling.
+- **When settled, the full normal pace costs about 60 mAh/h for the whole phone** (about 1.2 %/h): wake-lock held, a step sample every minute, the watch every 5 min.
+- **Spikes of 400–650 mAh/h, 5 to 25 min long**, lined up with phone use in Pi-hole (00:35–00:55, 03:40). Some came with no use at all (04:55), probably Android or app background jobs. The median rate is used because one spike can't move it.
+- **Releasing the wake-lock didn't let the phone sleep much:** it was still awake about half the time, so something else keeps it up.
+- **Night total:** 925 mAh from 23:43 to 06:00, about 147 mAh/h on average.
+
+### CPU per job (30 Nov, 08:00–08:20, normal pace)
+
+The loop and the commands it runs use about 45 s of CPU an hour:
+
+| Job | Seconds per hour |
+| --- | --- |
+| Watch export and database read | about 15 |
+| Watch sync requests (`am broadcast`) | about 11 |
+| Waiting for the Pi | about 7 |
+| Step samples, Termux side | about 6 |
+| Upload | about 3 |
+
+During a Walk the cost jumps: the watch sync runs every 8 s, and the 10 minutes before 08:42 on 30 Nov used 63.6 s of CPU for syncs alone (about 0.85 s per `am broadcast`), about 6 minutes of CPU an hour while fast mode lasts. Worth a look if Walks are long or frequent: fewer syncs (every 15–20 s), or skip a sync when the last one brought nothing new.
+
+First Termux:API health reading (30 Nov, 08:46): step-counter call 1.9 s, `am` call 0.85 s, no timeouts, no late exports, no leftover calls, and the Termux:API app not visible to Termux (`ap:-`, now with the fixed lookup), which supports it running as another Android user.
+
+Android's 1 h 38 min over 10 h (about 10 min an hour) is far more than that. Most of it is probably inside the Termux:API app, which Termux can't measure (below).
+
+### Phone use from Pi-hole
+
+- **Termux can't see whether the screen is on** without a one-time adb grant. DNS queries are a good stand-in: apps in use make many of them.
+- Measured per 5 minutes, leaving out `.lan` names and reverse lookups:
+  - a quiet night has 1–4 different domains (background sync);
+  - real use has 5 or more (up to 41).
+- **The Pi finds the phone's address from the phone's own requests**, so no address is stored anywhere.
+- **Limit:** queries that the router relays over IPv6 are logged as the router, so a little use can be missed.
+
+### The 02:34 boundary on the devices page
+
+- The street phone's period rules work on whole percent. With a reading every 5 minutes, one 1 % step looks like 12 %/h, so it counts as heavy use, and those moments are merged when less than 20 minutes apart.
+- On night 1 that produced "Heavy use 00:33–02:34". The boundary is where the 1 % steps became slow, not a change in the loop.
+- The drain chart (charge counter, 5-minute steps) shows the real, gradual change.
+
+## Bugs and problems found
+
+1. **The old `watch-loop.sh` uploaded every 10 min instead of 5.** Its upload check, `start - last_up >= 300`, missed by a few seconds after each 300 s cycle, so every other sync was wasted. `main-loop.sh` runs any job due within 5 s in the same round.
+2. **Street phone battery rows lost their extra fields after a restart.** `load()` kept only 3-item rows. Fixed on 29 Nov; the rows have up to 9 items.
+3. **The two readings taken when an experiment hour changes landed in the same second**, and the Pi keeps one reading per second. They are now 1 s apart.
+4. **Battery readings drifted off the other jobs' schedule after an hour change** (about 20 s), which cost one extra wake-up every 5 minutes. The reading schedule now stays as it was.
+5. **A second copy of the loop and a hung spoken alarm** (found on 30 Nov in the phone's process list).
+   - The one-copy check used a pid file that two copies could both pass.
+   - `timeout 25 termux-tts-speak` only sent a polite stop; the Termux:API call ignored it and stayed for hours.
+   - Fixed: an atomic lock folder; `timeout -k 2` on every Termux call (a hard kill 2 s later); `install` and `undo` stop every copy and any hanging Termux:API call.
+6. **My fix for 5 broke uploads for 6 minutes.** The search-and-replace for `timeout N` also turned curl's `--connect-timeout 4` into `--connect-timeout -k 2 4`, so curl refused every request (30 Nov, 08:26–08:32). The phone's queue kept everything.
+   - Lesson: anchor such replacements, and test a full round (upload, watch upload, held request), not just start and stop.
+7. **Reading `/proc/<pid>/cmdline` with `read` reports a failure**, because the file has no newline at the end. A check written as `read … || continue` skipped every process, so the first Termux:API CPU lookup could never find anything. Fixed by ignoring the status and checking the text read.
+8. **Termux:API seems to run as another Android user on the owner's phone.** It wasn't in the process list while one of its calls was running. If so, Termux can't see its CPU; the loop still looks each time (`ap` field).
+9. **A wrong early claim:** "watch minutes are never corrected" came from `minutes.jsonl`, which keeps only final values after a restart (see Findings).
+
+## Working notes
+
+- **Other sessions deploy to the same service.** On 30 Nov another session restarted the steps container at 08:21 with its own change. Compare the Pi's files with the repo before each deploy (`ssh pi cat … | diff`), and keep `.bak-*` copies.
+- **`pkill -f` and `pgrep -f` patterns match the shell that runs them** when the pattern appears in the same command line. Match an anchored command (`bash .*main-loop\.sh$`) or a pid.
+- **The steps token appears in the phone's process list,** in the curl command line. It only works on the home network.
+
+## Open questions and next steps
+
+- **After a few nights with little use**, compare base, sensor5, nolock and idle-nolock in `/api/exp`, then choose the day's pace: wake-lock or not, and whether to read the step counter every minute or only at each 5-minute upload.
+- **Watch sync interval:** decide from `watch_ups.jsonl`, `watch_rows.jsonl` and the late-export count.
+- **Termux:API's own cost:** watch the call times and leftovers. A direct number needs Android's per-app counters (`dumpsys batterystats`), which needs a one-time adb grant from the laptop.
+- **Why the phone stays awake** with the wake-lock released: not known yet.

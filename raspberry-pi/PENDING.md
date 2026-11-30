@@ -14,7 +14,7 @@ What is still open on the Pi and the laptop-side services, in priority order. Up
 
 ## 2. Wanted by the owner (done, watch it)
 
-- **Main phone battery (Termux)**: one loop and a night experiment deployed 2026-11-29 ([12](12-sedentary-reminders.md#main-phone-loop-and-battery)). Needs the phone to run `bash ~/main-loop.sh install` once, and the phone off the charger at night. After a few nights read `/api/exp` and pick the day's pace (wake-lock or not, intervals); also read the watch freshness log (`watch_ups.jsonl`, `watch_rows.jsonl`) to decide the sync interval. The experiment runs every night until `exp_on` is turned off.
+- **Main phone battery (Termux)**: one loop and a night experiment deployed 2026-11-29 ([12](12-sedentary-reminders.md#main-phone-loop-and-battery)). Findings, bugs and next steps: [19](19-main-phone-battery.md). Needs the phone to run `bash ~/main-loop.sh install` once, and the phone off the charger at night. After a few nights read `/api/exp` and pick the day's pace (wake-lock or not, intervals); also read the watch freshness log (`watch_ups.jsonl`, `watch_rows.jsonl`) to decide the sync interval. The experiment runs every night until `exp_on` is turned off.
 - **ntfy alerts**: done 2026-11-21 ([11-notifications.md](11-notifications.md)). Covers services, DNS, internet (netq), encrypted DNS, undervoltage and the flight recorder, backup age, Pi-hole messages (DNS limit and others), updates, system health, reboots, and new devices. Tune the thresholds after a week of real use.
 - **Daily backup with notification**: done 2026-11-21, to the laptop, 14 kept ([laptop/README.md](laptop/README.md)). A **second copy off the laptop** (USB drive or an encrypted cloud copy) is not done: decide whether you want one.
 

@@ -27,7 +27,10 @@ LOG=~/main-loop.log
 Q=~/.steps-main-queue
 BQ=~/.main-batt-queue
 TMPF=${TMPDIR:-/data/data/com.termux/files/usr/tmp}/main-loop.$$
-PIDF=~/.main-loop.pid
+LK=~/.main-loop.lock            # a folder: mkdir is atomic, so two copies starting together cannot both run
+stop_all() {     # every running copy of this loop, and Termux:API calls left hanging by one (a stuck spoken alarm was seen)
+  pkill -f 'bash .*main-loop\.sh$'; pkill -f 'termux-tts-speak'; pkill -f 'libexec/termux-api'; rm -rf "$LK" ~/.main-loop.pid
+}
 log() { local ts; printf -v ts '%(%m-%d %H:%M:%S)T' -1; echo "$ts $*" >> "$LOG"; }
 
 if [ "$1" = install ]; then
@@ -42,7 +45,7 @@ if [ "$1" = install ]; then
   printf '#!/data/data/com.termux/files/usr/bin/sh\ntermux-wake-lock\nnohup bash ~/main-loop.sh >/dev/null 2>&1 &\n' > ~/.termux/boot/main-loop
   chmod +x ~/.termux/boot/main-loop
   pkill -f 'steps-loop\.sh'; pkill -f 'watch-loop\.sh'
-  [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null
+  stop_all
   sleep 1
   termux-wake-lock
   nohup bash ~/main-loop.sh >/dev/null 2>&1 &
@@ -50,7 +53,7 @@ if [ "$1" = install ]; then
   exit 0
 fi
 if [ "$1" = undo ]; then
-  [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF" ~/.termux/boot/main-loop
+  stop_all; rm -f ~/.termux/boot/main-loop
   for f in ~/.termux/boot-old/*; do [ -f "$f" ] && mv "$f" ~/.termux/boot/ && echo "restored $(basename "$f")"; done
   termux-wake-lock
   for s in steps-loop.sh watch-loop.sh; do [ -f ~/"$s" ] && nohup bash ~/"$s" >/dev/null 2>&1 & done
@@ -58,15 +61,16 @@ if [ "$1" = undo ]; then
   exit 0
 fi
 
-# One copy only (Termux:Boot plus a manual start would make two).
-if [ -f "$PIDF" ]; then
-  op=$(cat "$PIDF")
-  if [ "$op" != $$ ] && kill -0 "$op" 2>/dev/null && grep -q main-loop "/proc/$op/cmdline" 2>/dev/null; then
+# One copy only (Termux:Boot plus a manual start would make two; on 2026-11-30 a second copy was found running).
+if ! mkdir "$LK" 2>/dev/null; then
+  op=$(cat "$LK/pid" 2>/dev/null)
+  if [ -n "$op" ] && kill -0 "$op" 2>/dev/null && grep -q main-loop "/proc/$op/cmdline" 2>/dev/null; then
     echo "main-loop already runs (pid $op)"; exit 0
   fi
+  rm -rf "$LK"; mkdir "$LK" 2>/dev/null || { echo "another copy is starting"; exit 0; }   # left over from a killed copy
 fi
-echo $$ > "$PIDF"
-trap 'rm -f "$TMPF"' EXIT
+echo $$ > "$LK/pid"
+trap 'rm -f "$TMPF"; [ "$(cat "$LK/pid" 2>/dev/null)" = $$ ] && rm -rf "$LK"' EXIT
 
 # ---- reading the Pi's JSON without starting a process: pn = number, pt = text, into the variable named by $3
 pn() { local re="\"$2\": *(-?[0-9]+)"; [[ $1 =~ $re ]] && printf -v "$3" '%s' "${BASH_REMATCH[1]}"; }
@@ -77,6 +81,39 @@ defaults() {      # the day's pace until the Pi says otherwise (also when it has
 }
 defaults
 label=; have_lock=; sig=; since=0; plan_at=0; syncs=; sl=0; nw=0
+
+# ---- CPU per job, sent with each battery reading as cj (sample, battery, upload, sync, watch, wait; 1/100 s).
+# /proc/$$/stat holds this shell's time plus that of every command it waited for (curl, sqlite3, the termux-* and am
+# clients); reading it starts no process. The Termux:API app's own CPU cannot be read: on the owner's phone it runs
+# as another Android user, so Termux cannot see its /proc entry (checked 2026-11-30).
+CJ=(0 0 0 0 0 0)
+# ---- Termux:API health, sent with each battery reading (all from shell built-ins, no extra process or wake-up):
+# tm = longest step-counter call (ms), longest Gadgetbridge `am` call (ms), calls stopped by their timeout, watch
+# exports not finished when the database was read; lo = Termux:API calls still alive when no call should be running
+# (a hung spoken alarm stayed for hours on 2026-11-30); ap = the Termux:API app's pid and CPU ticks if this phone
+# lets Termux see it (probably not: it seems to run as another Android user), else "-".
+TM=(0 0 0 0); MARK=~/.main-loop.export-mark; LO=0; AP=-
+tcall() {         # run a command, keep its duration in TMS (ms) and count it if its timeout stopped it
+  local a=${EPOCHREALTIME//[.,]/} rc
+  "$@"; rc=$?
+  TMS=$(( (${EPOCHREALTIME//[.,]/} - a) / 1000 ))
+  { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && TM[2]=$(( TM[2] + 1 ))
+  return "$rc"
+}
+procs() {         # LO and AP from /proc (only this Android user's processes are visible). read reports a failure
+  local p c f n=0 # at the end of cmdline, which has no newline, so only the text it got is checked
+  AP=-
+  for p in /proc/[0-9]*; do
+    c=; read -r c 2>/dev/null < "$p/cmdline"; [ -n "$c" ] || continue
+    case $c in
+      com.termux.api*) read -r -a f 2>/dev/null < "$p/stat" && AP="${p#/proc/},$(( f[13] + f[14] ))" ;;
+      *termux-api*|*termux-sensor*|*termux-tts*|*termux-battery*|*termux-volume*) n=$(( n + 1 )) ;;
+    esac
+  done
+  LO=$n
+}
+cpu() { local f; read -r -a f < /proc/$$/stat; ticks=$(( f[13] + f[14] + f[15] + f[16] )); }
+job() { local _ji=$1 _ja; shift; cpu; _ja=$ticks; "$@"; cpu; CJ[_ji]=$(( CJ[_ji] + ticks - _ja )); }   # _-names: the jobs see these (bash scoping)
 last_samp=0; last_batt=0; last_up=0; last_sync=0; last_wup=0
 
 apply_plan() {    # $1 = a reply of the Pi that holds a plan (it has "sig"); returns 1 if it does not
@@ -91,15 +128,16 @@ apply_plan() {    # $1 = a reply of the Pi that holds a plan (it has "sig"); ret
 
 set_lock() {
   [ "$want_lock" = "$have_lock" ] && return
-  if [ "$want_lock" = 1 ]; then timeout 15 termux-wake-lock > /dev/null 2>&1 < /dev/null
-  else timeout 15 termux-wake-unlock > /dev/null 2>&1 < /dev/null; fi
+  if [ "$want_lock" = 1 ]; then timeout -k 2 15 termux-wake-lock > /dev/null 2>&1 < /dev/null
+  else timeout -k 2 15 termux-wake-unlock > /dev/null 2>&1 < /dev/null; fi
   have_lock=$want_lock; log "wake-lock $([ "$want_lock" = 1 ] && echo held || echo released)"
 }
 
 # ---- jobs
 sample() {
   local c= n= re='"values": *\[[^0-9]*([0-9]+)'
-  timeout -k 2 20 termux-sensor -s "Step Counter" -n 1 > "$TMPF" 2>/dev/null < /dev/null
+  tcall timeout -k 2 20 termux-sensor -s "Step Counter" -n 1 > "$TMPF" 2>/dev/null < /dev/null
+  [ "$TMS" -gt "${TM[0]}" ] && TM[0]=$TMS
   read -r -d '' c < "$TMPF"
   if [[ $c =~ $re ]]; then n=${BASH_REMATCH[1]}; echo "$EPOCHSECONDS $n" >> "$Q"
   else log "no step counter value (termux-sensor gave: ${c:0:120})"; fi
@@ -107,7 +145,8 @@ sample() {
 
 batt() {          # one reading, tagged with the experiment label in force ($label) and what happened since the last one
   local c= pct= pl=0 tmp= cur= st= plug= v= ca= cy= cc= cs= cn= x ms t0=${EPOCHREALTIME//[.,]/} B=/sys/class/power_supply/battery
-  timeout -k 2 10 termux-battery-status > "$TMPF" 2>/dev/null < /dev/null
+  procs                                                                    # before the call: nothing should be running
+  tcall timeout -k 2 10 termux-battery-status > "$TMPF" 2>/dev/null < /dev/null
   read -r -d '' c < "$TMPF"
   pn "$c" percentage pct
   if [ -z "$pct" ]; then log "no battery reading (termux-battery-status gave: ${c:0:120})"; return; fi
@@ -122,34 +161,35 @@ batt() {          # one reading, tagged with the experiment label in force ($lab
   [ -r $B/charge_counter ] && read -r cs 2>/dev/null < $B/charge_counter      # raw, free if this phone allows it
   [ -r $B/current_now ] && read -r cn 2>/dev/null < $B/current_now
   ms=$(( (${EPOCHREALTIME//[.,]/} - t0) / 1000 ))
-  x="v:${v:--};ca:${ca:--};cc:${cc:--};cy:${cy:--};cs:${cs:--};cn:${cn:--};lb:${label:--};lk:${have_lock:--};sl:$sl;nw:$nw"
+  local cj="${CJ[*]}" tm="${TM[*]}"
+  x="v:${v:--};ca:${ca:--};cc:${cc:--};cy:${cy:--};cs:${cs:--};cn:${cn:--};lb:${label:--};lk:${have_lock:--};sl:$sl;nw:$nw;cj:${cj// /,};tm:${tm// /,};lo:$LO;ap:$AP"
   echo "$EPOCHSECONDS $pct $pl ${tmp:--} ${cur:--} ${st:0:1} - $ms $x" >> "$BQ"
-  sl=0; nw=0
+  sl=0; nw=0; CJ=(0 0 0 0 0 0); TM=(0 0 0 0)
 }
 
 alarm() {
   # $1 = phrase, $2 = volume in percent of the alarm stream's maximum, $3 = "timer" or "speech",
   # $4 = Clock app package for the timer (empty = the phone's choice). Same as steps-loop.sh.
   say=${1:-Time to walk}; pct=${2:-50}; mode=${3:-timer}; pk=${4:-}
-  mx=$(timeout 10 termux-volume 2>/dev/null | tr -d ' \n' | grep -o '"stream":"alarm","volume":[0-9]*,"max_volume":[0-9]*' | grep -o '[0-9]*$')
+  mx=$(timeout -k 2 10 termux-volume 2>/dev/null | tr -d ' \n' | grep -o '"stream":"alarm","volume":[0-9]*,"max_volume":[0-9]*' | grep -o '[0-9]*$')
   if [ -n "$mx" ]; then
     v=$(( mx * pct / 100 )); [ "$v" -lt 1 ] && v=1
-    timeout 10 termux-volume alarm "$v" >/dev/null 2>&1; log "alarm volume $v of $mx rc=$?"
+    timeout -k 2 10 termux-volume alarm "$v" >/dev/null 2>&1; log "alarm volume $v of $mx rc=$?"
   else
     log "alarm volume: no alarm stream found in termux-volume output"
   fi
   if [ "$mode" = "speech" ]; then
-    timeout 5 termux-vibrate -f -d 600 >/dev/null 2>&1 &
+    timeout -k 2 5 termux-vibrate -f -d 600 >/dev/null 2>&1 &
     log "speaking: $say"
-    timeout 25 termux-tts-speak -s ALARM "$say" >> "$LOG" 2>&1
+    timeout -k 2 25 termux-tts-speak -s ALARM "$say" >> "$LOG" 2>&1
     log "tts rc=$? (124 = timed out)"
   else
     if [ -n "$pk" ]; then dismiss_timers "$pk"; sleep 1; fi
     if [ -n "$pk" ]; then
-      timeout 15 am start -p "$pk" -a android.intent.action.SET_TIMER --ei android.intent.extra.alarm.LENGTH 1 \
+      timeout -k 2 15 am start -p "$pk" -a android.intent.action.SET_TIMER --ei android.intent.extra.alarm.LENGTH 1 \
         --es android.intent.extra.alarm.MESSAGE "$say" --ez android.intent.extra.alarm.SKIP_UI true >> "$LOG" 2>&1
     else
-      timeout 15 am start -a android.intent.action.SET_TIMER --ei android.intent.extra.alarm.LENGTH 1 \
+      timeout -k 2 15 am start -a android.intent.action.SET_TIMER --ei android.intent.extra.alarm.LENGTH 1 \
         --es android.intent.extra.alarm.MESSAGE "$say" --ez android.intent.extra.alarm.SKIP_UI true >> "$LOG" 2>&1
     fi
     log "timer '$say' requested (app: ${pk:-default}) rc=$? (124 = timed out)"
@@ -158,7 +198,7 @@ alarm() {
 
 dismiss_timers() {
   if [ -z "$1" ]; then log "dismiss skipped: no Clock app set on the page"; return; fi
-  timeout 15 am start -p "$1" -a android.intent.action.DISMISS_TIMER >> "$LOG" 2>&1
+  timeout -k 2 15 am start -p "$1" -a android.intent.action.DISMISS_TIMER >> "$LOG" 2>&1
   log "dismiss timers (app: $1) rc=$?"
 }
 
@@ -191,7 +231,8 @@ upload() {        # both queues in one request; the reply is the plan, and an al
 }
 
 sync_watch() {    # ask Gadgetbridge to fetch the activity data from the watch (0x00000001 = activity)
-  timeout 15 am broadcast -a "$PKG.command.ACTIVITY_SYNC" -e dataTypesHex 0x00000001 "$PKG" > /dev/null 2>&1 < /dev/null
+  tcall timeout -k 2 15 am broadcast -a "$PKG.command.ACTIVITY_SYNC" -e dataTypesHex 0x00000001 "$PKG" > /dev/null 2>&1 < /dev/null
+  [ "$TMS" -gt "${TM[1]}" ] && TM[1]=$TMS
   syncs="${syncs:+$syncs,}$EPOCHSECONDS"
   [ "${#syncs}" -gt 1100 ] && syncs=${syncs:(-1100)} && syncs=${syncs#*,}      # at most about 100 times
 }
@@ -200,9 +241,12 @@ upload_watch() {  # export Gadgetbridge's database, send the rows the Pi does no
   local settle left rows through r
   if [ "$sync_s" -gt 20 ]; then settle=15; else settle=4; fi              # time for the data to come from the watch
   left=$(( last_sync + settle - EPOCHSECONDS )); [ "$left" -gt 0 ] && sleep "$left"
-  timeout 15 am broadcast -a "$PKG.command.TRIGGER_EXPORT" "$PKG" > /dev/null 2>&1 < /dev/null
+  : > "$MARK"                                                              # the export must be newer than this
+  tcall timeout -k 2 15 am broadcast -a "$PKG.command.TRIGGER_EXPORT" "$PKG" > /dev/null 2>&1 < /dev/null
+  [ "$TMS" -gt "${TM[1]}" ] && TM[1]=$TMS
   sleep 2
   if [ ! -f "$DB" ]; then log "no database at $DB (set Gadgetbridge's automatic export)"; return; fi
+  [ "$MARK" -nt "$DB" ] && TM[3]=$(( TM[3] + 1 ))                         # the export is older than the request: data may be late
   if [ "$since" -le 0 ]; then log "watch: no plan from the Pi yet, rows wait"; return; fi
   rows=$(sqlite3 -readonly -separator ',' "$DB" \
     "select TIMESTAMP, STEPS from HUAWEI_ACTIVITY_SAMPLE where SOURCE=11 and STEPS>0 and TIMESTAMP>=$since order by TIMESTAMP" 2>>"$LOG" \
@@ -258,19 +302,19 @@ while :; do
     defaults; log "no plan from the Pi for an hour: back to the normal pace, wake-lock held"
   fi
   if [ "$newlabel" != "$label" ]; then      # experiment hour changes: close the old one with a reading, open the new
-    [ "$batt_s" -gt 0 ] && [ "$last_batt" -gt 0 ] && batt
+    [ "$batt_s" -gt 0 ] && [ "$last_batt" -gt 0 ] && job 1 batt
     log "experiment: ${label:-none} -> ${newlabel:-none}"
     label=$newlabel
     set_lock
     # 1 s apart: the Pi keeps one reading per second. last_batt stays, so later readings stay in step with the other jobs.
-    [ "$batt_s" -gt 0 ] && [ "$last_batt" -gt 0 ] && { sleep 1; batt; }
+    [ "$batt_s" -gt 0 ] && [ "$last_batt" -gt 0 ] && { sleep 1; job 1 batt; }
   fi
   set_lock
-  due "$last_sync" "$sync_s" && { sync_watch; last_sync=$now; }
-  due "$last_samp" "$sample_s" && { sample; last_samp=$now; }
-  due "$last_batt" "$batt_s" && { batt; last_batt=$now; }
-  due "$last_up" "$up_s" && { upload; last_up=$now; }
-  [ "$sync_s" -gt 0 ] && due "$last_wup" "$wup_s" && { upload_watch; last_wup=$now; }
+  due "$last_sync" "$sync_s" && { job 3 sync_watch; last_sync=$now; }
+  due "$last_samp" "$sample_s" && { job 0 sample; last_samp=$now; }
+  due "$last_batt" "$batt_s" && { job 1 batt; last_batt=$now; }
+  due "$last_up" "$up_s" && { job 2 upload; last_up=$now; }
+  [ "$sync_s" -gt 0 ] && due "$last_wup" "$wup_s" && { job 4 upload_watch; last_wup=$now; }
   # an upload brought a new experiment hour or wake-lock: apply it now (nothing else is due again yet)
   { [ "$newlabel" != "$label" ] || [ "$want_lock" != "$have_lock" ]; } && continue
   next=900
@@ -280,5 +324,5 @@ while :; do
   done
   [ "$sync_s" -gt 0 ] && [ "$wup_s" -gt 0 ] && { w=$(( last_wup + wup_s - EPOCHSECONDS )); [ "$w" -lt "$next" ] && next=$w; }
   [ "$next" -lt 1 ] && next=1
-  wait_for "$next"
+  job 5 wait_for "$next"
 done
