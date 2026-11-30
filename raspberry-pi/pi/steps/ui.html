@@ -235,7 +235,7 @@
   .pg-tick.next span { color: var(--muted); font-weight: 600; }
   /* level band (Level | you · gap · need | last update) and the double-height bar */
   .pg .vd { font-size: 22px; } .pg .sc { font-size: 13px; margin: 2px 0 10px; }
-  .band3 { display: grid; grid-template-columns: 200px minmax(0, 1fr) 240px; gap: 12px; margin-bottom: 26px; }
+  .band3 { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 12px; margin-bottom: 26px; }
   .band3.idle { opacity: .6; }
   .lv, .mid, .tile2 { border-radius: 24px; min-height: 176px; text-align: center; line-height: 1; padding: 12px 10px 12px; min-width: 0; display: grid; grid-template-rows: 20px 1fr 20px; align-items: center; justify-items: center; row-gap: 4px; }
   .lv { color: #fff; } .lv.ok { background: var(--ok); } .lv.bad { background: var(--bad); } .lv.off { background: var(--wait); }
@@ -252,6 +252,33 @@
   .agebox { --ac: var(--ok); } .agebox[data-state="warn"] { --ac: var(--warn); } .agebox[data-state="bad"] { --ac: var(--bad); }
   .tile2 { background: color-mix(in srgb, var(--ac) 16%, var(--card)); border: 2px solid var(--ac); } .tile2 small, .tile2 em { color: var(--ac); } .tile2 b { color: var(--ac); letter-spacing: -.03em; }
   .hatched { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ac) 28%, transparent) 0 9px, transparent 9px 18px) !important; }
+  /* Level over the main phone clock on the left, the watch timeline on the right */
+  .bcol { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .bcol .lv { flex: 1.3; min-height: 124px; grid-template-rows: 18px 1fr 18px; } .bcol .lv b { font-size: 74px; }
+  .bcol .ph { flex: 1; min-height: 92px; padding: 8px 8px; grid-template-rows: 16px 1fr 16px; } .bcol .ph b { font-size: 44px; } .ph small { font-size: 13px; } .ph em { font-size: 13px; }
+  .wt { --ac: var(--ok); border-radius: 24px; border: 2px solid var(--ac); background: color-mix(in srgb, var(--ac) 16%, var(--card)); padding: 12px 18px 10px; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 26px; min-height: 236px; min-width: 0; }
+  .wt[data-state="warn"] { --ac: var(--warn); } .wt[data-state="bad"] { --ac: var(--bad); }
+  .wt > small { grid-column: 1 / -1; font-size: 15px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ac); text-align: center; }
+  .wtn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; color: var(--ac); }
+  .wtn b { font-size: 84px; line-height: 1; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .wtn em { font-style: normal; font-size: 14px; font-weight: 700; line-height: 1.25; }
+  .tl { position: relative; container-type: inline-size; min-height: 170px; }
+  .tl-c { position: absolute; left: 0; right: 0; top: 0; bottom: 24px; overflow: hidden; }
+  .tl-ax { position: absolute; left: 0; right: 0; bottom: 24px; height: 2px; background: color-mix(in srgb, var(--ac) 40%, transparent); }
+  .tl-b { position: absolute; bottom: 0; border-radius: 8px; background: var(--ac); display: flex; justify-content: center; align-items: flex-start; }
+  .tl-b.open { background: repeating-linear-gradient(135deg, var(--ac) 0 4px, transparent 4px 8px); border: 2px dashed var(--ac); }
+  .tl-b span { font-weight: 800; font-variant-numeric: tabular-nums; font-size: clamp(14px, 6.2cqw, 56px); line-height: 1; padding-top: 5px; color: #fff; }
+  .tl-b.open span { color: var(--text); background: color-mix(in srgb, var(--card) 85%, transparent); border-radius: 6px; padding: 2px 5px; margin-top: 4px; }
+  .tl-z { position: absolute; bottom: 32px; transform: translateX(-50%); font-size: clamp(10px, 3.6cqw, 30px); font-weight: 700; color: var(--ac); opacity: .45; }
+  .tl-k { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 12px; color: var(--ac); opacity: .85; white-space: nowrap; }
+  .tl-now { position: absolute; right: 0; top: 0; bottom: 20px; border-left: 2px solid var(--bad); } .tl-now::after { content: "now"; position: absolute; bottom: -19px; right: 0; font-size: 12px; font-weight: 700; color: var(--bad); }
+  .tl-br { position: absolute; top: 16px; height: 12px; border: 2px solid var(--ac); border-bottom: 0; border-radius: 6px 6px 0 0; }
+  .tl-bl { position: absolute; top: 0; transform: translateX(-50%); font-size: 14px; font-weight: 700; color: var(--ac); white-space: nowrap; }
+  .pace-m { display: none; }
+  .chipx.c { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 12px; padding: 4px 18px; border-radius: 36px; }
+  .chipx.c .col { display: flex; flex-direction: column; align-items: center; } .chipx.c .col small { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+  .chipx.c .col b { font-size: 44px; } .chipx.c .col b.ok { color: var(--ok); } .chipx.c .col b.bad { color: var(--bad); }
+  .chipx.c .dchip { font-size: 22px; padding: 2px 8px; border-width: 2px; } .chipx.c .cap { position: absolute; left: 0; right: 0; bottom: -17px; text-align: center; font-size: 12px; color: var(--muted); font-weight: 600; }
   .band3.risk { outline: 3px solid var(--warn); outline-offset: 4px; border-radius: 26px; }
   .stamp { margin: 0 0 12px; padding: 10px 16px; border-radius: 12px; font-weight: 800; font-size: 20px; letter-spacing: .02em; color: #1d1d1b; background: repeating-linear-gradient(135deg, #ffb300 0 16px, #ffd54f 16px 32px); text-align: center; }
   .pb { position: relative; height: 128px; border-radius: 64px; background: var(--line); margin-top: 8px; }
@@ -264,7 +291,7 @@
   .pb-tx { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 18px; z-index: 2; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .chipx { background: color-mix(in srgb, var(--card) 90%, transparent); border-radius: 36px; padding: 6px 18px; line-height: 1.05; } .chipx b { display: block; font-size: 52px; font-weight: 800; letter-spacing: -.02em; } .chipx small { font-size: 13px; color: var(--muted); }
   .chipx.r b { font-size: 40px; } .chipx.unsure { outline: 3px dashed var(--warn); outline-offset: -3px; }
-  @media (max-width: 760px) { .band3 { grid-template-columns: 1fr 1fr; } .lv { order: 1; } .tile2 { order: 2; } .mid { order: 3; grid-column: span 2; } .lv, .mid, .tile2 { min-height: 150px; } .tile2 b, .lv b { font-size: 70px; } .mid b { font-size: 60px; } .dchip { font-size: 22px; padding: 2px 8px; } .chipx { padding: 6px 12px; } .chipx b { font-size: 34px; } .chipx.r b { font-size: 21px; } .pb-tx { padding: 0 8px; gap: 4px; } .pb-tick span { font-size: 11px; } }
+  @media (max-width: 760px) { .band3 { grid-template-columns: 1fr; } .bcol { flex-direction: row; } .bcol > * { flex: 1 !important; } .wt { grid-template-columns: 1fr; row-gap: 8px; } .wtn b { font-size: 60px; } .chipx.c { display: none; } .pace-m { display: flex; justify-content: center; align-items: center; gap: 12px; margin: 14px 0 0; } .pace-m .col { display: flex; flex-direction: column; align-items: center; } .pace-m .col small { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); } .pace-m .col b { font-size: 40px; } .pace-m .col b.ok { color: var(--ok); } .pace-m .col b.bad { color: var(--bad); } .pace-m .cap { width: 100%; text-align: center; font-size: 12px; color: var(--muted); } .pace-m { flex-wrap: wrap; } .dchip { font-size: 22px; padding: 2px 8px; } .chipx { padding: 6px 12px; } .chipx b { font-size: 34px; } .chipx.r b { font-size: 21px; } .pb-tx { padding: 0 8px; gap: 4px; } .pb-tick span { font-size: 11px; } }
   /* tall sitting bar with the level names and minutes in big type */
   #heroCard .bar { height: 56px; border-radius: 28px; margin: auto 0 66px; }
   #heroCard .fill { border-radius: 28px; }
@@ -670,6 +697,24 @@ $('pzGo').onclick = async () => {
 const PG = { st: null, t0: 0, conf: -1, html: '' };
 function renderPace(st) { if (st !== PG.st) { PG.st = st; PG.t0 = Date.now(); } drawPg(); }   // a re-render of the same data keeps the live counters running
 setInterval(() => { if (PG.st) drawPg(); }, 1000);
+let PACE_ROW = { row: '', sub: '' };
+// the watch timeline: the last watch_tl_s seconds up to now, one bar per whole-minute block (solid = finished, dashed = the newest minute, which may still grow)
+function watchTimeline(st, es, wage) {
+  const W = st.watch_tl_s || 510, bl = st.watch_blocks || [], x = ago => ((W - ago) / W * 100);   // ago = seconds before now
+  const top = Math.max(10, ...bl.map(b => b[1])), area = 90;
+  let h = '<div class="tl-ax"></div><div class="tl-c">', k = '';
+  for (const [age0, n, open, lab] of bl) {
+    const a0 = age0 + es, left = x(a0), right = x(Math.max(0, a0 - 60));
+    if (right <= 0) continue;
+    const l = Math.max(0, left), w = Math.min(100, right) - l;
+    if (!n) { if (!open) h += '<div class="tl-z" style="left:calc(' + (l + w / 2) + '% )">0</div>'; }
+    else h += '<div class="tl-b' + (open ? ' open' : '') + '" style="left:' + l + '%;width:calc(' + w + '% - 4px);height:' + (30 + n / top * (area - 30)) + '%"><span>' + n + '</span></div>';
+    if (left >= 0 && left <= 100) k += '<span class="tl-k" style="left:' + left + '%">:' + lab.slice(3) + '</span>';
+  }
+  h += '</div>' + k + '<div class="tl-now"></div>';
+  if (wage != null) { const from = Math.max(0, x(wage)); h += '<div class="tl-br" style="left:' + from + '%;right:0"></div><div class="tl-bl" style="left:' + (from + (100 - from) / 2) + '%">' + mmss(wage) + '</div>'; }
+  return '<div class="tl">' + h + '</div>';
+}
 function drawPg() {
   const st = PG.st, el = $('pg'), rw = st.reward || {}, run = rw.run, es = (Date.now() - PG.t0) / 1000;
   const celeb = settings.goal_celebrate_s || 60;
@@ -677,14 +722,13 @@ function drawPg() {
   const goal = st.win_goal, wins = st.win_s, minp = goal * 60 / wins, pace = st.pace_spm;
   const go = st.mode === 'watching' || st.walk.active;
   const age = st.data_age_s == null ? null : st.data_age_s + es;
-  const sage = st.last_step_age_s == null ? null : st.last_step_age_s + es;   // time since the newest step, whatever source brought it
   const inRun = !!run;
   const target = inRun ? run.target : goal, steps = inRun ? run.total : Math.min(st.win_steps, goal);
   const left = inRun ? Math.max(0, run.left_s - es) : wins;
   const need = inRun ? (left > 0 ? Math.max(0, Math.ceil((target - steps) / left * 60)) : null) : Math.ceil(minp);
   const risky = inRun && age != null && age >= 45 && (left <= 45 || target - steps <= 25), over = inRun && age != null && age >= 45 && left <= 0;
   const est = Math.round(steps + (pace || 0) * (age || 0) / 60), reached = est >= target;
-  const ast = age == null ? 'warn' : age < 60 ? 'ok' : age < 120 ? 'warn' : 'bad';
+  const fr = a => a == null ? ['warn', 'no data yet'] : a < 360 ? ['ok', 'fresh'] : a < 900 ? ['warn', 'late'] : ['bad', 'very late'];   // how old the source's last upload is, not how long you stood still
   // headline and card state
   let cls = 'idle', v, sc = '';
   if (inRun) {
@@ -705,6 +749,7 @@ function drawPg() {
   document.body.classList.toggle('party', party);
   const level = inRun ? run.level : 0, n = 24 + Math.min(level, 8) * 8;
   if (PG.conf !== n) { PG.conf = n; $('pgConf').innerHTML = Array.from({ length: n }, (_, i) => '<i style="left:' + ((i * 37) % 100) + '%;background:' + PGC[i % 5] + ';animation-delay:-' + (i * .23).toFixed(2) + 's;animation-duration:' + (2.4 + (i % 4) * .5) + 's"></i>').join(''); }
+  if (inRun && !party) v += left > 0 ? ' · ' + mmss(left) + ' left for ' + target : ' · deadline passed';
   $('pgV').textContent = v; $('pgS').textContent = sc;
   // banner
   const stamp = $('pgStamp');
@@ -716,10 +761,15 @@ function drawPg() {
   const you = pace == null ? null : Math.round(pace), d = need == null || you == null ? null : need - you;
   const col = d == null ? '' : d > 0 ? 'bad' : 'ok';
   const chip = d == null ? '–' : d > 0 ? '▲ +' + d : '✓ ' + (-d);
-  const mid = '<div class="mid"><small class="l1">You</small><small class="l3">Need</small><b class="n1 ' + col + '">' + (you == null ? '–' : you) + '</b><div class="dchip dc ' + col + '">' + chip + '</div><b class="n3">' + (need == null ? '–' : need) + '</b><em class="em">steps/min · ' + (inRun ? (left > 0 ? mmss(left) + ' left for ' + target : 'deadline passed') : mmss(wins) + ' window') + '</em></div>';
-  const ag = '<div class="agebox tile2' + (ast !== 'ok' ? ' hatched' : '') + '" data-state="' + ast + '"><small>Last steps update</small><b>' + (sage == null ? '–' : mmss(sage)) + '</b><em>' + (age == null ? 'no data yet' : 'data ' + (ast === 'ok' ? 'fresh' : ast === 'warn' ? 'late: may be behind' : 'very late: check the phone')) + '</em></div>';
+  const pf = fr(st.last_sample_age_s == null ? null : st.last_sample_age_s + es), wf = fr(st.watch && st.watch.upload_age_s != null ? st.watch.upload_age_s + es : null);
+  const paceSub = 'steps/min' + (inRun ? '' : ' · ' + mmss(wins) + ' window');
+  const paceRow = '<div class="col"><small>You</small><b class="' + col + '">' + (you == null ? '–' : you) + '</b></div><div class="dchip ' + col + '">' + chip + '</div><div class="col"><small>Need</small><b>' + (need == null ? '–' : need) + '</b></div>';
+  const ph = '<div class="agebox tile2 ph' + (pf[0] !== 'ok' ? ' hatched' : '') + '" data-state="' + pf[0] + '"><small>Phone</small><b>' + (st.phone_step_age_s == null ? '–' : mmss(st.phone_step_age_s + es)) + '</b><em>' + pf[1] + ' · last step</em></div>';
+  const wage = st.watch_age_s == null ? null : st.watch_age_s + es;
+  const wt = '<div class="wt' + (wf[0] !== 'ok' ? ' hatched' : '') + '" data-state="' + wf[0] + '"><small>Watch · since last finished block</small><div class="wtn"><b>' + (wage == null ? '–' : mmss(wage)) + '</b><em>' + (st.watch_last_block ? 'block ' + st.watch_last_block + '<br>' : '') + 'data ' + wf[1] + '</em></div>' + watchTimeline(st, es, wage) + '</div>';
+  PACE_ROW = { row: paceRow, sub: paceSub };
   $('pgBand').className = 'band3' + (risky ? ' risk' : '') + (go || inRun ? '' : ' idle');
-  $('pgBand').innerHTML = lv + mid + ag;
+  $('pgBand').innerHTML = '<div class="bcol">' + lv + ph + '</div>' + wt;
   // bar: 0 .. target, double height
   const base = inRun ? Math.max(0, target - 5 * rw.step) : 0, span = target - base;   // a high level shows only its last 5 steps of 100
   const f = Math.max(0, Math.min(100, (steps - base) / span * 100)), fc = inRun ? 'ok' : cls === 'good' ? 'ok' : cls === 'tight' ? 'warn' : cls === 'bad' ? 'bad' : 'ok';
@@ -730,7 +780,8 @@ function drawPg() {
   if (risky && reached) right = '≈ ' + target + ' reached?';
   if (over) right = 'waiting to confirm';
   $('pgBar').innerHTML = '<div class="pb"><div class="pb-clip"><div class="pb-fill ' + fc + '" style="width:' + f + '%"></div></div>' + ticks +
-    '<div class="pb-tx"><span class="chipx"><b>' + steps + '</b><small>' + (inRun ? 'steps in this run' : 'steps in ' + mmss(wins)) + '</small></span><span class="chipx r' + (risky ? ' unsure' : '') + '"><b>' + right + '</b></span></div></div>';
+    '<div class="pb-tx"><span class="chipx"><b>' + steps + '</b><small>' + (inRun ? 'steps in this run' : 'steps in ' + mmss(wins)) + '</small></span><span class="chipx c">' + PACE_ROW.row + '</span><span class="chipx r' + (risky ? ' unsure' : '') + '"><b>' + right + '</b></span></div></div>' +
+    '<div class="pace-m">' + PACE_ROW.row + '<span class="cap">' + PACE_ROW.sub + '</span></div>';
 }
 
 // Follow the walking (desktop only, this browser): centre the pace card when movement starts, go back to the top after it stops.

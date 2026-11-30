@@ -233,15 +233,15 @@ upload() {        # both queues in one request; the reply is the plan, and an al
 sync_watch() {    # ask Gadgetbridge to fetch the activity data from the watch (0x00000001 = activity)
   tcall timeout -k 2 15 am broadcast -a "$PKG.command.ACTIVITY_SYNC" -e dataTypesHex 0x00000001 "$PKG" > /dev/null 2>&1 < /dev/null
   [ "$TMS" -gt "${TM[1]}" ] && TM[1]=$TMS
-  syncs="${syncs:+$syncs,}$EPOCHSECONDS"
-  [ "${#syncs}" -gt 1100 ] && syncs=${syncs:(-1100)} && syncs=${syncs#*,}      # at most about 100 times
+  syncs="${syncs:+$syncs,}$EPOCHSECONDS"; sms="${sms:+$sms,}$TMS"; nsync=$(( ${nsync:-0} + 1 ))    # when, and how long (ms)
+  if [ "$nsync" -gt 100 ]; then syncs=$EPOCHSECONDS; sms=$TMS; nsync=1; fi   # the Pi was away a long time: keep it small
 }
 
 upload_watch() {  # export Gadgetbridge's database, send the rows the Pi does not have, and the sync times (study)
-  local settle left rows through r
+  local settle left rows through r snap dbst mk
   if [ "$sync_s" -gt 20 ]; then settle=15; else settle=4; fi              # time for the data to come from the watch
   left=$(( last_sync + settle - EPOCHSECONDS )); [ "$left" -gt 0 ] && sleep "$left"
-  : > "$MARK"                                                              # the export must be newer than this
+  : > "$MARK"; mk=$EPOCHSECONDS                                            # the export must be newer than this
   tcall timeout -k 2 15 am broadcast -a "$PKG.command.TRIGGER_EXPORT" "$PKG" > /dev/null 2>&1 < /dev/null
   [ "$TMS" -gt "${TM[1]}" ] && TM[1]=$TMS
   sleep 2
@@ -251,12 +251,18 @@ upload_watch() {  # export Gadgetbridge's database, send the rows the Pi does no
   rows=$(sqlite3 -readonly -separator ',' "$DB" \
     "select TIMESTAMP, STEPS from HUAWEI_ACTIVITY_SAMPLE where SOURCE=11 and STEPS>0 and TIMESTAMP>=$since order by TIMESTAMP" 2>>"$LOG" \
     | awk -F, 'NF==2 {printf "%s[%s,%s]", (n++?",":""), $1, $2}')
-  through=$(sqlite3 -readonly "$DB" "select coalesce(max(TIMESTAMP),0) from HUAWEI_ACTIVITY_SAMPLE" 2>>"$LOG")
+  # Sync study (same query cost as the old max(TIMESTAMP) one): the newest rows, zero-step rows included, so the Pi can
+  # see a minute that shows up empty or partly filled and is completed later; the first row's time is "through".
+  snap=$(sqlite3 -readonly -separator ',' "$DB" \
+    "select TIMESTAMP, coalesce(SOURCE,-1), coalesce(STEPS,-1) from HUAWEI_ACTIVITY_SAMPLE order by TIMESTAMP desc limit 6" 2>>"$LOG" \
+    | awk -F, 'NF==3 {printf "%s[%s,%s,%s]", (n++?",":""), $1, $2, $3}')
+  through=${snap#[}; through=${through%%,*}; [[ $through =~ ^[0-9]+$ ]] || through=0
+  dbst=$(stat -c '%Y,%s' "$DB" 2>/dev/null); [[ $dbst =~ ^[0-9]+,[0-9]+$ ]] || dbst=0,0   # export time and size
   if r=$(curl -fsS -m 15 --connect-timeout 4 -X POST -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
-         -d "{\"rows\":[$rows],\"through\":${through:-0},\"syncs\":[$syncs]}" "$PI/steps/watch" 2>&1); then
+         -d "{\"rows\":[$rows],\"through\":$through,\"syncs\":[$syncs],\"sms\":[$sms],\"snap\":[$snap],\"db\":[$mk,$dbst]}" "$PI/steps/watch" 2>&1); then
     pn "$r" since since
-    log "watch: sent rows since $since (data through ${through:-0}): ${r:0:160}"
-    syncs=
+    log "watch: sent rows since $since (data through $through): ${r:0:160}"
+    syncs=; sms=; nsync=0
   else
     log "watch: Pi not reachable, rows kept in Gadgetbridge's database: ${r:0:120}"
   fi
