@@ -1,6 +1,6 @@
 # Pi-hole: the 150-query limit, a missing blocklist and other findings
 
-> **Reading the query database:** since `database.DBinterval` is 300, `pihole-FTL.db` lags the live log by up to 5 minutes. For the last few minutes use `docker exec pihole grep "from <ip>" /var/log/pihole/pihole.log` or the web Query Log, which reads memory. Querying the database too early can wrongly show a device as silent.
+> **Reading the query database:** since `database.DBinterval` is 900 (raised from 300 on 26 Nov), `pihole-FTL.db` lags the live log by up to 15 minutes. For the last few minutes use `docker exec pihole grep "from <ip>" /var/log/pihole/pihole.log` or the web Query Log, which reads memory. Querying the database too early can wrongly show a device as silent.
 
 Checked 2026-11-20, read-only. Pi-hole Core v6.5, Web v6.6.1, FTL v6.8 (Core v6.6 and FTL v6.9 are available). Docker host networking, listening mode `LOCAL`, upstreams 8.8.8.8 and 8.8.4.4.
 
@@ -15,7 +15,7 @@ The same investigation found three more problems:
 > **Status on 2026-11-20, 21:15:**
 > - You re-assigned the blocklist to `Default`, so all devices are blocked again ([10-ad-blocking.md](10-ad-blocking.md)).
 > - The TV is unplugged for now, which pauses its retry storm until it reconnects.
-> - `database.DBinterval` is now 300.
+> - `database.DBinterval` was set to 300 here; it is 900 since 26 Nov.
 > - The web UI moved to port 8080 behind the `.lan` proxy ([07-services.md](07-services.md)).
 > - The rate limit and `dns-forward-max` are unchanged, and section 8 recommends values.
 
