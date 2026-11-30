@@ -2,7 +2,7 @@
 
 Gadgetbridge (Android) keeps a Huawei Watch Fit 3's data in a SQLite database. This folder holds a phone-side loop that keeps that database fresh and exports it, and a laptop-side panel that shows at a glance whether the export is working and whether new steps arrived.
 
-Custom watchfaces for the same watch, built without Huawei software, are in [watchface/](watchface/README.md).
+Custom watchfaces for the same watch, built without Huawei software, live in their own repo: [huawei-hwt-from-scratch](https://github.com/lclpsoz/huawei-hwt-from-scratch).
 
 Detecting a walk faster than the per-minute step data allows, including a volume + "Walk button" on the watch, is investigated (not built) in [walk-detection.md](walk-detection.md).
 
