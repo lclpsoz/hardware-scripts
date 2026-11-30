@@ -257,7 +257,11 @@
   .bcol .lv { flex: 1.3; min-height: 124px; grid-template-rows: 18px 1fr 18px; } .bcol .lv b { font-size: 74px; }
   .bcol .ph { flex: 1; min-height: 92px; padding: 8px 8px; grid-template-rows: 16px 1fr 16px; } .bcol .ph b { font-size: 44px; } .ph small { font-size: 13px; } .ph em { font-size: 13px; }
   .wt { --ac: var(--ok); border-radius: 24px; border: 2px solid var(--ac); background: color-mix(in srgb, var(--ac) 16%, var(--card)); padding: 12px 18px 10px; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 26px; min-height: 236px; min-width: 0; }
-  .wt[data-state="warn"] { --ac: var(--warn); } .wt[data-state="bad"] { --ac: var(--bad); }
+  .wt[data-state="warn"] { --ac: var(--warn); } .wt[data-state="warn2"] { --ac: #ff7043; animation: wtpulse 1.4s ease-in-out infinite; } .wt[data-state="bad"] { --ac: var(--bad); } .wt[data-state="stale"] { --ac: var(--muted); border-style: dashed; }
+  @keyframes wtpulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ac) 35%, transparent), 0 0 24px color-mix(in srgb, var(--ac) 40%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .wt[data-state="warn2"] { animation: none; } }
+  .wtag { font-size: 15px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; border-radius: 99px; padding: 3px 14px; background: var(--ac); color: #fff; white-space: nowrap; } .wtag.ok { background: transparent; border: 2px solid var(--ac); color: var(--ac); }
+  .tl-unk { position: absolute; top: 0; bottom: 0; right: 0; border-radius: 8px; border: 2px dashed color-mix(in srgb, var(--ac) 55%, transparent); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ac) 26%, transparent) 0 6px, transparent 6px 12px); display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 4px; font-size: 14px; font-weight: 700; color: var(--ac); }
   .wt > small { grid-column: 1 / -1; font-size: 15px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ac); text-align: center; }
   .wtn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; color: var(--ac); }
   .wtn b { font-size: 84px; line-height: 1; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
@@ -266,9 +270,7 @@
   .tl-c { position: absolute; left: 0; right: 0; top: 0; bottom: 24px; overflow: hidden; }
   .tl-ax { position: absolute; left: 0; right: 0; bottom: 24px; height: 2px; background: color-mix(in srgb, var(--ac) 40%, transparent); }
   .tl-b { position: absolute; bottom: 0; border-radius: 8px; background: var(--ac); display: flex; justify-content: center; align-items: flex-start; }
-  .tl-b.open { background: repeating-linear-gradient(135deg, var(--ac) 0 4px, transparent 4px 8px); border: 2px dashed var(--ac); }
-  .tl-b span { font-weight: 800; font-variant-numeric: tabular-nums; font-size: clamp(14px, 6.2cqw, 56px); line-height: 1; padding-top: 5px; color: #fff; }
-  .tl-b.open span { color: var(--text); background: color-mix(in srgb, var(--card) 85%, transparent); border-radius: 6px; padding: 2px 5px; margin-top: 4px; }
+  .tl-b span { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: calc(clamp(14px, 6.2cqw, 56px) * var(--k, 1)); line-height: 1; padding-top: 5px; color: #fff; }
   .tl-z { position: absolute; bottom: 32px; transform: translateX(-50%); font-size: clamp(10px, 3.6cqw, 30px); font-weight: 700; color: var(--ac); opacity: .45; }
   .tl-k { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 12px; color: var(--ac); opacity: .85; white-space: nowrap; }
   .tl-now { position: absolute; right: 0; top: 0; bottom: 20px; border-left: 2px solid var(--bad); } .tl-now::after { content: "now"; position: absolute; bottom: -19px; right: 0; font-size: 12px; font-weight: 700; color: var(--bad); }
@@ -697,20 +699,24 @@ $('pzGo').onclick = async () => {
 const PG = { st: null, t0: 0, conf: -1, html: '' };
 function renderPace(st) { if (st !== PG.st) { PG.st = st; PG.t0 = Date.now(); } drawPg(); }   // a re-render of the same data keeps the live counters running
 setInterval(() => { if (PG.st) drawPg(); }, 1000);
+let WALK_T0 = 0;
 let PACE_ROW = { row: '', sub: '' };
 // the watch timeline: the last watch_tl_s seconds up to now, one bar per whole-minute block (solid = finished, dashed = the newest minute, which may still grow)
-function watchTimeline(st, es, wage) {
-  const W = st.watch_tl_s || 510, bl = st.watch_blocks || [], x = ago => ((W - ago) / W * 100);   // ago = seconds before now
+function watchTimeline(st, es, wage, lag, ws) {
+  const W = st.watch_tl_s || 510, bl = st.watch_blocks || [], x = ago => ((W - ago) / W * 100), full = 60 / W * 100;   // ago = seconds before now
   const top = Math.max(10, ...bl.map(b => b[1])), area = 90;
   let h = '<div class="tl-ax"></div><div class="tl-c">', k = '';
-  for (const [age0, n, open, lab] of bl) {
+  for (const [age0, n, lab] of bl) {                       // every block is final: a count, or a faint 0
     const a0 = age0 + es, left = x(a0), right = x(Math.max(0, a0 - 60));
     if (right <= 0) continue;
-    const l = Math.max(0, left), w = Math.min(100, right) - l;
-    if (!n) { if (!open) h += '<div class="tl-z" style="left:calc(' + (l + w / 2) + '% )">0</div>'; }
-    else h += '<div class="tl-b' + (open ? ' open' : '') + '" style="left:' + l + '%;width:calc(' + w + '% - 4px);height:' + (30 + n / top * (area - 30)) + '%"><span>' + n + '</span></div>';
+    const l = Math.max(0, left), w = Math.min(100, right) - l, frac = w / full;   // a bar leaving on the left fades out, its number hidden
+    if (w <= 0) continue;
+    if (!n) { if (frac > .9) h += '<div class="tl-z" style="left:' + (l + w / 2) + '%">0</div>'; }
+    else h += '<div class="tl-b" style="left:' + l + '%;width:calc(' + w + '% - 4px);height:' + (30 + n / top * (area - 30)) + '%;opacity:' + Math.min(1, frac * 1.2).toFixed(2) + ';--k:' + (String(n).length >= 3 ? .68 : 1) + '">' + (frac > .9 ? '<span>' + n + '</span>' : '') + '</div>';
     if (left >= 0 && left <= 100) k += '<span class="tl-k" style="left:' + left + '%">:' + lab.slice(3) + '</span>';
   }
+  // the time after the newest final minute: not handed over yet
+  if (lag != null) h += '<div class="tl-unk" style="left:' + x(lag) + '%">' + (ws >= 1 ? 'waiting for the watch' : '') + '</div>';
   h += '</div>' + k + '<div class="tl-now"></div>';
   if (wage != null) { const from = Math.max(0, x(wage)); h += '<div class="tl-br" style="left:' + from + '%;right:0"></div><div class="tl-bl" style="left:' + (from + (100 - from) / 2) + '%">' + mmss(wage) + '</div>'; }
   return '<div class="tl">' + h + '</div>';
@@ -761,12 +767,22 @@ function drawPg() {
   const you = pace == null ? null : Math.round(pace), d = need == null || you == null ? null : need - you;
   const col = d == null ? '' : d > 0 ? 'bad' : 'ok';
   const chip = d == null ? '–' : d > 0 ? '▲ +' + d : '✓ ' + (-d);
-  const pf = fr(st.last_sample_age_s == null ? null : st.last_sample_age_s + es), wf = fr(st.watch && st.watch.upload_age_s != null ? st.watch.upload_age_s + es : null);
+  const pf = fr(st.last_sample_age_s == null ? null : st.last_sample_age_s + es);
   const paceSub = 'steps/min' + (inRun ? '' : ' · ' + mmss(wins) + ' window');
   const paceRow = '<div class="col"><small>You</small><b class="' + col + '">' + (you == null ? '–' : you) + '</b></div><div class="dchip ' + col + '">' + chip + '</div><div class="col"><small>Need</small><b>' + (need == null ? '–' : need) + '</b></div>';
   const ph = '<div class="agebox tile2 ph' + (pf[0] !== 'ok' ? ' hatched' : '') + '" data-state="' + pf[0] + '"><small>Phone</small><b>' + (st.phone_step_age_s == null ? '–' : mmss(st.phone_step_age_s + es)) + '</b><em>' + pf[1] + ' · last step</em></div>';
   const wage = st.watch_age_s == null ? null : st.watch_age_s + es;
-  const wt = '<div class="wt' + (wf[0] !== 'ok' ? ' hatched' : '') + '" data-state="' + wf[0] + '"><small>Watch · since last finished block</small><div class="wtn"><b>' + (wage == null ? '–' : mmss(wage)) + '</b><em>' + (st.watch_last_block ? 'block ' + st.watch_last_block + '<br>' : '') + 'data ' + wf[1] + '</em></div>' + watchTimeline(st, es, wage) + '</div>';
+  // how far behind the watch is: now minus the end of its newest final minute (a minute arrives whole after it ends, so there is no partial block)
+  const lag = st.watch_lag_s == null ? null : st.watch_lag_s + es, GR = 75;
+  // The watch is expected every walk_sync_s during a Walk, but only every watch_every_s otherwise, so the limits differ.
+  // At the start of a Walk the lag is still the idle one, so it is counted from the press until the watch has caught up.
+  const inWalk = !!(st.walk && st.walk.active), E = (settings && settings.watch_every_s) || 300;
+  if (inWalk) { if (!WALK_T0) WALK_T0 = Date.now(); } else WALK_T0 = 0;
+  const slag = lag == null ? null : inWalk ? Math.min(lag, (Date.now() - WALK_T0) / 1000 + GR) : lag;
+  const lim = inWalk ? [GR, 150, 300, 900] : [E + GR, 2 * E, 3 * E, 6 * E];
+  const ws = slag == null ? 4 : slag < lim[0] ? 0 : slag < lim[1] ? 1 : slag < lim[2] ? 2 : slag < lim[3] ? 3 : 4;
+  const wtag = slag == null ? 'no data from the watch' : ws === 0 ? 'on time' : '+' + mmss(slag - lim[0]) + ' ' + (ws === 4 ? 'no news' : ws === 3 ? 'very late' : 'late');
+  const wt = '<div class="wt' + (ws === 3 ? ' hatched' : '') + '" data-state="' + ['ok', 'warn', 'warn2', 'bad', 'stale'][ws] + '"><small>Watch · since last block with steps</small><div class="wtn"><b>' + (wage == null ? '–' : mmss(wage)) + '</b><span class="wtag' + (ws === 0 ? ' ok' : '') + '">' + wtag + '</span><em>' + (st.watch_last_block ? 'block ' + st.watch_last_block : '') + '</em></div>' + watchTimeline(st, es, wage, lag, ws) + '</div>';
   PACE_ROW = { row: paceRow, sub: paceSub };
   $('pgBand').className = 'band3' + (risky ? ' risk' : '') + (go || inRun ? '' : ' idle');
   $('pgBand').innerHTML = '<div class="bcol">' + lv + ph + '</div>' + wt;

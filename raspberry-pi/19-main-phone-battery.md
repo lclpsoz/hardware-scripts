@@ -134,9 +134,13 @@ First look, 35 Walk-mode uploads and 135 syncs: only 15 uploads brought new step
 
 Still not visible from Termux: which single sync brought the data (the database is read only at upload), and Gadgetbridge's own CPU and Bluetooth cost.
 
+### Walk mode aligned to the minute (built 30 Nov)
+
+Decided with the owner: sync once a few seconds after each minute ends and check that minute; 0 counts as final (the newest-rows logging stays to catch a change); retry 5, 10 and 20 s after the first try in a Walk, 30 s at the normal pace; slow down after 3 unanswered syncs. The first-try delay is an experiment (1, 3, 5, 8 s in turn, every try logged) to find the shortest one that works. A retry starts only after the previous try ends (about 7 s with the 4 s wait and the export), so the planned +5 s retry runs at about +7 s. The Pi now answers the held request on time (it checked every 2 s, so the phone could wake up to 2 s late). Tested on the laptop with a fake Gadgetbridge that hands over a minute 3 s after its end: tries at 3 and 5 s found the minute at once, a try at 1 s missed and its retry found it; with no answer, 3 syncs in a row led to the slower pace. One test mistake worth remembering: a loop started with a relative path was not matched by the kill pattern and kept running next to the next test. Deployed on the Pi 30 Nov 12:10 (backups `.bak-aligned`); it runs on the phone once the install line is re-run.
+
 ## Open questions and next steps
 
 - **After a few nights with little use**, compare base, sensor5, nolock and idle-nolock in `/api/exp`, then choose the day's pace: wake-lock or not, and whether to read the step counter every minute or only at each 5-minute upload.
-- **Watch sync interval:** decide from `watch_ups.jsonl`, `watch_rows.jsonl` and the late-export count.
+- **First-try delay:** after some Walks, read the `at` tries in `watch_ups.jsonl` and keep the shortest delay that finds the minute on the first try, then drop the others.
 - **Termux:API's own cost:** watch the call times and leftovers. A direct number needs Android's per-app counters (`dumpsys batterystats`), which needs a one-time adb grant from the laptop.
 - **Why the phone stays awake** with the wake-lock released: not known yet.

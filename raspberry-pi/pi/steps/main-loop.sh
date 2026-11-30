@@ -77,7 +77,7 @@ pn() { local re="\"$2\": *(-?[0-9]+)"; [[ $1 =~ $re ]] && printf -v "$3" '%s' "$
 pt() { local re="\"$2\": *\"([^\"]*)\""; [[ $1 =~ $re ]] && printf -v "$3" '%s' "${BASH_REMATCH[1]}"; }
 
 defaults() {      # the day's pace until the Pi says otherwise (also when it has not answered for an hour)
-  up_s=300; sample_s=60; sync_s=300; wup_s=300; batt_s=600; poll_s=0; want_lock=1; newlabel=
+  up_s=300; sample_s=60; sync_s=300; batt_s=600; poll_s=0; want_lock=1; newlabel=
 }
 defaults
 label=; have_lock=; sig=; since=0; plan_at=0; syncs=; sl=0; nw=0
@@ -113,14 +113,14 @@ procs() {         # LO and AP from /proc (only this Android user's processes are
   LO=$n
 }
 cpu() { local f; read -r -a f < /proc/$$/stat; ticks=$(( f[13] + f[14] + f[15] + f[16] )); }
-job() { local _ji=$1 _ja; shift; cpu; _ja=$ticks; "$@"; cpu; CJ[_ji]=$(( CJ[_ji] + ticks - _ja )); }   # _-names: the jobs see these (bash scoping)
-last_samp=0; last_batt=0; last_up=0; last_sync=0; last_wup=0
+job() { local _ji=$1 _ja _jr; shift; cpu; _ja=$ticks; "$@"; _jr=$?; cpu; CJ[_ji]=$(( CJ[_ji] + ticks - _ja )); return "$_jr"; }   # _-names: the jobs see these (bash scoping)
+last_samp=0; last_batt=0; last_up=0
 
 apply_plan() {    # $1 = a reply of the Pi that holds a plan (it has "sig"); returns 1 if it does not
   local s=
   pt "$1" sig s || return 1
   sig=$s; plan_at=$EPOCHSECONDS
-  pn "$1" next_s up_s; pn "$1" sample_s sample_s; pn "$1" sync_s sync_s; pn "$1" wup_s wup_s
+  pn "$1" next_s up_s; pn "$1" sample_s sample_s; pn "$1" sync_s sync_s
   pn "$1" batt_s batt_s; pn "$1" poll_s poll_s; pn "$1" lock want_lock; pn "$1" since since
   newlabel=; pt "$1" exp newlabel
   return 0
@@ -237,34 +237,73 @@ sync_watch() {    # ask Gadgetbridge to fetch the activity data from the watch (
   if [ "$nsync" -gt 100 ]; then syncs=$EPOCHSECONDS; sms=$TMS; nsync=1; fi   # the Pi was away a long time: keep it small
 }
 
-upload_watch() {  # export Gadgetbridge's database, send the rows the Pi does not have, and the sync times (study)
-  local settle left rows through r snap dbst mk
-  if [ "$sync_s" -gt 20 ]; then settle=15; else settle=4; fi              # time for the data to come from the watch
-  left=$(( last_sync + settle - EPOCHSECONDS )); [ "$left" -gt 0 ] && sleep "$left"
+# ---- the watch, aligned to the minute (from 2026-11-30, see raspberry-pi/19-main-phone-battery.md)
+# The watch hands over a minute's steps once, whole, a few seconds after the minute ends; a running minute only has
+# an empty row. So instead of syncing every 8 s, the loop syncs once just after a minute ends and checks that minute:
+#   a value (0 included) -> done, upload, wait for the next aligned minute
+#   still only the empty row -> try again 5, 10 and 20 s after the first try (in a Walk) or 30 s after it (normally)
+# Every minute in a Walk (the Pi's sync_s under 60 s), else every sync_s/60 minutes. How long after the minute's end
+# to try first is an experiment: 1, 3, 5 or 8 s in turn, and every attempt is logged (att) for the Pi. When 3 aligned
+# syncs in a row get no answer from the watch (not even the running minute's empty row), the loop syncs only every
+# 5 minutes (every 15 at the normal pace) until it answers again.
+OFFS=(1 3 5 8); WSETTLE=4
+wnext=0; wpace=; wtry=0; wmin=0; wfirst=0; wans=0; wmiss=0; att=; natt=0
+plan_watch() {    # the next aligned try: after the end of the next minute that is a multiple of the interval
+  local every=$(( sync_s < 60 ? 1 : (sync_s + 30) / 60 )) m
+  [ "$wmiss" -ge 3 ] && every=$(( every < 5 ? 5 : every * 3 ))
+  m=$(( EPOCHSECONDS / 60 + 1 )); m=$(( (m + every - 1) / every * every ))     # minute boundary, counted in minutes
+  wmin=$(( m * 60 - 60 )); wfirst=$(( m * 60 + ${OFFS[$(( m % ${#OFFS[@]} ))]} )); wnext=$wfirst; wtry=0; wans=0
+}
+export_read() {   # export Gadgetbridge's database and read it: rows (steps since the Pi's watermark), snap, through, dbst
   : > "$MARK"; mk=$EPOCHSECONDS                                            # the export must be newer than this
   tcall timeout -k 2 15 am broadcast -a "$PKG.command.TRIGGER_EXPORT" "$PKG" > /dev/null 2>&1 < /dev/null
   [ "$TMS" -gt "${TM[1]}" ] && TM[1]=$TMS
   sleep 2
-  if [ ! -f "$DB" ]; then log "no database at $DB (set Gadgetbridge's automatic export)"; return; fi
+  rows=; snap=; through=0; dbst=0,0
+  if [ ! -f "$DB" ]; then log "no database at $DB (set Gadgetbridge's automatic export)"; return 1; fi
   [ "$MARK" -nt "$DB" ] && TM[3]=$(( TM[3] + 1 ))                         # the export is older than the request: data may be late
-  if [ "$since" -le 0 ]; then log "watch: no plan from the Pi yet, rows wait"; return; fi
-  rows=$(sqlite3 -readonly -separator ',' "$DB" \
+  [ "$since" -gt 0 ] && rows=$(sqlite3 -readonly -separator ',' "$DB" \
     "select TIMESTAMP, STEPS from HUAWEI_ACTIVITY_SAMPLE where SOURCE=11 and STEPS>0 and TIMESTAMP>=$since order by TIMESTAMP" 2>>"$LOG" \
     | awk -F, 'NF==2 {printf "%s[%s,%s]", (n++?",":""), $1, $2}')
-  # Sync study (same query cost as the old max(TIMESTAMP) one): the newest rows, zero-step rows included, so the Pi can
-  # see a minute that shows up empty or partly filled and is completed later; the first row's time is "through".
+  # the newest rows, empty and zero-step ones included (sync study: a minute changing after it arrived would show here);
+  # the first row's time is "through"
   snap=$(sqlite3 -readonly -separator ',' "$DB" \
-    "select TIMESTAMP, coalesce(SOURCE,-1), coalesce(STEPS,-1) from HUAWEI_ACTIVITY_SAMPLE order by TIMESTAMP desc limit 6" 2>>"$LOG" \
+    "select TIMESTAMP, coalesce(SOURCE,-1), coalesce(STEPS,-1) from HUAWEI_ACTIVITY_SAMPLE order by TIMESTAMP desc limit 10" 2>>"$LOG" \
     | awk -F, 'NF==3 {printf "%s[%s,%s,%s]", (n++?",":""), $1, $2, $3}')
   through=${snap#[}; through=${through%%,*}; [[ $through =~ ^[0-9]+$ ]] || through=0
   dbst=$(stat -c '%Y,%s' "$DB" 2>/dev/null); [[ $dbst =~ ^[0-9]+,[0-9]+$ ]] || dbst=0,0   # export time and size
+  return 0
+}
+send_watch() {    # the rows the Pi does not have, and the study fields
+  local r
+  if [ "$since" -le 0 ]; then log "watch: no plan from the Pi yet, rows wait"; return; fi
   if r=$(curl -fsS -m 15 --connect-timeout 4 -X POST -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
-         -d "{\"rows\":[$rows],\"through\":$through,\"syncs\":[$syncs],\"sms\":[$sms],\"snap\":[$snap],\"db\":[$mk,$dbst]}" "$PI/steps/watch" 2>&1); then
+         -d "{\"rows\":[$rows],\"through\":$through,\"syncs\":[$syncs],\"sms\":[$sms],\"snap\":[$snap],\"db\":[$mk,$dbst],\"att\":[$att]}" "$PI/steps/watch" 2>&1); then
     pn "$r" since since
     log "watch: sent rows since $since (data through $through): ${r:0:160}"
-    syncs=; sms=; nsync=0
+    syncs=; sms=; nsync=0; att=; natt=0
   else
     log "watch: Pi not reachable, rows kept in Gadgetbridge's database: ${r:0:120}"
+  fi
+}
+watch_try() {     # one aligned try: sync, give the data time to come, export, look for the minute that just ended
+  local t0=$EPOCHSECONDS found=0 ans=0 walk=$(( sync_s < 60 )) gaps
+  job 3 sync_watch
+  sleep "$WSETTLE"
+  if job 4 export_read; then
+    [[ $snap =~ \[$wmin,11,[0-9]+\] ]] && found=1                           # a value, 0 included (an empty row is -1)
+    [ "$through" -ge $(( t0 / 60 * 60 )) ] && ans=1                         # the running minute's row came: the watch answered
+  fi
+  wtry=$(( wtry + 1 )); [ "$ans" = 1 ] && wans=1
+  att="${att:+$att,}[$wmin,$(( t0 - wmin - 60 )),$wtry,$found,$ans]"; natt=$(( natt + 1 ))
+  [ "$natt" -gt 60 ] && { att=; natt=0; }                                  # the Pi was away a long time
+  if [ "$walk" = 1 ]; then gaps=(5 10 20); else gaps=(30); fi
+  if [ "$found" = 1 ] || [ "$wtry" -gt "${#gaps[@]}" ]; then
+    job 4 send_watch
+    if [ "$wans" = 1 ]; then wmiss=0; else wmiss=$(( wmiss + 1 )); [ "$wmiss" = 3 ] && log "watch: no answer 3 times, syncing less often"; fi
+    plan_watch
+  else
+    wnext=$(( wfirst + ${gaps[$(( wtry - 1 ))]} ))                         # not there yet: try again soon
   fi
 }
 
@@ -316,19 +355,21 @@ while :; do
     [ "$batt_s" -gt 0 ] && [ "$last_batt" -gt 0 ] && { sleep 1; job 1 batt; }
   fi
   set_lock
-  due "$last_sync" "$sync_s" && { job 3 sync_watch; last_sync=$now; }
+  if [ "$sync_s" -gt 0 ]; then                                             # the watch first, on time
+    [ "$wpace" != "$sync_s" ] && { wpace=$sync_s; plan_watch; }            # a Walk started or ended: plan anew
+    [ "$EPOCHSECONDS" -ge "$wnext" ] && watch_try
+  else wpace=; fi
   due "$last_samp" "$sample_s" && { job 0 sample; last_samp=$now; }
   due "$last_batt" "$batt_s" && { job 1 batt; last_batt=$now; }
   due "$last_up" "$up_s" && { job 2 upload; last_up=$now; }
-  [ "$sync_s" -gt 0 ] && due "$last_wup" "$wup_s" && { job 4 upload_watch; last_wup=$now; }
   # an upload brought a new experiment hour or wake-lock: apply it now (nothing else is due again yet)
   { [ "$newlabel" != "$label" ] || [ "$want_lock" != "$have_lock" ]; } && continue
   next=900
-  for p in "$last_sync:$sync_s" "$last_samp:$sample_s" "$last_batt:$batt_s" "$last_up:$up_s"; do
+  for p in "$last_samp:$sample_s" "$last_batt:$batt_s" "$last_up:$up_s"; do
     i=${p#*:}; [ "$i" -gt 0 ] || continue
     w=$(( ${p%:*} + i - EPOCHSECONDS )); [ "$w" -lt "$next" ] && next=$w
   done
-  [ "$sync_s" -gt 0 ] && [ "$wup_s" -gt 0 ] && { w=$(( last_wup + wup_s - EPOCHSECONDS )); [ "$w" -lt "$next" ] && next=$w; }
+  [ "$sync_s" -gt 0 ] && { w=$(( wnext - EPOCHSECONDS )); [ "$w" -lt "$next" ] && next=$w; }
   [ "$next" -lt 1 ] && next=1
   job 5 wait_for "$next"
 done
