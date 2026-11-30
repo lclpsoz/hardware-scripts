@@ -36,7 +36,7 @@
           border: 1px solid var(--line); color: var(--muted); }
   .pill.watching { color: var(--ok); border-color: var(--ok); }
   .pill.snoozed, .pill.quiet { color: var(--accent); border-color: var(--accent); }
-  .pill.away { color: var(--away); border-color: var(--away); background: var(--awaybg); font-weight: 600; }
+  .pill.paused, .pill.away { color: var(--away); border-color: var(--away); background: var(--awaybg); font-weight: 600; }
   .pill.no-data, .pill.off { color: var(--warn); border-color: var(--warn); }
   .away-banner { display: flex; gap: 12px; align-items: center; margin: 0 0 14px; padding: 12px 14px; border-radius: 10px;
                  background: var(--awaybg); border: 1px solid var(--away); border-left-width: 6px; color: var(--text); }
@@ -56,6 +56,7 @@
   button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line);
            background: var(--card); color: var(--text); cursor: pointer; }
   button:hover, button:focus-visible { border-color: var(--accent); outline: none; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   input[type=number], input[type=time], input[type=password], input[type=text] {
     font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
@@ -112,6 +113,7 @@
   .pg-in .l { line-height: 1.15; } .pg-in b { display: block; font-size: 17px; } .pg-in small { display: block; font-size: 11px; color: var(--muted); }
   .pg-in .r { font-size: 17px; font-weight: 700; }
   @media (max-width: 560px) { .pg-side { grid-template-columns: 1fr; } }
+  .pg-clip { position: absolute; inset: 0; border-radius: 32px; overflow: hidden; }   /* the fill follows the bar's round ends, so a tiny fill no longer sticks out */
   .pg-fill { position: absolute; inset: 0 auto 0 0; border-radius: 32px; background: var(--accent); transition: width .7s cubic-bezier(.3,.8,.3,1); overflow: hidden; }
   .pg-fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.4) 50%, transparent 70%); background-size: 220% 100%; animation: pgshine 2.2s linear infinite; }
   .pg-proj { position: absolute; top: 14px; bottom: 14px; border-radius: 0 18px 18px 0; transition: left .7s, width .7s; opacity: .8;
@@ -144,6 +146,10 @@
   @media (prefers-reduced-motion: reduce) { .pg, .pg *, body.party main .card, body.party::after { animation: none !important; transition: none !important; } }
   #snz { gap: 5px; flex-wrap: nowrap; }
   #snz button { padding: 3px 9px; font-size: 13px; border-radius: 7px; white-space: nowrap; }
+  .snzw { position: relative; display: inline-block; }
+  .snzm { position: absolute; top: calc(100% + 4px); right: 0; z-index: 25; display: flex; flex-direction: column; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+  .snzm { min-width: 230px; align-items: stretch; } .snzm button { width: 100%; text-align: left; white-space: nowrap; }
+  .snzh { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 6px 6px 0; max-width: 230px; white-space: normal; }
   #snz .snzl { color: var(--muted); font-size: 13px; margin-right: 2px; }
   .srow { display: grid; grid-template-columns: 7.5em 1fr 5em; align-items: center; gap: 10px; margin: 6px 0; font-size: 14px; }
   .sbar { height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden; }
@@ -195,7 +201,7 @@
   .topgrid > #heroCard { margin: 0; display: flex; flex-direction: column; }
   #heroCard .bar { margin-top: auto; }
   #heroCard .hero { margin-bottom: 14px; }
-  .today { display: grid; grid-template-rows: repeat(3, 1fr); gap: 8px; }
+  .today { display: grid; grid-template-rows: repeat(4, 1fr); gap: 8px; }
   .tchip { display: flex; align-items: center; gap: 9px; border-radius: 10px; padding: 3px 12px 3px 6px; min-width: 0; background: color-mix(in srgb, var(--c) 11%, var(--card)); border: 1px solid var(--line); }
   .tchip > div:last-child { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
   .tchip .ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c); flex: none; }
@@ -204,8 +210,69 @@
   .tchip .v { font-size: 17px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .tchip .n { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .srcbox { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
-  @media (max-width: 640px) { .topgrid { grid-template-columns: 1fr; } #heroCard .bar { margin-top: 10px; } .today { grid-template-rows: none; grid-template-columns: repeat(3, auto); justify-content: start; } .tchip .n { white-space: normal; } }
+  .topgrid > * { min-width: 0; }
+  @media (max-width: 640px) {
+    .topgrid { grid-template-columns: minmax(0, 1fr); }
+    #heroCard .bar { margin-top: 10px; }
+    #heroCard .hero { margin-bottom: 10px; }
+    #snz { flex-wrap: wrap; margin-left: 0 !important; width: 100%; justify-content: flex-start !important; }
+    .today { grid-template-rows: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .tchip { flex-direction: column; align-items: flex-start; gap: 3px; padding: 6px 8px; }
+    .tchip > div:last-child { flex-direction: column; align-items: flex-start; gap: 0; }
+    .tchip .n { white-space: normal; line-height: 1.2; }
+  }
 
+  /* pause bank: slider panel, frozen clock, welcome-back banner, run bar ticks */
+  .pausebox { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .pausebox input[type=range] { width: 100%; accent-color: var(--accent); }
+  .froz .big, .froz #sit { color: var(--away); }
+  .frozbar { height: 12px; border-radius: 6px; background: var(--line); overflow: hidden; margin: 6px 0 18px; }
+  .frozbar i { display: block; height: 100%; background: var(--away); transition: width 1s linear; }
+  .banner { display: flex; gap: 12px; align-items: center; margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--ok) 14%, var(--card)); border: 1px solid var(--ok); border-left-width: 6px; }
+  .banner .ic { font-size: 24px; line-height: 1; } .banner b { color: var(--ok); } .banner button { margin-left: auto; }
+  .pg-tick { position: absolute; top: -4px; bottom: -4px; z-index: 3; width: 2px; background: var(--text); opacity: .7; border-radius: 1px; }
+  .pg-tick span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 700; color: var(--ok); white-space: nowrap; }
+  .pg-tick.next span { color: var(--muted); font-weight: 600; }
+  /* level band (Level | you · gap · need | last update) and the double-height bar */
+  .pg .vd { font-size: 22px; } .pg .sc { font-size: 13px; margin: 2px 0 10px; }
+  .band3 { display: grid; grid-template-columns: 200px minmax(0, 1fr) 240px; gap: 12px; margin-bottom: 26px; }
+  .band3.idle { opacity: .6; }
+  .lv, .mid, .tile2 { border-radius: 24px; min-height: 176px; text-align: center; line-height: 1; padding: 12px 10px 12px; min-width: 0; display: grid; grid-template-rows: 20px 1fr 20px; align-items: center; justify-items: center; row-gap: 4px; }
+  .lv { color: #fff; } .lv.ok { background: var(--ok); } .lv.bad { background: var(--bad); } .lv.off { background: var(--wait); }
+  .lv small, .mid small, .tile2 small { font-size: 15px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+  .lv b, .tile2 b { font-size: 96px; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+  .lv em, .tile2 em, .mid em { font-style: normal; font-size: 15px; font-weight: 700; }
+  .lv em { opacity: .92; }
+  .mid { background: var(--card); border: 2px solid var(--line); grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 10px; }
+  .mid small { color: var(--muted); } .mid em { color: var(--muted); }
+  .mid .l1 { grid-area: 1 / 1; } .mid .l3 { grid-area: 1 / 3; } .mid .n1 { grid-area: 2 / 1; } .mid .dc { grid-area: 2 / 2; } .mid .n3 { grid-area: 2 / 3; } .mid .em { grid-area: 3 / 1 / 4 / 4; }
+  .mid b { font-size: 76px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .mid b.ok { color: var(--ok); } .mid b.bad { color: var(--bad); }
+  .dchip { font-size: 28px; font-weight: 800; border-radius: 14px; padding: 4px 12px; border: 3px solid currentColor; color: var(--muted); white-space: nowrap; } .dchip.bad { color: var(--bad); } .dchip.ok { color: var(--ok); }
+  .agebox { --ac: var(--ok); } .agebox[data-state="warn"] { --ac: var(--warn); } .agebox[data-state="bad"] { --ac: var(--bad); }
+  .tile2 { background: color-mix(in srgb, var(--ac) 16%, var(--card)); border: 2px solid var(--ac); } .tile2 small, .tile2 em { color: var(--ac); } .tile2 b { color: var(--ac); letter-spacing: -.03em; }
+  .hatched { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ac) 28%, transparent) 0 9px, transparent 9px 18px) !important; }
+  .band3.risk { outline: 3px solid var(--warn); outline-offset: 4px; border-radius: 26px; }
+  .stamp { margin: 0 0 12px; padding: 10px 16px; border-radius: 12px; font-weight: 800; font-size: 20px; letter-spacing: .02em; color: #1d1d1b; background: repeating-linear-gradient(135deg, #ffb300 0 16px, #ffd54f 16px 32px); text-align: center; }
+  .pb { position: relative; height: 128px; border-radius: 64px; background: var(--line); margin-top: 8px; }
+  .pb-clip { position: absolute; inset: 0; border-radius: 64px; overflow: hidden; }
+  .pb-fill { position: absolute; inset: 0 auto 0 0; background: var(--accent); transition: width .7s cubic-bezier(.3,.8,.3,1); } .pb-fill.ok { background: var(--ok); } .pb-fill.warn { background: var(--warn); } .pb-fill.bad { background: var(--bad); }
+  .pb-fill::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.4) 50%, transparent 70%); background-size: 220% 100%; animation: pgshine 2.2s linear infinite; }
+  .pb-tick { position: absolute; top: -4px; bottom: -4px; width: 3px; background: var(--text); border-radius: 2px; z-index: 1; }
+  .pb-tick span { position: absolute; top: -20px; left: 50%; transform: translateX(-50%); font-size: 13px; font-weight: 700; color: var(--ok); white-space: nowrap; }
+  .pb-tick.end span { color: var(--muted); right: -2px; left: auto; transform: none; }
+  .pb-tx { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 18px; z-index: 2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .chipx { background: color-mix(in srgb, var(--card) 90%, transparent); border-radius: 36px; padding: 6px 18px; line-height: 1.05; } .chipx b { display: block; font-size: 52px; font-weight: 800; letter-spacing: -.02em; } .chipx small { font-size: 13px; color: var(--muted); }
+  .chipx.r b { font-size: 40px; } .chipx.unsure { outline: 3px dashed var(--warn); outline-offset: -3px; }
+  @media (max-width: 760px) { .band3 { grid-template-columns: 1fr 1fr; } .lv { order: 1; } .tile2 { order: 2; } .mid { order: 3; grid-column: span 2; } .lv, .mid, .tile2 { min-height: 150px; } .tile2 b, .lv b { font-size: 70px; } .mid b { font-size: 60px; } .dchip { font-size: 22px; padding: 2px 8px; } .chipx { padding: 6px 12px; } .chipx b { font-size: 34px; } .chipx.r b { font-size: 21px; } .pb-tx { padding: 0 8px; gap: 4px; } .pb-tick span { font-size: 11px; } }
+  /* tall sitting bar with the level names and minutes in big type */
+  #heroCard .bar { height: 56px; border-radius: 28px; margin: auto 0 66px; }
+  #heroCard .fill { border-radius: 28px; }
+  #heroCard .mark { top: -6px; bottom: -6px; height: auto; width: 3px; background: var(--text); opacity: .75; border-radius: 2px; }
+  #heroCard .mark span { top: calc(100% + 12px); font-size: 22px; font-weight: 700; color: var(--text); line-height: 1.15; text-align: center; }
+  #heroCard .mark span small { display: block; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  #heroCard .mutedband { top: 0; bottom: 0; height: auto; border-radius: 4px; }
+  @media (max-width: 640px) { #heroCard .bar { height: 40px; border-radius: 20px; margin: 12px 0 58px; } #heroCard .fill { border-radius: 20px; } #heroCard .mark span { font-size: 17px; } #heroCard .mark span small { display: none; } }
   .hidden { display: none; }
   .scroll { overflow-x: auto; }
   td.bt, th.bt { width: 30%; }
@@ -262,6 +329,7 @@
   </div>
 
   <div id="app" class="hidden">
+    <div class="banner hidden" id="welcome"><div class="ic">🏠</div><div><b id="welTitle"></b><div class="hint" id="welText" style="margin:2px 0 0"></div></div><button id="welOk">OK</button></div>
     <div class="topgrid">
     <div class="card" id="heroCard">
       <div id="awayBanner" class="away-banner hidden">
@@ -275,11 +343,17 @@
         <div class="row" id="snz" style="margin:0 0 0 auto;align-self:flex-start;justify-content:flex-end"></div>
       </div>
       <div class="bar" id="bar"><div class="fill" id="fill"></div></div>
+      <div class="pausebox hidden" id="pauseBox">
+        <div class="row" style="justify-content:space-between;margin:0"><span class="hint" style="margin:0">How long to pause the sitting clock?</span><b id="pzLabel">15 min</b></div>
+        <input type="range" id="pzRange" min="1" max="24" value="15" aria-label="Minutes to pause">
+        <div class="row" style="justify-content:space-between"><span class="hint" id="pzMax">bank: 24 min</span><span class="row" style="margin:0"><button id="pzCancel">Cancel</button><button class="primary" id="pzGo">Pause 15 min</button></span></div>
+      </div>
     </div>
     <div class="today">
       <div class="tchip" style="--c:var(--accent)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><ellipse cx="9" cy="8" rx="3.2" ry="4.6"/><ellipse cx="9" cy="17.5" rx="2.2" ry="2.3"/><ellipse cx="16" cy="6" rx="3" ry="4.2" opacity=".55"/><ellipse cx="16" cy="14.5" rx="2" ry="2.1" opacity=".55"/></svg></div><div><div class="v" id="tSteps">0</div><div class="n">Steps</div></div></div>
       <div class="tchip" style="--c:var(--away)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><div class="v" id="tLong">0 min</div><div class="n">Longest sitting</div></div></div>
       <div class="tchip" style="--c:var(--ok)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M22 7l-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/></svg></div><div><div class="v" id="tMoves">0</div><div class="n">Got up · <span id="tSnz"></span></div></div></div>
+      <div class="tchip" style="--c:var(--warn)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></div><div><div class="v" id="tBank">0 min</div><div class="n">Pause bank</div></div></div>
     </div>
     </div>
 
@@ -299,11 +373,10 @@
     <h2>Steps in the window</h2>
     <div class="card pg idle" id="pg">
       <div class="pg-conf" id="pgConf"></div>
-      <div class="pg-side">
-        <div><div class="vd" id="pgV">…</div><div class="sc" id="pgS"></div></div>
-        <div class="pg-bar"><div class="pg-fill" id="pgFill"></div><div class="pg-proj" id="pgProj"></div><div class="pg-goal"></div>
-          <div class="pg-in"><span class="l"><b id="pgP">–</b><small id="pgSub"></small></span><span class="r" id="pgL">–</span></div></div>
-      </div>
+      <div class="pg-head"><div class="vd" id="pgV">…</div><div class="sc" id="pgS"></div></div>
+      <div class="stamp hidden" id="pgStamp"></div>
+      <div class="band3" id="pgBand"></div>
+      <div id="pgBar"></div>
     </div>
 
     <h2>All steps: phone, street phone and watch</h2>
@@ -465,7 +538,7 @@ function showLogin() {
   clearInterval(timer); timer = null;
 }
 function fmtAge(s) { return s == null ? '–' : s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; }
-const MODES = { watching: 'watching', away: 'away · paused', snoozed: 'reminders muted', quiet: 'quiet hours', 'no-data': 'no phone data', off: 'reminders off' };
+const MODES = { watching: 'watching', away: 'away · paused', snoozed: 'reminders muted', paused: 'paused · bank', quiet: 'quiet hours', 'no-data': 'no phone data', off: 'reminders off' };
 
 const NOTIF_META = [
   ['level1', 'Level 1 · light', true], ['level2', 'Level 2 · mid', true], ['level3', 'Level 3 · high', true], ['level4', 'Level 4 · constant', true],
@@ -567,32 +640,96 @@ const PGC = ['var(--accent)', 'var(--ok)', '#ffb300', '#3949ab', 'var(--warn)'];
 $('pgConf').innerHTML = Array.from({ length: 24 }, (_, i) => '<i style="left:' + ((i * 37) % 100) + '%;background:' + PGC[i % 5] + ';animation-delay:-' + (i * .23).toFixed(2) + 's;animation-duration:' + (2.4 + (i % 4) * .5) + 's"></i>').join('');
 const mmss = x => { x = Math.max(0, Math.round(x)); return Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
 document.querySelectorAll('main .card').forEach((c, i) => c.style.setProperty('--i', i));
-function renderPace(st) {
-  const goal = st.win_goal, wins = st.win_s, ws = Math.min(st.win_steps, goal), pace = st.pace_spm;
-  const party = st.goal_age_s != null && st.goal_age_s < (settings.goal_celebrate_s || 60);
-  const need = goal - ws, minp = goal * 60 / wins;
-  const el = $('pg'); let cls = 'idle', v, sc = '', proj = ws, end = '';
-  const go = st.mode === 'watching' || st.walk.active;     // a Walk snoozes the timer but the pace is watched closely
-  if (party) { cls = 'done'; v = 'Goal reached!'; sc = 'Sitting timer reset. Keep it up.';  }
-  else if (!go) { v = 'Not watching right now'; sc = 'Pace tracking is back when the timer runs again.'; }
-  else if (pace == null) { v = 'Waiting for steps'; sc = need + ' steps to go in ' + mmss(wins) + '. Walk and the pace shows up here.'; }
-  else if (pace < 1) { cls = 'bad'; v = 'Standing still'; sc = need + ' to go. Keep ' + Math.ceil(minp) + ' steps/min to fill ' + goal + ' in ' + mmss(wins) + '.'; }
-  else {
-    proj = Math.round(pace * wins / 60); const eta = need / pace * 60;
-    if (pace >= minp * 1.15) { cls = 'good'; v = 'On pace: done in ' + mmss(eta); sc = need + ' to go at ' + Math.round(pace) + ' steps/min.'; end = 'reaches goal'; }
-    else if (pace >= minp) { cls = 'tight'; v = 'Tight: done in ' + mmss(eta); sc = 'Barely above the ' + Math.ceil(minp) + ' steps/min you need. Do not slow down.'; end = 'reaches goal'; }
-    else { cls = 'bad'; v = 'Too slow: only ' + proj + ' in ' + mmss(wins); sc = 'You need ' + Math.ceil(minp) + ' steps/min, you do ' + Math.round(pace) + '. Speed up by ' + Math.ceil(minp - pace) + '.'; end = 'ends at ' + proj; }
+const PZ = { open: false };
+function renderReward(st) {
+  const rw = st.reward || { bank_min: 0, pause: {} }, p = rw.pause || {}, bank = Math.floor(rw.bank_min);
+  $('tBank').textContent = rw.bank_min + ' min';
+  const can = bank >= 1 && st.mode !== 'away' && !p.active;
+  if (!can) PZ.open = false;
+  $('pauseBox').classList.toggle('hidden', !PZ.open);
+  if (PZ.open) { const r = $('pzRange'); r.max = bank; if (Number(r.value) > bank) r.value = bank; pzUpdate(); $('pzMax').textContent = 'bank: ' + rw.bank_min + ' min of ' + rw.cap_min; }
+  $('heroCard').classList.toggle('froz', !!p.active);
+  if (p.active) {
+    $('mode').textContent = p.kind === 'day' ? 'paused · rest of the day' : 'paused · ' + mmss(p.left_s);
+    $('fill').style.width = (p.total_s ? p.left_s / p.total_s * 100 : 0) + '%'; $('fill').style.background = 'var(--away)';
+    $('next').textContent = 'clock frozen at ' + Math.floor(st.sitting_min) + ' min, no reminders until ' + (p.kind === 'day' ? 'midnight' : 'the pause ends');
   }
-  el.className = 'card pg ' + cls; document.body.classList.toggle('party', party);
-  const pf = party ? 1 : Math.min(1, ws / goal), pp = party ? 1 : Math.min(1, Math.max(pf, proj / goal));
-  const col = cls === 'bad' ? 'var(--bad)' : cls === 'tight' ? 'var(--warn)' : 'var(--ok)';
-  el.style.setProperty('--pc', col);
-  $('pgFill').style.width = pf * 100 + '%';
-  $('pgProj').style.left = pf * 100 + '%'; $('pgProj').style.width = (pp - pf) * 100 + '%';
+  // welcome back: the newest outing credit, shown until you tap OK
+  const o = (rw.log || []).find(x => x[1] === 'outing'), seen = (() => { try { return Number(localStorage.getItem('stepsWelcome') || 0); } catch (e) { return 0; } })();
+  const show = !!o && o[0] > seen && Date.now() / 1000 - o[0] < 86400;
+  $('welcome').classList.toggle('hidden', !show);
+  if (show) { $('welTitle').textContent = 'Welcome back! +' + o[2] + ' min of pause'; $('welText').textContent = o[3] + ' (300 steps per hour outside earn nothing; every ' + rw.step + ' more earn ' + rw.min_per_step + ' min).'; $('welOk').onclick = () => { try { localStorage.setItem('stepsWelcome', String(o[0])); } catch (e) {} $('welcome').classList.add('hidden'); }; }
+}
+function pzUpdate() { const v = $('pzRange').value; $('pzLabel').textContent = v + ' min'; $('pzGo').textContent = 'Pause ' + v + ' min'; }
+$('pzRange').oninput = pzUpdate;
+$('pzCancel').onclick = () => { PZ.open = false; $('pauseBox').classList.add('hidden'); };
+$('pzGo').onclick = async () => {
+  try { await api('/api/pause', { method: 'POST', body: JSON.stringify({ minutes: Number($('pzRange').value) }) }); PZ.open = false; refresh(); } catch (e) { msg(e.message, 'err'); }
+};
+const PG = { st: null, t0: 0, conf: -1, html: '' };
+function renderPace(st) { if (st !== PG.st) { PG.st = st; PG.t0 = Date.now(); } drawPg(); }   // a re-render of the same data keeps the live counters running
+setInterval(() => { if (PG.st) drawPg(); }, 1000);
+function drawPg() {
+  const st = PG.st, el = $('pg'), rw = st.reward || {}, run = rw.run, es = (Date.now() - PG.t0) / 1000;
+  const celeb = settings.goal_celebrate_s || 60;
+  const party = (rw.celebrate_age_s != null && rw.celebrate_age_s + es < celeb) || (st.goal_age_s != null && st.goal_age_s + es < celeb);
+  const goal = st.win_goal, wins = st.win_s, minp = goal * 60 / wins, pace = st.pace_spm;
+  const go = st.mode === 'watching' || st.walk.active;
+  const age = st.data_age_s == null ? null : st.data_age_s + es;
+  const inRun = !!run;
+  const target = inRun ? run.target : goal, steps = inRun ? run.total : Math.min(st.win_steps, goal);
+  const left = inRun ? Math.max(0, run.left_s - es) : wins;
+  const need = inRun ? (left > 0 ? Math.max(0, Math.ceil((target - steps) / left * 60)) : null) : Math.ceil(minp);
+  const risky = inRun && age != null && age >= 45 && (left <= 45 || target - steps <= 25), over = inRun && age != null && age >= 45 && left <= 0;
+  const est = Math.round(steps + (pace || 0) * (age || 0) / 60), reached = est >= target;
+  const ast = age == null ? 'warn' : age < 60 ? 'ok' : age < 120 ? 'warn' : 'bad';
+  // headline and card state
+  let cls = 'idle', v, sc = '';
+  if (inRun) {
+    cls = 'good';
+    v = party ? (run.level ? 'Level ' + run.level + '! +' + run.credited_min + ' min banked' : 'Goal reached!') : (run.level ? 'Level ' + run.level + ' · keep going' : 'Run started · keep going');
+    sc = 'Every ' + rw.step + ' more steps within ' + mmss(rw.step_s) + ' earns ' + rw.min_per_step + ' min of pause.';
+  } else if (party) { v = 'Goal reached!'; sc = 'Sitting timer reset. Keep it up.'; }
+  else if (!go) { v = 'Not watching right now'; sc = 'Pace tracking is back when the timer runs again.'; }
+  else if (pace == null) { cls = 'wait'; v = 'Waiting for steps'; sc = (goal - steps) + ' steps to go in ' + mmss(wins) + '. Walk and the pace shows up here.'; }
+  else {
+    const eta = pace > 0 ? (goal - steps) / pace * 60 : 0;
+    if (pace < 1) { cls = 'bad'; v = 'Standing still'; sc = (goal - steps) + ' to go. Keep ' + Math.ceil(minp) + ' steps/min to fill ' + goal + ' in ' + mmss(wins) + '.'; }
+    else if (pace >= minp * 1.15) { cls = 'good'; v = 'On pace: done in ' + mmss(eta); sc = (goal - steps) + ' to go at ' + Math.round(pace) + ' steps/min.'; }
+    else if (pace >= minp) { cls = 'tight'; v = 'Tight: done in ' + mmss(eta); sc = 'Barely above the ' + Math.ceil(minp) + ' steps/min you need. Do not slow down.'; }
+    else { cls = 'bad'; v = 'Too slow: only ' + Math.round(pace * wins / 60) + ' in ' + mmss(wins); sc = 'You need ' + Math.ceil(minp) + ' steps/min, you do ' + Math.round(pace) + '. Speed up by ' + Math.ceil(minp - pace) + '.'; }
+  }
+  el.className = 'card pg ' + (party ? 'done' : cls);
+  document.body.classList.toggle('party', party);
+  const level = inRun ? run.level : 0, n = 24 + Math.min(level, 8) * 8;
+  if (PG.conf !== n) { PG.conf = n; $('pgConf').innerHTML = Array.from({ length: n }, (_, i) => '<i style="left:' + ((i * 37) % 100) + '%;background:' + PGC[i % 5] + ';animation-delay:-' + (i * .23).toFixed(2) + 's;animation-duration:' + (2.4 + (i % 4) * .5) + 's"></i>').join(''); }
   $('pgV').textContent = v; $('pgS').textContent = sc;
-  $('pgP').textContent = pace == null ? '–' : Math.round(pace) + '/min';
-  $('pgSub').textContent = ws + ' steps · need ' + Math.ceil(minp) + '/min';
-  $('pgL').textContent = party ? 'done' : need + ' to go';
+  // banner
+  const stamp = $('pgStamp');
+  stamp.classList.toggle('hidden', !risky);
+  if (risky) stamp.textContent = over ? 'DEADLINE PASSED · WAITING FOR THE PHONE TO CONFIRM' : 'ALMOST THERE, BUT THE DATA IS ' + mmss(age) + ' OLD · THE BAR MAY BE BEHIND';
+  // band: level | you · gap · need | age
+  const lv = inRun ? '<div class="lv ok"><small>Level</small><b>' + run.level + '</b><em>+' + run.credited_min + ' min banked</em></div>'
+    : '<div class="lv ' + (go ? 'bad' : 'off') + '"><small>Level</small><b>–</b><em>' + goal + ' steps to start</em></div>';
+  const you = pace == null ? null : Math.round(pace), d = need == null || you == null ? null : need - you;
+  const col = d == null ? '' : d > 0 ? 'bad' : 'ok';
+  const chip = d == null ? '–' : d > 0 ? '▲ +' + d : '✓ ' + (-d);
+  const mid = '<div class="mid"><small class="l1">You</small><small class="l3">Need</small><b class="n1 ' + col + '">' + (you == null ? '–' : you) + '</b><div class="dchip dc ' + col + '">' + chip + '</div><b class="n3">' + (need == null ? '–' : need) + '</b><em class="em">steps/min · ' + (inRun ? (left > 0 ? mmss(left) + ' left for ' + target : 'deadline passed') : mmss(wins) + ' window') + '</em></div>';
+  const msg = age == null ? 'no data yet' : ast === 'ok' ? 'fresh' : ast === 'warn' ? 'late: may be behind' : 'very late: check the phone';
+  const ag = '<div class="agebox tile2' + (ast !== 'ok' ? ' hatched' : '') + '" data-state="' + ast + '"><small>Last update</small><b>' + (age == null ? '–' : mmss(age)) + '</b><em>' + msg + '</em></div>';
+  $('pgBand').className = 'band3' + (risky ? ' risk' : '') + (go || inRun ? '' : ' idle');
+  $('pgBand').innerHTML = lv + mid + ag;
+  // bar: 0 .. target, double height
+  const base = inRun ? Math.max(0, target - 5 * rw.step) : 0, span = target - base;   // a high level shows only its last 5 steps of 100
+  const f = Math.max(0, Math.min(100, (steps - base) / span * 100)), fc = inRun ? 'ok' : cls === 'good' ? 'ok' : cls === 'tight' ? 'warn' : cls === 'bad' ? 'bad' : 'ok';
+  let ticks = '';
+  if (inRun) for (let t = goal; t < target; t += rw.step) if (t > base) ticks += '<div class="pb-tick" style="left:' + ((t - base) / span * 100) + '%"><span>' + t + ' ✓</span></div>';
+  ticks += '<div class="pb-tick end" style="right:0"><span>' + target + '</span></div>';
+  let right = (target - steps) > 0 ? (target - steps) + (inRun ? ' to ' + target : ' to go') : 'done';
+  if (risky && reached) right = '≈ ' + target + ' reached?';
+  if (over) right = 'waiting to confirm';
+  $('pgBar').innerHTML = '<div class="pb"><div class="pb-clip"><div class="pb-fill ' + fc + '" style="width:' + f + '%"></div></div>' + ticks +
+    '<div class="pb-tx"><span class="chipx"><b>' + steps + '</b><small>' + (inRun ? 'steps in this run' : 'steps in ' + mmss(wins)) + '</small></span><span class="chipx r' + (risky ? ' unsure' : '') + '"><b>' + right + '</b></span></div></div>';
 }
 
 // Follow the walking (desktop only, this browser): centre the pace card when movement starts, go back to the top after it stops.
@@ -604,7 +741,7 @@ $('followRow').classList.toggle('hidden', !followDesktop());
 $('follow_on').onchange = e => { FOLLOW.on = e.target.checked; try { localStorage.setItem('stepsFollow', FOLLOW.on ? '1' : '0'); } catch (x) {} };
 function followTick(st) {
   if (!FOLLOW.on || !followDesktop() || document.visibilityState !== 'visible') return;
-  const moving = !!st.walking || (st.goal_age_s != null && st.goal_age_s < (settings.goal_celebrate_s || 60));
+  const moving = !!st.walking || (st.goal_age_s != null && st.goal_age_s < (settings.goal_celebrate_s || 60)) || !!(st.reward && st.reward.run);
   const now = Date.now(), typing = formDirty || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '');
   if (moving) {
     FOLLOW.stopAt = 0;
@@ -657,7 +794,11 @@ $('awk').onclick = () => {
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && AWK.want && !AWK.lock && navigator.wakeLock) { const w = AWK.want; AWK.tm && (clearInterval(AWK.tm), AWK.tm = null); awkApply(w); } });
 awkUi();
+const LVNAMES = ['Light', 'Mid', 'High', 'Constant'];
+const SNZ = { open: false }; let lastData = null;
+document.addEventListener('click', () => { if (SNZ.open && lastData) { SNZ.open = false; render(lastData); } });
 function render(d) {
+  lastData = d;
   const st = d.status, s = d.settings, t = d.today;
   settings = s; defaults = d.defaults;
   lastState = st; awkTick(st);
@@ -669,7 +810,7 @@ function render(d) {
   $('bar').querySelectorAll('.mark').forEach(e => e.remove());
   lv.forEach((v, i) => {
     const e = document.createElement('div'); e.className = 'mark'; e.style.left = (v / max * 100) + '%';
-    const sp = document.createElement('span'); sp.textContent = v;
+    const sp = document.createElement('span'); sp.innerHTML = '<small>' + (LVNAMES[i] || '') + '</small>' + v;
     e.appendChild(sp); $('bar').appendChild(e);
   });
   $('legend').textContent = 'Minutes sitting before each reminder: ' + lv.join(' / ') + ' (light, mid, high, constant)';
@@ -682,6 +823,7 @@ function render(d) {
   }
   $('fill').style.width = pct + '%';
   $('fill').style.background = st.level >= 3 ? 'var(--bad)' : st.level >= 1 ? 'var(--warn)' : 'var(--ok)';
+  renderReward(st);
   const pr = st.presence || {}, away = st.mode === 'away';
   $('heroCard').classList.toggle('paused', away);
   $('awayBanner').classList.toggle('hidden', !away);
@@ -697,11 +839,36 @@ function render(d) {
   $('next').textContent = st.mode === 'snoozed' ? 'reminders muted ' + Math.ceil(st.snooze_left_min) + ' min more' + (nl.length ? ' · level ' + (lv.indexOf(nl[nl.length - 1]) + 1) + ' is due meanwhile' : '') : st.mode !== 'watching' ? '' : next ? 'next reminder in ' + Math.ceil(next - st.sitting_min) + ' min' : 'constant reminders until you walk';
 
   const snz = $('snz'); snz.textContent = '';
-  const add = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; snz.appendChild(b); };
+  const add = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; snz.appendChild(b); return b; };
   add(st.walk.active ? 'Walking… ' + st.walk.left_s + ' s' : 'Walk', walk, 'primary');
-  if (st.snooze_available.length) { const l = document.createElement('span'); l.className = 'snzl'; l.textContent = 'Snooze'; snz.appendChild(l); }
-  st.snooze_available.slice().sort((a, b) => a - b).forEach(m => add(m + ' min', () => snooze(m)));
-  if (st.mode === 'snoozed') add('Resume now', async () => { await api('/resume'); refresh(); }, 'primary');
+  const rw = st.reward || { bank_min: 0, pause: {} };
+  if (rw.pause.active) add('End pause', async () => { await api('/api/pause/end', { method: 'POST' }); refresh(); }, 'primary');
+  const dp = rw.day_pause, bank = Math.floor(rw.bank_min), isAway = st.mode === 'away';
+  if (!rw.pause.active) {                                          // one button for every way to mute: snooze, pause from the bank, pause for the day
+    const w = document.createElement('span'); w.className = 'snzw';
+    const b = document.createElement('button'); b.textContent = 'Snooze · Pause ' + (SNZ.open ? '▴' : '▾'); b.setAttribute('aria-expanded', String(SNZ.open));
+    b.onclick = e => { e.stopPropagation(); SNZ.open = !SNZ.open; render(lastData); };
+    w.appendChild(b);
+    if (SNZ.open) {
+      const m = document.createElement('div'); m.className = 'snzm';
+      const head = t => { const h = document.createElement('div'); h.className = 'snzh'; h.textContent = t; m.appendChild(h); };
+      const item = (label, fn, off, tip) => { const o = document.createElement('button'); o.textContent = label; o.disabled = !!off; if (tip) o.title = tip; o.onclick = fn; m.appendChild(o); return o; };
+      if (st.snooze_available.length) {
+        head('Snooze: mute reminders, the clock keeps counting');
+        st.snooze_available.slice().sort((a, c) => a - c).forEach(x => item(x + ' min', () => { SNZ.open = false; snooze(x); }));
+      }
+      if (!isAway) {
+        head('Pause: freeze the sitting clock');
+        item('From the bank · ' + bank + ' min…', () => { SNZ.open = false; PZ.open = true; const r = $('pzRange'); r.max = bank; r.value = Math.min(15, bank); render(lastData); }, bank < 1, bank < 1 ? 'Walk beyond the goal to earn pause time.' : 'Choose how many minutes to pause.');
+        if (dp) item(dp.available ? 'For the day' : 'For the day · ' + dp.steps_today.toLocaleString() + ' / ' + dp.steps_needed.toLocaleString() + ' steps',
+          async () => { SNZ.open = false; try { await api('/api/pause/day', { method: 'POST' }); refresh(); } catch (e) { msg(e.message, 'err'); } }, !dp.available,
+          dp.available ? 'Pauses the sitting clock and all reminders until midnight. Free; End pause undoes it.' : 'Available once you reach ' + dp.steps_needed.toLocaleString() + ' steps today.');
+      }
+      w.appendChild(m);
+    }
+    snz.appendChild(w);
+  }
+  if (st.mode === 'snoozed' && !rw.pause.active) add('Resume now', async () => { await api('/resume'); refresh(); }, 'primary');
   $('snzNote').textContent = st.walk.active ? 'Walk: watching your steps closely (the phones upload every ' + settings.walk_upload_s + ' s, the watch syncs every ' + settings.walk_sync_s + ' s); it ends ' + settings.walk_idle_s + ' s after your last step. ' + (st.mode === 'snoozed' ? 'Reminders muted, ' + Math.ceil(st.snooze_left_min) + ' min left.' : '') : st.mode === 'snoozed' ? 'Reminders and phone alarms are muted for ' + Math.ceil(st.snooze_left_min) + ' more min. The sitting timer keeps counting.' : '';
 
   $('tSteps').textContent = t.steps.toLocaleString();

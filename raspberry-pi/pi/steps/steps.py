@@ -142,6 +142,13 @@ DEFAULTS = {
     "walk_upload_s": 30,                                # ... and the phones upload this often while it is active
     "walk_sync_s": 8,                                   # ... and the watch loop asks the watch for data this often
     "walk_idle_s": 90,                                  # Walk ends after this long without a step (counted from the press until the first step)
+    "day_pause_steps": 10000,                           # "Pause for the day" is offered once today's steps reach this
+    "reward_step_steps": 100,                           # after the goal, every this many more steps earn pause time ...
+    "reward_step_s": 120,                               # ... and each must come within this long of the previous one
+    "reward_min_per_step": 2,                           # minutes of pause earned per step block
+    "bank_cap_min": 180,                                # the pause bank never holds more than this
+    "outing_base_per_h": 300,                           # outside: steps per hour of the outing that earn nothing
+    "outing_min_min": 20,                               # outings shorter than this earn nothing
     "goal_celebrate_s": 60,                             # the "Goal reached!" celebration on the web page stays this long
     "watch_every_s": 300,                               # watch loop: sync and upload this often normally
     "presence_enabled": True,                           # pause the timer while the phone is not on the home network
@@ -162,10 +169,13 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "street": {"last_t": 0.0, "last_n": None, "uploaded_at": 0.0, "battery": None, "plugged": None},
      "watch": {"through": 0, "uploaded_at": 0.0},     # newest watch minute received, and when we last heard from the watch loop
      "walk": {"start": 0.0, "last_step": 0.0},        # Walk button: fast mode runs while steps keep coming
+     "pause_start": 0.0, "pause_until": 0.0, "pause_free": False,           # pause bank spent: the sitting clock is frozen between these
      "away_log": [],                                   # [[start, end], ...] of past away periods (a walk in one resets the timer to its end)
      "batt_told": 0.0,
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
      "goal_t": 0.0, "stale_told": False, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
+# Pause bank (reward.json): minutes earned by walking beyond the goal (runs) and outside (outings), spent as a real pause.
+RW = {"bank": 0.0, "cs": 0.0, "run": None, "last": None, "celebrate_t": 0.0, "log": [], "outings": []}
 samples = deque()
 stats = {}            # "YYYY-MM-DD" -> day record
 stats_dirty = False
@@ -211,7 +221,8 @@ def save_state():
                               "snooze_start": S["snooze_start"],
                               "last_move": S["last_move"], "saved_at": time.time(),
                               "away": S["away"], "away_start": S["away_start"], "last_home": S["last_home"],
-                              "phone_ip": S["phone_ip"], "away_log": S["away_log"]})
+                              "phone_ip": S["phone_ip"], "away_log": S["away_log"],
+                              "pause_start": S["pause_start"], "pause_until": S["pause_until"], "pause_free": S["pause_free"]})
 
 
 def save_settings():
@@ -366,6 +377,13 @@ def load():
     ok, _ = validate(saved)
     SET.update(ok)
     S["phone_ip"] = str(d.get("phone_ip") or "")
+    if float(d.get("pause_until") or 0) > time.time() and float(d.get("pause_start") or 0) > 0:   # a pause running across a restart
+        S["pause_start"], S["pause_until"], S["pause_free"] = float(d["pause_start"]), float(d["pause_until"]), bool(d.get("pause_free"))
+    rw = read_json("reward.json")
+    if isinstance(rw, dict):
+        RW.update({k: rw[k] for k in RW if k in rw})
+    if not RW["cs"]:
+        RW["cs"] = float(int(time.time()) // 60 * 60)      # steps from before the bank existed earn nothing
     lh = float(d.get("last_home") or 0)
     if 0 < lh <= time.time() and time.time() - lh < 86400:     # when the phone was last seen, so a restart does not give 5 min of grace
         S["last_home"] = lh
@@ -486,6 +504,13 @@ def validate(d):
     num("walk_sync_s", 2, 120)
     num("walk_idle_s", 30, 600)
     num("goal_celebrate_s", 5, 600)
+    num("day_pause_steps", 1000, 100000)
+    num("reward_step_steps", 10, 2000)
+    num("reward_step_s", 30, 900)
+    num("reward_min_per_step", 1, 60)
+    num("bank_cap_min", 10, 1440)
+    num("outing_base_per_h", 0, 5000)
+    num("outing_min_min", 5, 600)
     num("watch_every_s", 30, 3600)
     num("presence_every_s", 10, 300)
     num("presence_away_min", 1, 240)
@@ -591,9 +616,9 @@ def bump(fn):
 
 # ---------- notifications ----------
 def sitting_min(t=None):
-    """Minutes sitting; frozen only while being away. A snooze mutes reminders but the timer keeps counting."""
+    """Minutes sitting; frozen while away or while a pause from the bank runs. A snooze mutes reminders but the timer keeps counting."""
     t = t or time.time()
-    end = S["away_start"] if S["away"] else t
+    end = S["away_start"] if S["away"] else min(t, S["pause_start"]) if S["pause_start"] else t
     return max(0.0, end - S["last_move"]) / 60
 
 
@@ -676,7 +701,7 @@ def alarm_active(t):
     """True while the current level has a phone alarm and nothing pauses it."""
     snoozed = S["snooze_until"] and t < S["snooze_until"]
     lvl = S["level_sent"]
-    return bool(SET["phone_alarm"] and SET["enabled"] and lvl >= 1 and not snoozed and not S["away"] and not in_quiet(t)
+    return bool(SET["phone_alarm"] and SET["enabled"] and lvl >= 1 and not snoozed and not S["away"] and not S["pause_start"] and not in_quiet(t)
                 and not (lvl == 4 and S["quiet_phase"])
                 and SET["notif"][f"level{lvl}"]["alarm_mode"] != "off")
 
@@ -769,6 +794,8 @@ def mark_home(t, ip=""):
 def go_away():
     """Nothing seen for presence_away_min: pause the timer from the last time the phone was seen."""
     start = S["last_home"]
+    if S["pause_start"]:
+        end_pause(max(S["pause_start"], min(start, time.time())))     # being away pauses the timer anyway: the rest goes back to the bank
     if S["snooze_until"]:
         end_snooze(start)                   # the snooze ends here; being away keeps the pause going
     want_dismiss()                          # timers still ringing on the phone are cleared at its next report
@@ -787,6 +814,8 @@ def resume_home(t):
         for k in ("l4_since", "last_repeat", "last_alarm"):
             if S[k]:
                 S[k] += shift
+    RW["outings"] = [o for o in RW["outings"] if o["e"] > t - 2 * 86400][-9:] + [{"s": S["away_start"], "e": t, "done": False}]
+    save_reward()
     S["away"], S["away_start"] = False, 0.0
     S["level_sent"] = sum(1 for v in SET["levels_min"] if (t - S["last_move"]) / 60 >= v)   # levels already passed while paused do not sound again
     S["last_alarm_level"] = S["level_sent"]
@@ -1019,6 +1048,8 @@ def scan_walk(t):
     Returns True if the timer was reset."""
     if not SET["enabled"]:
         return False
+    run_eval(t)
+    outing_eval(t)
     w = max(1, -(-SET["move_window_s"] // 60))
     lo = -(-int(S["last_move"]) // 60) * 60                  # first minute that lies fully after the last movement
     cur = [(S["away_start"], t + 120)] if S["away"] else []
@@ -1100,7 +1131,7 @@ def add_watch(rows, through, t):
 def watch_plan(t):
     """What the watch loop should do next: how often to ask the watch for data (sync_s), how often to upload
     (next_s), and from when to send rows. Rows are re-sent from 10 minutes before the newest one we hold."""
-    fast = walk_active(t)
+    fast = walk_active(t) or bool(RW["run"])
     return {"ok": True, "since": max(S["watch"]["through"] - 600, int(t) - 24 * 3600),
             "next_s": SET["walk_upload_s"] if fast else SET["watch_every_s"],
             "sync_s": SET["walk_sync_s"] if fast else SET["watch_every_s"], "walk": int(fast)}
@@ -1154,7 +1185,9 @@ def add_samples(rows, manual=False):
 
 def next_report_s(t):
     n = SET["walk_upload_s"] if walk_active(t) else SET["report_walk_s"] if t < S["walk_until"] else SET["report_idle_s"]
-    snoozed = S["snooze_until"] and t < S["snooze_until"]
+    snoozed = (S["snooze_until"] and t < S["snooze_until"]) or S["pause_start"]
+    if RW["run"]:
+        n = min(n, SET["walk_upload_s"])                        # a run is on: watch the steps closely
     first = (alarm_levels() or [0])[0]
     # the alarm can only sound when the phone reports: ask for fresh reports from 2 min before the first alarm level
     if (first and SET["phone_alarm"] and SET["enabled"] and not snoozed and not in_quiet(t) and not S["quiet_phase"]
@@ -1169,10 +1202,183 @@ def end_snooze(t):
     S["snooze_until"], S["snooze_kind"], S["snooze_start"] = 0.0, "", 0.0
     save_state()
 
+# ---------- pause bank: runs, outings, pause ----------
+def save_reward():
+    write_json("reward.json", RW)
+
+
+def bank_add(mins, kind, note, t):
+    """Put earned minutes in the bank (up to the cap) and log them. Caller holds the lock."""
+    room = max(0.0, SET["bank_cap_min"] - RW["bank"])
+    got = round(min(mins, room), 1)
+    RW["bank"] = round(RW["bank"] + got, 1)
+    RW["log"] = (RW["log"] + [[int(t), kind, got, note]])[-30:]
+    log("bank +", got, "min:", kind, note, "-> bank", RW["bank"])
+    return got
+
+
+def run_eval(t):
+    """Runs: the goal (move_steps in move_window_s) starts a run, then every reward_step_steps more must come within
+    reward_step_s of the previous target. Each block of steps earns reward_min_per_step minutes for the bank. The merged
+    per-minute series is replayed from `cs` (steps before it were already used by an ended run, so no step pays twice),
+    which keeps late data (watch syncs, a restart) right. A run only ends once a source reported after its deadline.
+    Minutes while away are ignored (outings are paid separately). Caller holds the lock."""
+    if not SET["enabled"]:
+        return
+    w = max(1, -(-SET["move_window_s"] // 60))
+    goal, step, gap = SET["move_steps"], SET["reward_step_steps"], SET["reward_step_s"]
+    now_m = int(t) // 60 * 60
+    m = max(-(-int(RW["cs"]) // 60) * 60, now_m - 24 * 3600)
+    ar = [(a, b) for a, b in S["away_log"]] + ([(S["away_start"], t + 3600)] if S["away"] else [])
+    fresh = data_age_ref()
+    old = json.dumps([RW["cs"], RW["run"], RW["last"]])
+    inherit = RW["run"]["credited"] if RW["run"] else 0
+    run, recent, cs = None, [], RW["cs"]
+    gain = 0.0
+    celebrate = RW["celebrate_t"]
+    while m <= now_m:
+        away = any(a < m + 60 and m < b for a, b in ar)
+        v = 0 if away else max(mins.get(m, [0]))
+        if run is None:
+            recent = [] if away else (recent + [v])[-w:]
+            if sum(recent) >= goal:
+                run = {"m0": m, "total": sum(recent), "level": 0, "target": goal + step, "deadline": m + 60 + gap, "credited": inherit}
+                inherit = 0
+                celebrate = max(celebrate, min(t, m + 60))
+        else:
+            if away:
+                RW["last"] = {"level": run["level"], "total": run["total"], "end_t": m}
+                cs, run, recent = m + 60, None, []
+            else:
+                run["total"] += v
+                lv0 = run["level"]
+                while run["total"] >= run["target"]:
+                    run["level"] += 1
+                    run["target"] += step
+                    run["deadline"] = m + 60 + gap
+                if run["level"] > lv0:
+                    celebrate = max(celebrate, min(t, m + 60))
+                elif m + 60 >= run["deadline"]:
+                    if m + 60 <= t and fresh >= m + 60:
+                        d = run["level"] - run["credited"]
+                        if d > 0:
+                            gain += d * SET["reward_min_per_step"]
+                        RW["last"] = {"level": run["level"], "total": run["total"], "end_t": m + 60}
+                        cs, run, recent = m + 60, None, []
+                    else:
+                        break                # the data of this minute may not have arrived yet: decide later
+        m += 60
+    if run:
+        d = run["level"] - run["credited"]
+        if d > 0:
+            gain += d * SET["reward_min_per_step"]
+            run["credited"] = run["level"]
+    RW["run"], RW["cs"], RW["celebrate_t"] = run, cs, celebrate
+    if gain > 0:
+        lvl = run["level"] if run else RW["last"]["level"]
+        bank_add(gain, "run", f"level {lvl}", t)
+    if gain > 0 or json.dumps([RW["cs"], RW["run"], RW["last"]]) != old:
+        save_reward()
+
+
+def outing_eval(t):
+    """An outing (a past away period) earns reward_min_per_step minutes for every reward_step_steps beyond
+    outing_base_per_h steps per hour, once, when the steps of the street phone arrived (it uploads when home again).
+    Caller holds the lock."""
+    todo = [o for o in RW["outings"] if not o["done"] and t >= o["e"] + 120]
+    for o in todo:
+        up = max(S["street"]["uploaded_at"], S["watch"]["uploaded_at"])
+        if up < o["e"] and t < o["e"] + 1800:
+            continue                                   # the steps from outside have not arrived yet
+        hours = (o["e"] - o["s"]) / 3600
+        o["done"] = True
+        RW["cs"] = max(RW["cs"], o["e"])
+        if hours * 60 < SET["outing_min_min"]:
+            continue
+        steps = sum(max(r) for k, r in mins.items() if o["s"] - 60 < k < o["e"])
+        units = max(0, int((steps - SET["outing_base_per_h"] * hours) // SET["reward_step_steps"]))
+        o["steps"], o["units"] = steps, units
+        if units:
+            bank_add(units * SET["reward_min_per_step"], "outing", f"{int(hours * 60)} min out, {steps} steps", t)
+            RW["celebrate_t"] = t
+        else:
+            log("outing", int(hours * 60), "min,", steps, "steps: nothing earned")
+        save_reward()
+
+
+def begin_pause(m, t):
+    """Spend m minutes of the bank as a real pause: the sitting clock freezes, nothing is sent. Caller holds the lock."""
+    want_dismiss()
+    if S["snooze_until"]:
+        end_snooze(t)
+    if S["pause_start"]:
+        end_pause(t)                                   # one pause at a time: the rest of the old one goes back first
+    RW["bank"] = round(RW["bank"] - m, 1)
+    S["pause_start"], S["pause_until"], S["pause_free"] = t, t + m * 60, False
+    RW["log"] = (RW["log"] + [[int(t), "pause", -m, "paused"]])[-30:]
+    save_reward()
+    save_state()
+    log("pause from the bank:", m, "min, bank", RW["bank"])
+
+
+def begin_day_pause(t):
+    """Pause for the rest of the day (until local midnight), free: offered once today's steps reach day_pause_steps."""
+    want_dismiss()
+    if S["snooze_until"]:
+        end_snooze(t)
+    if S["pause_start"]:
+        end_pause(t)
+    lt = time.localtime(t)
+    S["pause_start"], S["pause_until"], S["pause_free"] = t, time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday + 1, 0, 0, 0, 0, 0, -1)), True
+    RW["log"] = (RW["log"] + [[int(t), "day", 0, "paused for the day"]])[-30:]
+    save_reward()
+    save_state()
+    log("pause for the day until", time.strftime("%H:%M", time.localtime(S["pause_until"])), "- steps today", day(t)["steps"])
+
+
+def end_pause(t, refund=True):
+    """The pause is over (or ended by hand): the sitting clock carries on from where it froze, minutes not used go back
+    to the bank. Caller holds the lock."""
+    if not S["pause_start"]:
+        return
+    stop = min(t, S["pause_until"])
+    shift = max(0.0, stop - S["pause_start"])
+    if S["last_move"] < S["pause_start"]:
+        S["last_move"] += shift
+        for k in ("l4_since", "last_repeat", "last_alarm"):
+            if S[k]:
+                S[k] += shift
+    if refund and S["pause_until"] > t and not S["pause_free"]:
+        RW["bank"] = round(min(SET["bank_cap_min"], RW["bank"] + (S["pause_until"] - t) / 60), 1)
+        save_reward()
+    S["pause_start"], S["pause_until"], S["pause_free"] = 0.0, 0.0, False
+    S["level_sent"] = sum(1 for v in SET["levels_min"] if (t - S["last_move"]) / 60 >= v)
+    S["last_alarm_level"] = S["level_sent"]
+    save_state()
+
+
+def reward_state(t):
+    R, run = RW, RW["run"]
+    out = {"bank_min": R["bank"], "cap_min": SET["bank_cap_min"], "step": SET["reward_step_steps"], "step_s": SET["reward_step_s"],
+           "min_per_step": SET["reward_min_per_step"], "log": R["log"][-8:][::-1],
+           "run": None, "last": R["last"], "celebrate_age_s": round(t - R["celebrate_t"]) if R["celebrate_t"] else None,
+           "day_pause": {"steps_needed": SET["day_pause_steps"], "steps_today": day(t)["steps"], "available": day(t)["steps"] >= SET["day_pause_steps"]},
+           "pause": {"active": bool(S["pause_start"]), "kind": "day" if S["pause_free"] else "bank", "left_s": max(0, round(S["pause_until"] - t)) if S["pause_start"] else 0,
+                     "total_s": round(S["pause_until"] - S["pause_start"]) if S["pause_start"] else 0}}
+    if run:
+        out["run"] = {"level": run["level"], "total": run["total"], "target": run["target"], "seg": run["total"] - (run["target"] - SET["reward_step_steps"]),
+                      "left_s": max(0, round(run["deadline"] - t)), "credited_min": run["credited"] * SET["reward_min_per_step"]}
+    return out
+
 
 def tick():
     t = time.time()
     with lock:
+        if S["pause_start"] and t >= S["pause_until"]:
+            end_pause(t, refund=False)
+            log("pause from the bank over, sitting", round(sitting_min(t), 1), "min")
+        run_eval(t)
+        outing_eval(t)
         if presence_on():
             if not S["away"] and t - S["last_home"] > SET["presence_away_min"] * 60:
                 go_away()
@@ -1181,6 +1387,9 @@ def tick():
                 return                       # away: paused, nothing is sent
         elif S["away"]:
             resume_home(t)                   # presence switched off while away
+        if S["pause_start"]:
+            want_dismiss()
+            return                           # a bank pause: the clock is frozen, nothing is sent
         if S["snooze_until"]:
             if S["snooze_kind"] == "walk" and walk_active(t):       # a Walk snooze lasts as long as the walk
                 w = S["walk"]
@@ -1329,7 +1538,7 @@ def state(t):
     quiet = in_quiet(t)
     stale = bool(data_age_ref() and t - data_age_ref() > SET["stale_min"] * 60)
     snoozed = bool(S["snooze_until"] and t < S["snooze_until"])
-    mode = ("off" if not SET["enabled"] else "away" if S["away"] else "snoozed" if snoozed else "quiet" if quiet
+    mode = ("off" if not SET["enabled"] else "away" if S["away"] else "paused" if S["pause_start"] else "snoozed" if snoozed else "quiet" if quiet
             else "no-data" if stale or not data_age_ref() else "watching")
     mins = sitting_min(t)
     return {
@@ -1341,7 +1550,9 @@ def state(t):
         "walking": walk_active(t) or t < S["walk_until"], "report_every_s": next_report_s(t), "presence": presence_state(t),
         "walk": {"active": walk_active(t),
                  "left_s": max(0, round(max(S["walk"]["start"], S["walk"]["last_step"]) + SET["walk_idle_s"] - t)) if walk_active(t) else 0},
-        "watch": watch_state(t), "sources_today": sources_today(t), **window_info(t)}
+        "watch": watch_state(t), "sources_today": sources_today(t), "reward": reward_state(t),
+        "data_age_s": round(t - max(data_age_ref(), S["street"]["uploaded_at"])) if max(data_age_ref(), S["street"]["uploaded_at"]) else None,
+        **window_info(t)}
 
 
 def full_state():
@@ -1491,6 +1702,29 @@ class H(BaseHTTPRequestHandler):
                     if S["snooze_until"]:
                         end_snooze(time.time())          # the timer carries on, it is not reset
                 return self.reply(200, {"ok": True})
+            if u.path == "/api/pause" and self.command == "POST":
+                m = int(self.body_json()["minutes"])
+                with lock:
+                    now = time.time()
+                    if S["away"]:
+                        return self.reply(400, {"error": "the timer is already paused while away"})
+                    if not 1 <= m <= int(RW["bank"] + (round((S["pause_until"] - now) / 60) if S["pause_start"] else 0)):
+                        return self.reply(400, {"error": f"you can pause from 1 to {int(RW['bank'])} min"})
+                    begin_pause(m, now)
+                return self.reply(200, {"ok": True, "bank_min": RW["bank"]})
+            if u.path == "/api/pause/day" and self.command == "POST":
+                with lock:
+                    now = time.time()
+                    if S["away"]:
+                        return self.reply(400, {"error": "the timer is already paused while away"})
+                    if day(now)["steps"] < SET["day_pause_steps"]:
+                        return self.reply(400, {"error": f"needs {SET['day_pause_steps']} steps today, you have {day(now)['steps']}"})
+                    begin_day_pause(now)
+                return self.reply(200, {"ok": True})
+            if u.path == "/api/pause/end" and self.command == "POST":
+                with lock:
+                    end_pause(time.time())
+                return self.reply(200, {"ok": True, "bank_min": RW["bank"]})
             if u.path == "/status":
                 with lock:
                     return self.reply(200, state(time.time()))
