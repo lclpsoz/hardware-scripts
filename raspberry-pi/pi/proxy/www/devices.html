@@ -57,6 +57,12 @@
   .note { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; max-width: 90ch; }
   .err { color: var(--bad); }
   :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  table.t { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  table.t th, table.t td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  table.t th:first-child, table.t td:first-child { text-align: left; }
+  table.t th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .tscroll { overflow-x: auto; }
+  .bar { display: inline-block; height: 9px; border-radius: 4px; background: var(--accent); vertical-align: middle; margin-right: 6px; }
 </style>
 </head>
 <body>
@@ -79,11 +85,12 @@
       <p class="small" style="margin:0 0 10px"><a href="#" id="back">All devices</a></p>
       <div class="card"><div id="hero"></div><div id="chips" class="chips"></div></div>
       <div class="card sect"><h2>Battery</h2><p class="note" id="plotnote"></p><div class="chart" id="c-plot"></div></div>
-      <div class="card sect"><h2>What the phone was doing</h2><div class="chart" id="c-lanes"></div><p class="note" id="lanenote"></p></div>
+      <div class="card sect main-only"><h2>Night experiment</h2><div id="c-exp"></div></div>
+      <div class="card sect st-only"><h2>What the phone was doing</h2><div class="chart" id="c-lanes"></div><p class="note" id="lanenote"></p></div>
       <div class="card sect"><h2>Drain by hour</h2><p class="note">Percentage points lost per hour of the day. Pale is quiet, red is more than 2 points an hour, green is charging.</p><div class="chart" id="c-heat"></div></div>
-      <div class="card sect"><h2>How late the phone job runs</h2><p class="note">The phone is asked to send a reading every 15 minutes. Orange bars are runs that came 30 minutes or more late, which is Android holding the job back while the phone sits idle.</p><div class="chart" id="c-gaps"></div></div>
+      <div class="card sect st-only"><h2>How late the phone job runs</h2><p class="note">The phone is asked to send a reading every 15 minutes. Orange bars are runs that came 30 minutes or more late, which is Android holding the job back while the phone sits idle.</p><div class="chart" id="c-gaps"></div></div>
       <div class="card sect"><h2>Battery temperature</h2><p class="note">From the first reading that carries it, so it starts after the new phone script is installed.</p><div class="chart" id="c-temp"></div></div>
-      <div class="card sect"><h2>Wi-Fi awake</h2><p class="note">Ping time from the Pi. It dips when the phone's Wi-Fi radio is awake, which is when the screen is on or it is charging. Pings are kept for 7 days.</p><div class="chart" id="c-ping"></div></div>
+      <div class="card sect st-only"><h2>Wi-Fi awake</h2><p class="note">Ping time from the Pi. It dips when the phone's Wi-Fi radio is awake, which is when the screen is on or it is charging. Pings are kept for 7 days.</p><div class="chart" id="c-ping"></div></div>
     </section>
   </div>
   <div class="tip" id="tip"></div>
@@ -93,7 +100,7 @@
 'use strict';
 const $ = id => document.getElementById(id), HR = 3600000, DAY = 864e5;
 let token = ''; try { token = localStorage.getItem('stepsToken') || ''; } catch (e) {}
-const S = { days: 7, rows: [], pings: [], periods: [], away: [], now: 0 };
+const S = { days: 7, rows: [], pings: [], periods: [], away: [], now: 0, dev: 'street', street: [], main: [], periodsBy: { street: [], main: [] }, exp: null };
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const p2 = n => String(n).padStart(2, '0');
 const fT = t => { const d = new Date(t); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
@@ -225,7 +232,8 @@ function plotBands(W) {
   let s = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" id="plotsvg">`;
   [0, 20, 40, 60, 80, 100].forEach(v => s += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`);
   P.forEach(p => s += `<rect x="${X(p.a)}" y="${top}" width="${Math.max(X(p.b) - X(p.a), 1)}" height="${h}" fill="${kc(p.kind)}" fill-opacity=".12"/>`);
-  s += `<line x1="${l}" x2="${W - r}" y1="${Y(40)}" y2="${Y(40)}" stroke="var(--bad)" stroke-dasharray="5 4" opacity=".6"/>`;
+  if (S.dev === 'street') s += `<line x1="${l}" x2="${W - r}" y1="${Y(40)}" y2="${Y(40)}" stroke="var(--bad)" stroke-dasharray="5 4" opacity=".6"/>`;
+  if (!P.length && S.rows.length) s += `<path d="${path(S.rows.map(x => [X(x.t), Y(x.p)]))}" fill="none" stroke="var(--accent)" stroke-width="2.6" stroke-linejoin="round"/>` + S.rows.map(x => `<circle cx="${X(x.t)}" cy="${Y(x.p)}" r="3" fill="var(--accent)"/>`).join('');   // too few readings for periods yet
   P.forEach(p => { const pts = S.rows.filter(x => x.t >= p.a && x.t <= p.b + 3 * 60000).map(x => [X(x.t), Y(x.p)]); if (pts.length) s += `<path d="${path(pts)}" fill="none" stroke="${kc(p.kind)}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`; });
   const lanes = [-1e9, -1e9, -1e9];
   P.forEach(p => { const a = X(p.a), b = X(p.b), txt = rateTxt(p), w = txt.length * 7.4 + 14, cx = Math.min(Math.max((a + b) / 2, l + w / 2), W - r - w / 2);
@@ -337,12 +345,12 @@ function pingChart(W) {
 }
 
 // ---------- overview and detail ----------
-function spark(W, days) {
-  const R = S.allRows, e = R[R.length - 1].t, a = e - days * DAY, rows = R.filter(x => x.t >= a), h = 38, X = t => (t - a) / (e - a) * (W - 6) + 3, Y = v => h - 4 - v / 100 * (h - 8);
+function spark(W, days, R) {
+  const e = R[R.length - 1].t, a = e - days * DAY, rows = R.filter(x => x.t >= a), h = 38, X = t => (t - a) / (e - a) * (W - 6) + 3, Y = v => h - 4 - v / 100 * (h - 8);
   return `<svg width="${W}" height="${h}" viewBox="0 0 ${W} ${h}" style="width:100%"><path d="${path(rows.map(x => [X(x.t), Y(x.p)]))}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><circle cx="${X(e)}" cy="${Y(R[R.length - 1].p)}" r="3.5" fill="var(--accent)"/></svg>`;
 }
-function state() {                         // the latest values, with how old they are
-  const R = S.allRows, last = R[R.length - 1], age = Date.now() - last.t, lp = S.pings.length ? S.pings[S.pings.length - 1] : null;
+function state(R) {                        // the latest values, with how old they are (street phone)
+  const last = R[R.length - 1], age = Date.now() - last.t, lp = S.pings.length ? S.pings[S.pings.length - 1] : null;
   const x = {}; for (let i = R.length - 1; i >= 0 && Object.keys(x).length < 8; i--) Object.keys(R[i].x).forEach(k => { if (!(k in x)) x[k] = R[i].x[k]; });
   const chips = [];
   const home = lp && lp[1] === 1 && Date.now() / 1000 - lp[0] < 300;
@@ -356,56 +364,108 @@ function state() {                         // the latest values, with how old th
   if (x.ap) chips.push(`<span class="pill warn"><span class="dot warn"></span><b>Notifications from</b> ${esc(x.ap.split('+').join(', '))}</span>`);
   return { last, age, chips: chips.join(''), home, x };
 }
-function typicalIdle() { const v = S.allPeriods.filter(p => p.kind === 'slow').sort((a, b) => (b.b - b.a) - (a.b - a.a)).slice(0, 4).map(p => p.rate); return v.length ? v.reduce((a, b) => a + b) / v.length : null; }
+function typicalIdle(P) { const v = P.filter(p => p.kind === 'slow').sort((a, b) => (b.b - b.a) - (a.b - a.a)).slice(0, 4).map(p => p.rate); return v.length ? v.reduce((a, b) => a + b) / v.length : null; }
+// ---------- main phone (main-loop.sh): state field v, ca, cc, cy, cs, cn, lb experiment, lk wake-lock, sl s asleep, nw rounds ----------
+const EXPV = { base: 'normal pace (sample 1 min, upload and watch 5 min)', poll30: 'normal pace, plan checked every 30 s like the old loops',
+  slow: 'sample 3 min, upload and watch 15 min', nolock: 'normal pace, wake-lock released', 'nolock-slow': 'slow pace, wake-lock released',
+  nowatch: 'normal pace, no watch sync', idle: 'battery readings only', 'idle-nolock': 'battery readings only, wake-lock released' };
+function mainState(R) {
+  const last = R[R.length - 1], age = Date.now() - last.t, x = last.x, chips = [];
+  const lb = x.lb, on = lb && lb !== '-';
+  chips.push(`<span class="pill ${on ? 'warn' : 'ok'}"><span class="dot ${on ? 'warn' : 'ok'}"></span><b>${on ? 'Experiment' : 'Normal pace'}</b>${on ? ' ' + esc(lb) : ''}</span>`);
+  if (x.lk != null) chips.push(`<span class="pill ${x.lk === '1' ? '' : 'ok'}"><b>Wake-lock</b> ${x.lk === '1' ? 'held' : 'released'}</span>`);
+  // sl and nw count since the reading before, so the last hour starts at the last reading older than an hour
+  const prev = R.filter(r => r.t <= last.t - HR).pop() || R[0], win = R.filter(r => r.t > prev.t);
+  const sl = win.reduce((s, r) => s + (+r.x.sl || 0), 0), nw = win.reduce((s, r) => s + (+r.x.nw || 0), 0), sp = (last.t - prev.t) / 1000;
+  if (sp >= 600) chips.push(`<span class="pill"><b>Last hour</b> asleep ${Math.round(100 * Math.min(sl / sp, 1))} %, ${Math.round(nw * 3600 / sp)} rounds/h</span>`);
+  if (x.cc) chips.push(`<span class="pill"><b>Charge</b> ${esc(x.cc)} mAh</span>`);
+  return { last, age, chips: chips.join('') };
+}
+function expCard() {
+  const e = S.exp;
+  if (!e) return '<p class="note">The experiment data is not available.</p>';
+  const sm = e.summary, names = e.variants.filter(n => sm[n]);
+  let s = '<p class="note">From 22:00 to 06:00, inside quiet hours, each hour runs one variant of the phone loop; the order shifts by one hour every night. Drain is the charge counter\'s drop in the hours the phone was off the charger (hours under 30 min are left out). <i>Asleep</i> is the share of the hour the phone was suspended.</p>';
+  if (!names.length) s += '<p class="note"><b>No full hour measured yet.</b> Hours without uploads (the idle variants) arrive with the first upload after 06:00.</p>';
+  else {
+    const mx = Math.max(...names.map(n => sm[n].mah_per_h || 0), 1);
+    s += '<div class="tscroll"><table class="t"><tr><th>Variant</th><th>mAh per hour</th><th>% per hour</th><th>Asleep</th><th>Rounds/h</th><th>Hours</th></tr>' + names.map(n => { const v = sm[n];
+      return `<tr><td><b>${esc(n)}</b><br><span class="small">${esc(EXPV[n] || '')}</span></td><td>${v.mah_per_h != null ? `<span class="bar" style="width:${Math.round(70 * v.mah_per_h / mx)}px"></span>${v.mah_per_h.toFixed(0)}` : '–'}</td><td>${v.pct_per_h.toFixed(2)}</td><td>${v.asleep_pct} %</td><td>${v.wakes_per_h}</td><td>${v.hours} (${v.segments})</td></tr>`; }).join('') + '</table></div>';
+    const left = e.variants.filter(n => !sm[n]); if (left.length) s += `<p class="note">Not measured yet: ${left.map(esc).join(', ')}.</p>`;
+  }
+  const seg = e.segments.slice(-24).reverse();
+  if (seg.length) s += '<h2 style="margin-top:14px">Hour by hour</h2><div class="tscroll"><table class="t"><tr><th>Started</th><th>Variant</th><th>Length</th><th>mAh</th><th>Points</th><th>Asleep</th><th>Rounds</th></tr>' +
+    seg.map(g => `<tr><td>${fDT(g.start * 1000)}</td><td>${esc(g.label)}</td><td>${Math.round(g.hours * 60)} min</td><td>${g.mah != null ? g.mah : '–'}</td><td>${g.pct_drop}</td><td>${g.asleep_pct != null ? g.asleep_pct + ' %' : '–'}</td><td>${g.wakes}</td></tr>`).join('') + '</table></div>';
+  return s;
+}
+
 function drawOverview() {
-  const st = state(), l = st.last, late = st.age > 3 * HR, idle = typicalIdle();
-  $('overview').innerHTML = `<a class="card dev" href="#street-phone" aria-label="Open the street phone">
+  let h = '';
+  if (S.street.length) {
+    const st = state(S.street), l = st.last, late = st.age > 3 * HR, idle = typicalIdle(S.periodsBy.street);
+    h += `<a class="card dev" href="#street-phone" aria-label="Open the street phone">
       <h3><span class="dot ${late ? 'warn' : 'ok'}"></span>Street phone</h3>
       <div class="hero"><span class="big">${l.p}%</span><span class="pill ${l.c ? 'ok' : ''}"><b>${l.c ? 'charging' : 'on battery'}</b></span></div>
       <div class="small">${l.temp != null ? l.temp.toFixed(1) + ' °C · ' : ''}last reading ${ago(st.age)}${late ? ' (late)' : ''}</div>
-      <div style="margin:8px 0 2px">${spark(260, 3)}</div>
+      <div style="margin:8px 0 2px">${spark(260, 3, S.street)}</div>
       <div class="small">${idle != null ? 'typical idle drain −' + idle.toFixed(2) + ' %/h · ' : ''}last 3 days</div>
-      <div class="chips">${st.chips}</div></a>
-    <div class="card dev soon"><h3><span class="dot"></span>Main phone</h3><div class="big sm">–</div><div class="small">Battery is not logged yet. It would use the same one-line setup as the street phone.</div></div>
-    <div class="card dev soon"><h3><span class="dot"></span>Watch</h3><div class="big sm">–</div><div class="small">The Gadgetbridge export already has a battery table.</div></div>`;
+      <div class="chips">${st.chips}</div></a>`;
+  }
+  if (S.main.length) {
+    const st = mainState(S.main), l = st.last, late = st.age > 3 * HR, idle = typicalIdle(S.periodsBy.main), hrs = S.exp ? Object.values(S.exp.summary).reduce((a, v) => a + v.hours, 0) : 0;
+    h += `<a class="card dev" href="#main-phone" aria-label="Open the main phone">
+      <h3><span class="dot ${late ? 'warn' : 'ok'}"></span>Main phone</h3>
+      <div class="hero"><span class="big">${l.p}%</span><span class="pill ${l.c ? 'ok' : ''}"><b>${l.c ? 'on the charger' : 'on battery'}</b></span></div>
+      <div class="small">${l.temp != null ? l.temp.toFixed(1) + ' °C · ' : ''}last reading ${ago(st.age)}${late ? ' (late)' : ''}</div>
+      ${S.main.length > 1 ? `<div style="margin:8px 0 2px">${spark(260, 3, S.main)}</div>` : ''}
+      <div class="small">${idle != null ? 'typical idle drain −' + idle.toFixed(2) + ' %/h · ' : ''}night experiment: ${hrs ? hrs.toFixed(1) + ' h measured' : 'no full hour yet'}</div>
+      <div class="chips">${st.chips}</div></a>`;
+  } else h += '<div class="card dev soon"><h3><span class="dot"></span>Main phone</h3><div class="big sm">–</div><div class="small">No readings yet: install main-loop.sh on the phone (see 12-sedentary-reminders).</div></div>';
+  h += '<div class="card dev soon"><h3><span class="dot"></span>Watch</h3><div class="big sm">–</div><div class="small">The Gadgetbridge export already has a battery table.</div></div>';
+  $('overview').innerHTML = h;
 }
 function drawDetail() {
-  const st = state(), l = st.last;
-  $('hero').innerHTML = `<div class="hero"><span class="big">${l.p}%</span><span class="pill ${l.c ? 'ok' : ''}"><b>${l.c ? 'charging' : 'on battery'}</b></span><span class="small">${l.temp != null ? l.temp.toFixed(1) + ' °C · ' : ''}last reading ${fDT(l.t)} (${ago(st.age)})</span></div>`;
+  const main = S.dev === 'main', st = main ? mainState(S.allRows) : state(S.allRows), l = st.last;
+  $('hero').innerHTML = `<div class="hero"><span class="big">${l.p}%</span><span class="pill ${l.c ? 'ok' : ''}"><b>${l.c ? (main ? 'on the charger' : 'charging') : 'on battery'}</b></span><span class="small">${l.temp != null ? l.temp.toFixed(1) + ' °C · ' : ''}last reading ${fDT(l.t)} (${ago(st.age)})</span></div>`;
   $('chips').innerHTML = st.chips;
-  const idle = typicalIdle(); $('plotnote').textContent = 'Each shaded period is cut from the log by rules: charging, a flat 100 % on the charger, a drop faster than 3.5 points an hour (heavy use), time out of the house, and steady stretches whose rate changes.' + (idle != null ? ' Typical idle drain is ' + idle.toFixed(2) + ' points an hour.' : '');
+  const idle = typicalIdle(S.allPeriods); $('plotnote').textContent = 'Each shaded period is cut from the log by rules: charging, a flat 100 % on the charger, a drop faster than 3.5 points an hour (heavy use), ' + (main ? '' : 'time out of the house, ') + 'and steady stretches whose rate changes.' + (idle != null ? ' Typical idle drain is ' + idle.toFixed(2) + ' points an hour.' : '') + (main ? ' One reading every 10 minutes (every 5 during the night experiment).' : '');
   $('lanenote').textContent = S.rows.some(r => r.x.ds || r.x.gt) ? '' : 'Mobile data and airplane mode appear here once the phone runs the new script. Mobile data can only be read while the phone is off Wi-Fi: on Wi-Fi Android reports it as disconnected whether it is on or off.';
   redraw();
 }
 function redraw() {
-  const route = location.hash.slice(1);
-  if (route !== 'street-phone' || !S.rows.length) return;
+  const dev = devOf();
+  if (!dev || !S.rows.length) return;
   const W = el => Math.floor(el.clientWidth) || 600;
   $('c-plot').innerHTML = plotBands(W($('c-plot'))) + ''; wirePlot();
-  $('c-lanes').innerHTML = lanes(W($('c-lanes')));
   $('c-heat').innerHTML = heat(W($('c-heat')));
-  $('c-gaps').innerHTML = gaps(W($('c-gaps')));
   $('c-temp').innerHTML = temp(W($('c-temp')));
-  $('c-ping').innerHTML = pingChart(W($('c-ping')));
+  if (dev === 'street') {
+    $('c-lanes').innerHTML = lanes(W($('c-lanes')));
+    $('c-gaps').innerHTML = gaps(W($('c-gaps')));
+    $('c-ping').innerHTML = pingChart(W($('c-ping')));
+  } else $('c-exp').innerHTML = expCard();
 }
+const devOf = () => location.hash === '#street-phone' ? 'street' : location.hash === '#main-phone' ? 'main' : null;
 function route() {
-  const detail = location.hash === '#street-phone';
+  const dev = devOf(), detail = !!(dev && S[dev] && S[dev].length), name = dev === 'main' ? 'Main phone' : 'Street phone';
   $('overview').classList.toggle('hidden', detail); $('detail').classList.toggle('hidden', !detail); $('tools').classList.toggle('hidden', !detail);
-  $('title').textContent = detail ? 'Street phone' : 'Devices'; $('subtitle').textContent = detail ? 'Battery and what it was doing.' : 'Phones and the watch, battery first.';
-  document.title = detail ? 'Street phone · Devices' : 'Devices';
-  if (S.allRows && S.allRows.length) { if (detail) { filter(); drawDetail(); } else drawOverview(); }
+  document.querySelectorAll('.st-only').forEach(e => e.classList.toggle('hidden', dev !== 'street'));
+  document.querySelectorAll('.main-only').forEach(e => e.classList.toggle('hidden', dev !== 'main'));
+  $('title').textContent = detail ? name : 'Devices'; $('subtitle').textContent = detail ? (dev === 'main' ? 'Battery, the Termux loop and the night experiment.' : 'Battery and what it was doing.') : 'Phones and the watch, battery first.';
+  document.title = detail ? name + ' · Devices' : 'Devices';
+  if (detail) { S.dev = dev; S.allRows = S[dev]; S.allPeriods = S.periodsBy[dev]; filter(); drawDetail(); } else drawOverview();
 }
 function filter() {
   const e = S.allRows[S.allRows.length - 1].t, a = e - S.days * DAY; S.rows = S.allRows.filter(r => r.t >= a - 2 * HR);
-  const pi = pingsInfo(S.pings); S.away = pi.away; S.periods = findPeriods(S.rows, S.away.filter(w => w[1] > a));
+  const pi = pingsInfo(S.pings); S.away = S.dev === 'street' ? pi.away : []; S.periods = findPeriods(S.rows, S.away.filter(w => w[1] > a));
 }
 async function load() {
   try {
     $('err').textContent = '';
-    const [b, p] = await Promise.all([api('/api/battery?hours=1440'), api('/api/pings?hours=168')]);
-    S.allRows = prep(b.battery); S.pings = p.pings; S.now = b.now;
-    if (!S.allRows.length) { $('overview').innerHTML = '<div class="card">No battery readings yet.</div>'; return; }
-    S.allPeriods = findPeriods(S.allRows, pingsInfo(S.pings).away);
+    const soft = p => api(p).catch(e => { if (e.message === 'token') throw e; return null; });   // an older Pi lacks the main phone's endpoints
+    const [b, p, m, x] = await Promise.all([api('/api/battery?hours=1440'), api('/api/pings?hours=168'), soft('/api/battery?hours=720&device=main'), soft('/api/exp?days=14')]);
+    S.street = prep(b.battery); S.main = m ? prep(m.battery) : []; S.pings = p.pings; S.now = b.now; S.exp = x;
+    S.periodsBy = { street: findPeriods(S.street, pingsInfo(S.pings).away), main: findPeriods(S.main, []) };
     route();
   } catch (e) { if (e.message !== 'token') $('err').textContent = 'Cannot load: ' + e.message; }
 }

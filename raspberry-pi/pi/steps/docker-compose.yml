@@ -18,12 +18,13 @@ services:
       - ./steps-loop.sh:/app/phone.sh:ro
       - ./street-steps.sh:/app/street.sh:ro
       - ./watch-loop.sh:/app/watch.sh:ro
+      - ./main-loop.sh:/app/main.sh:ro
       - ./data:/data
     read_only: true
     tmpfs:
       - /tmp
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 32m
+    mem_limit: 48m                  # was 32m at 75 % used; the main phone battery log and the week of watch logs add a few MB
     cpus: "0.15"
     restart: unless-stopped
