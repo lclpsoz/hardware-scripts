@@ -208,7 +208,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "l4_since": 0.0, "l4_repeat": 0, "l4_alarm_repeat": 0, "quiet_phase": False,
      "timers_out": False, "dismiss": False,
      "street": {"last_t": 0.0, "last_n": None, "uploaded_at": 0.0, "battery": None, "plugged": None},
-     "watch": {"through": 0, "uploaded_at": 0.0},     # newest watch minute received, and when we last heard from the watch loop
+     "watch": {"through": 0, "uploaded_at": 0.0, "final": 0},     # newest watch minute received, and when we last heard from the watch loop
      "walk": {"start": 0.0, "last_step": 0.0},        # Walk button: fast mode runs while steps keep coming
      "pause_start": 0.0, "pause_until": 0.0, "pause_free": False,           # pause bank spent: the sitting clock is frozen between these
      "away_log": [],                                   # [[start, end], ...] of past away periods (a walk in one resets the timer to its end)
@@ -418,7 +418,7 @@ def load():
     S["away_log"] = [[float(a), float(b)] for a, b in (d.get("away_log") or []) if isinstance(a, (int, float)) and isinstance(b, (int, float))][-20:]
     wj = read_json("watch.json")
     if isinstance(wj, dict):
-        S["watch"].update({k: wj[k] for k in ("through", "uploaded_at") if isinstance(wj.get(k), (int, float))})
+        S["watch"].update({k: wj[k] for k in ("through", "uploaded_at", "final") if isinstance(wj.get(k), (int, float))})
     try:
         with open(os.path.join(DATA, "watch_ups.jsonl")) as f:
             for line in f:
@@ -1326,6 +1326,7 @@ def add_watch(rows, through, t, syncs=None, study=None):
             S["walk"]["last_step"] = max(S["walk"]["last_step"], min(m + 60, t))
     W = S["watch"]
     W["through"] = max(W["through"], min(int(through), int(t) + 120))
+    W["final"] = max(W.get("final", 0), min(final_minute(rows, study), int(t)))
     W["uploaded_at"] = t
     write_json("watch.json", W)
     rec = [int(t), W["through"]]
@@ -1348,13 +1349,34 @@ def add_watch(rows, through, t, syncs=None, study=None):
     return kept, added
 
 
+def final_minute(rows, study):
+    """The newest watch minute whose count is final. A minute's row is empty while it runs and its count (0 included)
+    arrives once, after it ends, and never changes later. So the newest minute with a count is final: any row with
+    steps, or a zero-step row from the study snapshot (`snap`: [minute, source, steps], steps -1 = empty). `through`
+    can be a running minute with an empty row, so it is not used."""
+    best = 0
+    for r in rows:
+        try:
+            if int(r[1]) > 0:
+                best = max(best, int(r[0]) // 60 * 60)
+        except (TypeError, ValueError, IndexError):
+            pass
+    sn = clean_study(study).get("sn", []) if isinstance(study, dict) else []
+    for m, src, v in sn:
+        if src == 11 and v >= 0:
+            best = max(best, m // 60 * 60)
+    return best
+
+
 def clean_study(d):
     """The sync study fields of a watch upload (main-loop.sh), checked because they come from the LAN, as a small dict
     stored as the 6th item of the upload's line in watch_ups.jsonl:
       sm  how long each `am broadcast` sync request took (ms), in the order of the syncs list
       sn  the newest rows of Gadgetbridge's export, zero-step rows included: [[minute, source, steps], ...]. Logged on
           every upload, they show a minute that appears empty or partly filled and is completed later.
-      db  [when the export was requested, the export file's modification time, its size in bytes]"""
+      db  [when the export was requested, the export file's modification time, its size in bytes]
+      at  the aligned tries since the last upload: [[minute, seconds after its end, try number, the minute was there
+          (0/1), the watch answered (0/1)], ...] (from 2026-11-30: one sync just after a minute ends, retried if needed)"""
     out = {}
     ints = lambda v, n: isinstance(v, list) and len(v) <= n and all(isinstance(x, int) and abs(x) < 2 ** 40 for x in v)
     if ints(d.get("sms"), 120):
@@ -1364,6 +1386,9 @@ def clean_study(d):
         out["sn"] = sn
     if ints(d.get("db"), 3) and len(d["db"]) == 3:
         out["db"] = d["db"]
+    at = d.get("att")
+    if isinstance(at, list) and len(at) <= 60 and all(isinstance(r, list) and len(r) == 5 and ints(r, 5) for r in at):
+        out["at"] = at
     return out
 
 
@@ -1951,17 +1976,20 @@ TL_S = 510            # the watch timeline in the UI shows this many seconds up 
 
 
 def watch_timeline(t):
-    """What the watch tile needs. The watch gives whole-minute blocks, and the block of its newest minute (`through`)
-    may still grow, so a block only counts as finished once a later minute exists. Returns the age of the end of the
-    newest finished block that has steps (and its clock minute), and the blocks of the last TL_S seconds as
-    [seconds since the block began, steps, 1 if still open, "HH:MM"], up to the newest minute the watch gave."""
-    thr = min(int(S["watch"]["through"]) // 60 * 60, int(t) // 60 * 60) if S["watch"]["through"] else 0
-    if not thr:
-        return None, None, []
-    best = max((m for m, r in mins.items() if r[2] > 0 and m < thr), default=None)
-    blocks = [[round(t - m), mins.get(m, (0, 0, 0))[2], 1 if m == thr else 0, time.strftime("%H:%M", time.localtime(m))]
-              for m in range(int(t - TL_S) // 60 * 60, thr + 1, 60)]
-    return (None if best is None else round(t - (best + 60))), (None if best is None else time.strftime("%H:%M", time.localtime(best))), blocks
+    """What the watch tile needs. A watch minute arrives whole after it ends (see final_minute), so every block is final
+    and there is no partial one; the time after the newest final minute is simply not handed over yet. Returns the age
+    of the end of the newest block with steps, its clock minute, the blocks of the last TL_S seconds as
+    [seconds since the block began, steps, "HH:MM"] up to the newest final minute, and the lag: how long ago the newest
+    final minute ended (the watch keeps up while this stays under about a minute and a half)."""
+    W = S["watch"]
+    fin = int(W.get("final") or 0) or (int(W["through"]) // 60 * 60 - 60 if W["through"] else 0)   # before the first upload that knows `final`
+    if fin <= 0:
+        return None, None, [], None
+    best = max((m for m, r in mins.items() if r[2] > 0 and m <= fin), default=None)
+    blocks = [[round(t - m), mins.get(m, (0, 0, 0))[2], time.strftime("%H:%M", time.localtime(m))]
+              for m in range(int(t - TL_S) // 60 * 60, fin + 1, 60)]
+    return ((None if best is None else round(t - (best + 60))), (None if best is None else time.strftime("%H:%M", time.localtime(best))),
+            blocks, max(0, round(t - (fin + 60))))
 
 
 def phone_step_age(t):
@@ -1990,7 +2018,7 @@ def state(t):
         "data_age_s": round(t - max(data_age_ref(), S["street"]["uploaded_at"])) if max(data_age_ref(), S["street"]["uploaded_at"]) else None,
         "last_step_age_s": None if last_step_t(t) is None else round(t - last_step_t(t)),
         "phone_step_age_s": phone_step_age(t), "watch_tl_s": TL_S,
-        **dict(zip(("watch_age_s", "watch_last_block", "watch_blocks"), watch_timeline(t))),
+        **dict(zip(("watch_age_s", "watch_last_block", "watch_blocks", "watch_lag_s"), watch_timeline(t))),
         **window_info(t)}
 
 
@@ -2123,7 +2151,7 @@ class H(BaseHTTPRequestHandler):
                         p = main_plan(time.time())
                     if p["sig"] != sig or time.time() >= end:
                         return self.reply(200, dict(p, ok=True))
-                    time.sleep(2)
+                    time.sleep(min(2, max(0.05, end - time.time())))   # wake the phone on time, not up to 2 s late
             if u.path == "/steps/watch":
                 if self.command == "POST":
                     body = self.body_json(65536)
@@ -2132,7 +2160,7 @@ class H(BaseHTTPRequestHandler):
                         return self.reply(400, {"error": "rows must be a list of up to 3000 [time, steps]"})
                     with lock:
                         kept, added = add_watch(rows, body.get("through", 0), time.time(), body.get("syncs"),
-                                                {k: body.get(k) for k in ("sms", "snap", "db")})
+                                                {k: body.get(k) for k in ("sms", "snap", "db", "att")})
                         flush_stats()
                         return self.reply(200, dict(watch_plan(time.time()), kept=kept, added=added))
                 with lock:
