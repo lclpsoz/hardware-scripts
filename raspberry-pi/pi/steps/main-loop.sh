@@ -1,0 +1,284 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Main phone (Termux): ONE loop for the step counter, the watch (Gadgetbridge) and a battery log. Replaces
+# steps-loop.sh and watch-loop.sh, which woke the phone on their own clocks (about 250 wake-ups an hour).
+#
+# Each round does every job that is due (within 5 s), so the phone wakes once for all of them:
+#   sample   the step counter (termux-sensor), queued in ~/.steps-main-queue (same file as steps-loop.sh)
+#   battery  one termux-battery-status reading, queued in ~/.main-batt-queue
+#   upload   both queues to POST /steps/batch?device=main; the reply carries the plan and the alarms, as before
+#   sync     ask Gadgetbridge to fetch from the watch; the watch upload follows (export, read rows, POST /steps/watch)
+# Then it waits for the next job with ONE held request, GET /steps/plan?wait=N&sig=..., which the Pi answers early
+# when the plan changes (a Walk, an alarm level coming near, the experiment's next hour). No polling.
+#
+# All intervals come from the Pi (settings on http://steps.lan), so this script never needs editing. From 22:00 to
+# 06:00 (inside quiet hours) the Pi may run the battery experiment: one variant an hour (slower jobs, no wake-lock,
+# no watch...), and every battery reading carries its name, so /api/exp compares the drain. See
+# raspberry-pi/12-sedentary-reminders.md, "Main phone battery".
+#
+# Install (stops the two old loops and moves their Termux:Boot entries to ~/.termux/boot-old):
+#   curl -fsS http://192.168.0.250:8097/main.sh -o ~/main-loop.sh && bash ~/main-loop.sh install
+# Back to the old loops: bash ~/main-loop.sh undo
+# Needs: pkg install sqlite curl termux-api; ~/.steps-env with PI=http://192.168.0.250:8097 and TOKEN=...
+# Every Termux command has a timeout and writes to files, not pipes (a hung Termux:API call cannot freeze the loop).
+. ~/.steps-env
+PKG=nodomain.freeyourgadget.gadgetbridge
+DB=~/storage/shared/Download/Gadgetbridge.db
+LOG=~/main-loop.log
+Q=~/.steps-main-queue
+BQ=~/.main-batt-queue
+TMPF=${TMPDIR:-/data/data/com.termux/files/usr/tmp}/main-loop.$$
+PIDF=~/.main-loop.pid
+log() { local ts; printf -v ts '%(%m-%d %H:%M:%S)T' -1; echo "$ts $*" >> "$LOG"; }
+
+if [ "$1" = install ]; then
+  mkdir -p ~/.termux/boot ~/.termux/boot-old
+  for f in ~/.termux/boot/*; do
+    [ -f "$f" ] && [ "$(basename "$f")" != main-loop ] || continue
+    if grep -qE 'steps-loop\.sh|watch-loop\.sh' "$f"; then
+      echo "== moving $f to ~/.termux/boot-old/ (it started an old loop). It held:"; cat "$f"
+      mv "$f" ~/.termux/boot-old/
+    fi
+  done
+  printf '#!/data/data/com.termux/files/usr/bin/sh\ntermux-wake-lock\nnohup bash ~/main-loop.sh >/dev/null 2>&1 &\n' > ~/.termux/boot/main-loop
+  chmod +x ~/.termux/boot/main-loop
+  pkill -f 'steps-loop\.sh'; pkill -f 'watch-loop\.sh'
+  [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null
+  sleep 1
+  termux-wake-lock
+  nohup bash ~/main-loop.sh >/dev/null 2>&1 &
+  echo "main-loop started; it starts on boot too. Watch it: tail -f ~/main-loop.log"
+  exit 0
+fi
+if [ "$1" = undo ]; then
+  [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null; rm -f "$PIDF" ~/.termux/boot/main-loop
+  for f in ~/.termux/boot-old/*; do [ -f "$f" ] && mv "$f" ~/.termux/boot/ && echo "restored $(basename "$f")"; done
+  termux-wake-lock
+  for s in steps-loop.sh watch-loop.sh; do [ -f ~/"$s" ] && nohup bash ~/"$s" >/dev/null 2>&1 & done
+  echo "old loops started again"
+  exit 0
+fi
+
+# One copy only (Termux:Boot plus a manual start would make two).
+if [ -f "$PIDF" ]; then
+  op=$(cat "$PIDF")
+  if [ "$op" != $$ ] && kill -0 "$op" 2>/dev/null && grep -q main-loop "/proc/$op/cmdline" 2>/dev/null; then
+    echo "main-loop already runs (pid $op)"; exit 0
+  fi
+fi
+echo $$ > "$PIDF"
+trap 'rm -f "$TMPF"' EXIT
+
+# ---- reading the Pi's JSON without starting a process: pn = number, pt = text, into the variable named by $3
+pn() { local re="\"$2\": *(-?[0-9]+)"; [[ $1 =~ $re ]] && printf -v "$3" '%s' "${BASH_REMATCH[1]}"; }
+pt() { local re="\"$2\": *\"([^\"]*)\""; [[ $1 =~ $re ]] && printf -v "$3" '%s' "${BASH_REMATCH[1]}"; }
+
+defaults() {      # the day's pace until the Pi says otherwise (also when it has not answered for an hour)
+  up_s=300; sample_s=60; sync_s=300; wup_s=300; batt_s=600; poll_s=0; want_lock=1; newlabel=
+}
+defaults
+label=; have_lock=; sig=; since=0; plan_at=0; syncs=; sl=0; nw=0
+last_samp=0; last_batt=0; last_up=0; last_sync=0; last_wup=0
+
+apply_plan() {    # $1 = a reply of the Pi that holds a plan (it has "sig"); returns 1 if it does not
+  local s=
+  pt "$1" sig s || return 1
+  sig=$s; plan_at=$EPOCHSECONDS
+  pn "$1" next_s up_s; pn "$1" sample_s sample_s; pn "$1" sync_s sync_s; pn "$1" wup_s wup_s
+  pn "$1" batt_s batt_s; pn "$1" poll_s poll_s; pn "$1" lock want_lock; pn "$1" since since
+  newlabel=; pt "$1" exp newlabel
+  return 0
+}
+
+set_lock() {
+  [ "$want_lock" = "$have_lock" ] && return
+  if [ "$want_lock" = 1 ]; then timeout 15 termux-wake-lock > /dev/null 2>&1 < /dev/null
+  else timeout 15 termux-wake-unlock > /dev/null 2>&1 < /dev/null; fi
+  have_lock=$want_lock; log "wake-lock $([ "$want_lock" = 1 ] && echo held || echo released)"
+}
+
+# ---- jobs
+sample() {
+  local c= n= re='"values": *\[[^0-9]*([0-9]+)'
+  timeout -k 2 20 termux-sensor -s "Step Counter" -n 1 > "$TMPF" 2>/dev/null < /dev/null
+  read -r -d '' c < "$TMPF"
+  if [[ $c =~ $re ]]; then n=${BASH_REMATCH[1]}; echo "$EPOCHSECONDS $n" >> "$Q"
+  else log "no step counter value (termux-sensor gave: ${c:0:120})"; fi
+}
+
+batt() {          # one reading, tagged with the experiment label in force ($label) and what happened since the last one
+  local c= pct= pl=0 tmp= cur= st= plug= v= ca= cy= cc= cs= cn= x ms t0=${EPOCHREALTIME//[.,]/} B=/sys/class/power_supply/battery
+  timeout -k 2 10 termux-battery-status > "$TMPF" 2>/dev/null < /dev/null
+  read -r -d '' c < "$TMPF"
+  pn "$c" percentage pct
+  if [ -z "$pct" ]; then log "no battery reading (termux-battery-status gave: ${c:0:120})"; return; fi
+  pt "$c" status st; pt "$c" plugged plug
+  # plugged = on a charger, also when Samsung's battery protection holds it at 80 % and it is not charging
+  if [ -n "$plug" ]; then [ "$plug" != UNPLUGGED ] && pl=1; else case $st in CHARGING|FULL) pl=1 ;; esac; fi
+  local re='"temperature": *(-?[0-9]+)(\.([0-9]))?'
+  [[ $c =~ $re ]] && tmp=$(( ${BASH_REMATCH[1]} * 10 + ${BASH_REMATCH[3]:-0} ))
+  pn "$c" current cur; [ -n "$cur" ] && cur=$(( cur / 1000 ))                 # uA -> mA
+  pn "$c" voltage v; pn "$c" current_average ca; pn "$c" cycle cy
+  pn "$c" charge_counter cc; [ -n "$cc" ] && cc=$(( cc / 1000 ))             # uAh -> mAh
+  [ -r $B/charge_counter ] && read -r cs 2>/dev/null < $B/charge_counter      # raw, free if this phone allows it
+  [ -r $B/current_now ] && read -r cn 2>/dev/null < $B/current_now
+  ms=$(( (${EPOCHREALTIME//[.,]/} - t0) / 1000 ))
+  x="v:${v:--};ca:${ca:--};cc:${cc:--};cy:${cy:--};cs:${cs:--};cn:${cn:--};lb:${label:--};lk:${have_lock:--};sl:$sl;nw:$nw"
+  echo "$EPOCHSECONDS $pct $pl ${tmp:--} ${cur:--} ${st:0:1} - $ms $x" >> "$BQ"
+  sl=0; nw=0
+}
+
+alarm() {
+  # $1 = phrase, $2 = volume in percent of the alarm stream's maximum, $3 = "timer" or "speech",
+  # $4 = Clock app package for the timer (empty = the phone's choice). Same as steps-loop.sh.
+  say=${1:-Time to walk}; pct=${2:-50}; mode=${3:-timer}; pk=${4:-}
+  mx=$(timeout 10 termux-volume 2>/dev/null | tr -d ' \n' | grep -o '"stream":"alarm","volume":[0-9]*,"max_volume":[0-9]*' | grep -o '[0-9]*$')
+  if [ -n "$mx" ]; then
+    v=$(( mx * pct / 100 )); [ "$v" -lt 1 ] && v=1
+    timeout 10 termux-volume alarm "$v" >/dev/null 2>&1; log "alarm volume $v of $mx rc=$?"
+  else
+    log "alarm volume: no alarm stream found in termux-volume output"
+  fi
+  if [ "$mode" = "speech" ]; then
+    timeout 5 termux-vibrate -f -d 600 >/dev/null 2>&1 &
+    log "speaking: $say"
+    timeout 25 termux-tts-speak -s ALARM "$say" >> "$LOG" 2>&1
+    log "tts rc=$? (124 = timed out)"
+  else
+    if [ -n "$pk" ]; then dismiss_timers "$pk"; sleep 1; fi
+    if [ -n "$pk" ]; then
+      timeout 15 am start -p "$pk" -a android.intent.action.SET_TIMER --ei android.intent.extra.alarm.LENGTH 1 \
+        --es android.intent.extra.alarm.MESSAGE "$say" --ez android.intent.extra.alarm.SKIP_UI true >> "$LOG" 2>&1
+    else
+      timeout 15 am start -a android.intent.action.SET_TIMER --ei android.intent.extra.alarm.LENGTH 1 \
+        --es android.intent.extra.alarm.MESSAGE "$say" --ez android.intent.extra.alarm.SKIP_UI true >> "$LOG" 2>&1
+    fi
+    log "timer '$say' requested (app: ${pk:-default}) rc=$? (124 = timed out)"
+  fi
+}
+
+dismiss_timers() {
+  if [ -z "$1" ]; then log "dismiss skipped: no Clock app set on the page"; return; fi
+  timeout 15 am start -p "$1" -a android.intent.action.DISMISS_TIMER >> "$LOG" 2>&1
+  log "dismiss timers (app: $1) rc=$?"
+}
+
+upload() {        # both queues in one request; the reply is the plan, and an alarm or a dismissal when due
+  local cnt=0 bcnt=0 s= b= r pk= say= vol= mode= a=0 d=0
+  [ -s "$Q" ] && cnt=$(wc -l < "$Q"); [ "$cnt" -gt 1000 ] && cnt=1000     # the rest goes next time
+  [ -s "$BQ" ] && bcnt=$(wc -l < "$BQ"); [ "$bcnt" -gt 100 ] && bcnt=100
+  [ "$cnt" -gt 0 ] && s=$(head -n "$cnt" "$Q" | awk '{printf "%s[%s,%s]", (NR>1?",":""), $1, $2}')
+  [ "$bcnt" -gt 0 ] && b=$(head -n "$bcnt" "$BQ" | awk 'function j(x) { return x == "-" ? "null" : x }
+    { printf "%s[%s,%s,%s,%s,%s,\"%s\",\"%s\",%s,\"%s\"]", (NR > 1 ? "," : ""), $1, $2, $3, j($4), j($5), $6, $7, j($8), $9 }')
+  if r=$(curl -fsS -m 15 --connect-timeout 4 -X POST -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
+         -d "{\"loop\":\"main\",\"samples\":[$s],\"battery_samples\":[$b]}" "$PI/steps/batch?device=main" 2>&1); then
+    [ "$cnt" -gt 0 ] && { tail -n +$((cnt + 1)) "$Q" > "$Q.tmp"; mv "$Q.tmp" "$Q"; }       # sent: drop exactly that
+    [ "$bcnt" -gt 0 ] && { tail -n +$((bcnt + 1)) "$BQ" > "$BQ.tmp"; mv "$BQ.tmp" "$BQ"; }
+    apply_plan "$r"
+    log "sent $cnt samples, $bcnt battery readings; plan $sig"
+    pt "$r" pkg pk; pn "$r" alarm a; pn "$r" dismiss d
+    if [ "$a" = 1 ]; then
+      pt "$r" say say; pn "$r" vol vol; pt "$r" mode mode
+      alarm "$say" "$vol" "$mode" "$pk"
+    elif [ "$d" = 1 ]; then
+      dismiss_timers "$pk"
+    fi
+  else
+    log "Pi not reachable, $cnt samples and $bcnt battery readings kept: ${r:0:120}"
+  fi
+  # never let the queues grow without end while the Pi is away (about two days of samples, a week of readings)
+  [ "$cnt" -ge 1000 ] && { tail -n 2900 "$Q" > "$Q.tmp"; mv "$Q.tmp" "$Q"; }
+  [ "$bcnt" -ge 100 ] && { tail -n 1500 "$BQ" > "$BQ.tmp"; mv "$BQ.tmp" "$BQ"; }
+}
+
+sync_watch() {    # ask Gadgetbridge to fetch the activity data from the watch (0x00000001 = activity)
+  timeout 15 am broadcast -a "$PKG.command.ACTIVITY_SYNC" -e dataTypesHex 0x00000001 "$PKG" > /dev/null 2>&1 < /dev/null
+  syncs="${syncs:+$syncs,}$EPOCHSECONDS"
+  [ "${#syncs}" -gt 1100 ] && syncs=${syncs:(-1100)} && syncs=${syncs#*,}      # at most about 100 times
+}
+
+upload_watch() {  # export Gadgetbridge's database, send the rows the Pi does not have, and the sync times (study)
+  local settle left rows through r
+  if [ "$sync_s" -gt 20 ]; then settle=15; else settle=4; fi              # time for the data to come from the watch
+  left=$(( last_sync + settle - EPOCHSECONDS )); [ "$left" -gt 0 ] && sleep "$left"
+  timeout 15 am broadcast -a "$PKG.command.TRIGGER_EXPORT" "$PKG" > /dev/null 2>&1 < /dev/null
+  sleep 2
+  if [ ! -f "$DB" ]; then log "no database at $DB (set Gadgetbridge's automatic export)"; return; fi
+  if [ "$since" -le 0 ]; then log "watch: no plan from the Pi yet, rows wait"; return; fi
+  rows=$(sqlite3 -readonly -separator ',' "$DB" \
+    "select TIMESTAMP, STEPS from HUAWEI_ACTIVITY_SAMPLE where SOURCE=11 and STEPS>0 and TIMESTAMP>=$since order by TIMESTAMP" 2>>"$LOG" \
+    | awk -F, 'NF==2 {printf "%s[%s,%s]", (n++?",":""), $1, $2}')
+  through=$(sqlite3 -readonly "$DB" "select coalesce(max(TIMESTAMP),0) from HUAWEI_ACTIVITY_SAMPLE" 2>>"$LOG")
+  if r=$(curl -fsS -m 15 --connect-timeout 4 -X POST -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
+         -d "{\"rows\":[$rows],\"through\":${through:-0},\"syncs\":[$syncs]}" "$PI/steps/watch" 2>&1); then
+    pn "$r" since since
+    log "watch: sent rows since $since (data through ${through:-0}): ${r:0:160}"
+    syncs=
+  else
+    log "watch: Pi not reachable, rows kept in Gadgetbridge's database: ${r:0:120}"
+  fi
+}
+
+nap() {           # sleep; time beyond what was asked = the phone was suspended (sleep stops while it is)
+  local a=$EPOCHSECONDS o
+  sleep "$1"
+  o=$(( EPOCHSECONDS - a - $1 )); [ "$o" -gt 1 ] && sl=$(( sl + o ))
+}
+
+wait_for() {      # $1 = seconds until the next job
+  local d=$1 t0=$EPOCHSECONDS old=$sig r tt gone left
+  if [ "$poll_s" -gt 0 ]; then                        # the old way (experiment variant poll30): check every poll_s
+    while :; do
+      left=$(( t0 + d - EPOCHSECONDS )); [ "$left" -le 0 ] && return
+      nap $(( left < poll_s ? left : poll_s ))
+      [ $(( t0 + d - EPOCHSECONDS )) -le 0 ] && return
+      r=$(curl -fsS -m 6 --connect-timeout 3 -H "X-Token: $TOKEN" "$PI/steps/plan?wait=0&sig=$sig" 2>/dev/null) \
+        && apply_plan "$r" && [ "$sig" != "$old" ] && return
+    done
+  elif [ "$d" -ge 8 ]; then
+    # held request; curl's own clock (time_total) stops while the phone is suspended, the wall clock does not
+    if r=$(curl -fsS -m $(( d + 15 )) --connect-timeout 4 -w '\n%{time_total}' -H "X-Token: $TOKEN" \
+           "$PI/steps/plan?wait=$d&sig=$sig" 2>/dev/null); then
+      tt=${r##*$'\n'}; r=${r%$'\n'*}; tt=${tt%[.,]*}
+      if [[ $tt =~ ^[0-9]+$ ]]; then gone=$(( EPOCHSECONDS - t0 - tt )); [ "$gone" -gt 1 ] && sl=$(( sl + gone )); fi
+      apply_plan "$r" && [ "$sig" != "$old" ] && return
+    fi
+    left=$(( t0 + d - EPOCHSECONDS )); [ "$left" -gt 0 ] && nap "$left"      # Pi away or answered early
+  else
+    nap "$d"
+  fi
+}
+
+log "main-loop started (pid $$)"
+SLACK=5           # a job due within this many seconds runs now, with the others
+due() { [ "$2" -gt 0 ] && [ $(( now + SLACK - $1 )) -ge "$2" ]; }
+while :; do
+  now=$EPOCHSECONDS; nw=$(( nw + 1 )); it=$(( ${it:-0} + 1 ))
+  if [ $(( it % 100 )) = 1 ] && [ -f "$LOG" ] && [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 200000 ]; then tail -n 400 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"; fi
+  if [ $(( now - plan_at )) -gt 3600 ] && { [ -n "$newlabel$label" ] || [ "$want_lock" != 1 ]; }; then
+    defaults; log "no plan from the Pi for an hour: back to the normal pace, wake-lock held"
+  fi
+  if [ "$newlabel" != "$label" ]; then      # experiment hour changes: close the old one with a reading, open the new
+    [ "$batt_s" -gt 0 ] && [ "$last_batt" -gt 0 ] && batt
+    log "experiment: ${label:-none} -> ${newlabel:-none}"
+    label=$newlabel
+    set_lock
+    # 1 s apart: the Pi keeps one reading per second. last_batt stays, so later readings stay in step with the other jobs.
+    [ "$batt_s" -gt 0 ] && [ "$last_batt" -gt 0 ] && { sleep 1; batt; }
+  fi
+  set_lock
+  due "$last_sync" "$sync_s" && { sync_watch; last_sync=$now; }
+  due "$last_samp" "$sample_s" && { sample; last_samp=$now; }
+  due "$last_batt" "$batt_s" && { batt; last_batt=$now; }
+  due "$last_up" "$up_s" && { upload; last_up=$now; }
+  [ "$sync_s" -gt 0 ] && due "$last_wup" "$wup_s" && { upload_watch; last_wup=$now; }
+  # an upload brought a new experiment hour or wake-lock: apply it now (nothing else is due again yet)
+  { [ "$newlabel" != "$label" ] || [ "$want_lock" != "$have_lock" ]; } && continue
+  next=900
+  for p in "$last_sync:$sync_s" "$last_samp:$sample_s" "$last_batt:$batt_s" "$last_up:$up_s"; do
+    i=${p#*:}; [ "$i" -gt 0 ] || continue
+    w=$(( ${p%:*} + i - EPOCHSECONDS )); [ "$w" -lt "$next" ] && next=$w
+  done
+  [ "$sync_s" -gt 0 ] && [ "$wup_s" -gt 0 ] && { w=$(( last_wup + wup_s - EPOCHSECONDS )); [ "$w" -lt "$next" ] && next=$w; }
+  [ "$next" -lt 1 ] && next=1
+  wait_for "$next"
+done

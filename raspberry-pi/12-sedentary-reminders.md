@@ -4,7 +4,7 @@ A small container, `steps`, nags you through ntfy when your phone's step counter
 
 ## How it works
 
-- The main phone **samples** its cumulative step counter every 60 s in a Termux loop ([pi/steps/steps-loop.sh](pi/steps/steps-loop.sh)), queues the samples in a file (24 h kept, so nothing is lost while the Pi is unreachable) and **uploads** the queue to `POST /steps/batch?device=main` every 5 min. **The Pi answers each upload with `next_s` (when to upload next) and `sample_s`**: 5 min and 60 s normally, 30 s during a Walk (below), and 20 s from 2 min before an alarm level. Between uploads the loop polls `GET /steps/plan` (a few bytes) so a Walk is noticed within a minute. All intervals are settings on the web page; the loop never needs editing. `GET /steps?steps=N` still works for a single sample.
+- The main phone **samples** its cumulative step counter every 60 s in one Termux loop ([pi/steps/main-loop.sh](pi/steps/main-loop.sh), since 2026-11-30; it also does the watch and a battery log, see *Main phone loop and battery* below), queues the samples in a file (so nothing is lost while the Pi is unreachable) and **uploads** the queue to `POST /steps/batch?device=main` every 5 min. **The Pi answers each upload with the plan**: upload every 5 min and sample every 60 s normally, 30 s during a Walk (below), and 20 s from 2 min before an alarm level. Between jobs the loop holds one `GET /steps/plan?wait=N&sig=...` that the Pi answers at once when the plan changes, so a Walk is noticed within a second without polling. All intervals are settings on the web page; the loop never needs editing. `GET /steps?steps=N` still works for a single sample, and the older [steps-loop.sh](pi/steps/steps-loop.sh) still works.
 - **Three step sources are merged per minute** (the watch is described below). Each source gives steps per minute, the series is stored for 26 h in `~/steps/data/minutes.jsonl`, and **a minute counts the larger of its sources**, so a walk seen by the phone and the watch is counted once. The day and hour totals on the page follow this merged series. Counter samples are credited to the minutes they happened in, in proportion to the time in each (the street phone's 15-minute samples are spread over their 15 minutes).
 - "Moved" means at least 200 steps within 5 minutes in the merged series. That resets the sitting timer, **to the end of that walk**: steps that arrive late (the watch syncs every few minutes, the street phone only at home) count for when they happened, so a walk 20 minutes ago that you only learn about now leaves the timer at 20 min, and a reminder for sitting you had already stopped is not sent (one that was already sent stays sent). Steps taken **while away** (the ping logic below) do reset it once you are home and they are known (a walk outside is movement), but to the moment you got back, because the time out is not sitting either. Steps during an away period that is still running wait until you are back.
 - Escalation by minutes sitting, with a rising sound (all of it editable on the page, defaults below):
@@ -63,30 +63,56 @@ Moving, a snooze, going away or quiet hours close the pop-up and clear the title
 | --- | --- |
 | [pi/steps/steps.py](pi/steps/steps.py) | The service (standard library only) |
 | [pi/steps/ui.html](pi/steps/ui.html) | The web page |
-| [pi/steps/docker-compose.yml](pi/steps/docker-compose.yml) | Container: 32 MB, 0.15 CPU, read-only |
+| [pi/steps/docker-compose.yml](pi/steps/docker-compose.yml) | Container: 48 MB, 0.15 CPU, read-only |
 | `~/steps/config.env` (Pi only) | `NTFY_TOPIC` and `STEPS_TOKEN`, both secret |
-| [pi/steps/steps-loop.sh](pi/steps/steps-loop.sh) | The Termux loop; the Pi serves it at `http://192.168.0.250:8097/phone.sh` |
-| [pi/steps/watch-loop.sh](pi/steps/watch-loop.sh) | The Termux loop for the watch; served at `/watch.sh` |
+| [pi/steps/main-loop.sh](pi/steps/main-loop.sh) | The main phone's one Termux loop (steps, watch, battery, experiment); served at `/main.sh` |
+| [pi/steps/steps-loop.sh](pi/steps/steps-loop.sh) | The old step loop (until 2026-11-30); served at `/phone.sh` |
+| [pi/steps/watch-loop.sh](pi/steps/watch-loop.sh) | The old watch loop (until 2026-11-30); served at `/watch.sh` |
 | [phone/steps-report.sh](phone/steps-report.sh) | One-shot version of the same, for testing |
 
 ## Endpoints
 
-Token in `X-Token` or `?t=`. `/steps?steps=N`, `POST /steps/batch?device=main|street` (JSON `{"samples": [[time, counter], ...]}`), `POST /steps/watch` and `GET /steps/watch` (rows and plan), `GET /steps/plan`, `POST /walk`, `POST /snooze?min=5` (only lengths offered right now), `/resume`, `/status`, `/api/state`, `POST /api/settings`, `POST /api/test` (JSON `{"type": "level2"}`), `POST /api/debug/steps`, `POST /api/debug/sitting`, `POST /api/debug/dismiss` and `POST /api/debug/alarm` (JSON `{"n": N}` and `{"min": M}`); `/`, `/health`, `/phone.sh`, `/street.sh` and `/watch.sh` need no token.
+Token in `X-Token` or `?t=`. `/steps?steps=N`, `POST /steps/batch?device=main|street` (JSON `{"samples": [[time, counter], ...]}`), `POST /steps/watch` and `GET /steps/watch` (rows and plan), `GET /steps/plan` (with `?wait=N&sig=S` held until the plan changes), `GET /api/battery?device=main`, `GET /api/exp?days=14`, `POST /walk`, `POST /snooze?min=5` (only lengths offered right now), `/resume`, `/status`, `/api/state`, `POST /api/settings`, `POST /api/test` (JSON `{"type": "level2"}`), `POST /api/debug/steps`, `POST /api/debug/sitting`, `POST /api/debug/dismiss` and `POST /api/debug/alarm` (JSON `{"n": N}` and `{"min": M}`); `/`, `/health`, `/phone.sh`, `/main.sh`, `/street.sh` and `/watch.sh` need no token.
 
 ## Phone setup
 
 1. Install the ntfy app, add the server `http://ntfy.lan`, subscribe to the `steps` topic, and in the topic settings let max priority override Do Not Disturb. The street phone's own messages (battery low, phone silent) go to a second topic, the steps topic plus `-phone`; subscribe to that one too and name it "Street phone".
 2. Install Termux and Termux:API, run `pkg install termux-api curl`, and put `PI=http://192.168.0.250:8097` and `TOKEN=...` in `~/.steps-env`.
 3. Check `termux-sensor -l` lists a step counter and that `bash steps-report.sh` makes `/status` show your steps. Verified on the owner's phone (a Samsung): the sensor is called `Step Counter` and a read takes about 2 s.
-4. For the watch, also run the watch loop (see *Watch* below): `pkg install sqlite`, `curl -fsS http://192.168.0.250:8097/watch.sh -o ~/watch-loop.sh`, and start it like the step loop (`nohup bash ~/watch-loop.sh >/dev/null 2>&1 &`, plus a Termux:Boot line).
-5. Install the loop and start it on boot (Termux:Boot app):
-   `curl -fsS http://192.168.0.250:8097/phone.sh -o ~/steps-loop.sh && mkdir -p ~/.termux/boot && printf '#!/data/data/com.termux/files/usr/bin/sh\ntermux-wake-lock\nnohup bash ~/steps-loop.sh >/dev/null 2>&1 &\n' > ~/.termux/boot/steps-loop && chmod +x ~/.termux/boot/steps-loop`
-   Start it now: `pkill -f steps-report; termux-wake-lock; nohup bash ~/steps-loop.sh >/dev/null 2>&1 &`
+4. For the watch: `pkg install sqlite` and Gadgetbridge's automatic export (see *Watch* below).
+5. Install the loop; it starts on boot too (Termux:Boot app):
+   `curl -fsS http://192.168.0.250:8097/main.sh -o ~/main-loop.sh && bash ~/main-loop.sh install`
+   This stops the old `steps-loop.sh` and `watch-loop.sh`, moves their Termux:Boot entries to `~/.termux/boot-old/` and starts the new loop. `bash ~/main-loop.sh undo` goes back to the old loops. To update the script later, run the same line again.
    Exempt Termux and Termux:Boot from battery optimisation.
 
 ## If the phone loop misbehaves
 
-The loop writes what it does to `~/steps-loop.log` on the phone (kept under about 200 KB): each report with the Pi's reply, and for an alarm the volume it set, the phrase and the exit code of the text-to-speech command (124 = it hung and was stopped after 25 s). Every Termux command has a timeout, so one stuck command cannot freeze the loop. Look with `tail -20 ~/steps-loop.log`; run it in the foreground with `bash -x ~/steps-loop.sh` to see every command. The Pi side shows when the phone last reported on `steps.lan` (Phone data).
+The loop writes what it does to `~/main-loop.log` on the phone (`~/steps-loop.log` for the old loop; kept under about 200 KB): each report with the Pi's reply, and for an alarm the volume it set, the phrase and the exit code of the text-to-speech command (124 = it hung and was stopped after 25 s). Every Termux command has a timeout, so one stuck command cannot freeze the loop. Look with `tail -20 ~/main-loop.log`. The Pi side shows when the phone last reported on `steps.lan` (Phone data).
+
+## Main phone loop and battery
+
+Until 2026-11-30 the main phone ran two loops (steps every 60 s plus a plan check, the watch every 5 min plus a plan check every 30 s), about 250 wake-ups an hour on two unaligned clocks, all under a permanent `termux-wake-lock`; Android showed *Termux:Boot* as the top battery user. [pi/steps/main-loop.sh](pi/steps/main-loop.sh) replaces both:
+
+- **One round per wake-up.** Each job (step sample, battery reading, upload, watch sync with its upload) has an interval from the Pi; a round runs every job due within 5 s, then the loop waits for the next one with one held `GET /steps/plan?wait=N&sig=S`. The Pi answers when `N` seconds have passed (by its clock, so a sleeping phone is woken by the answer) or at once when the plan changes (a Walk, an alarm level coming near, the next experiment hour). Normal pace: about 60 rounds an hour.
+- **Battery log** like the street phone's: one `termux-battery-status` reading every 10 min (`main_batt_s`), sent with the uploads, kept 30 days in `~/steps/data/battery_main.jsonl`, `GET /api/battery?device=main`. The state field holds `v` voltage, `ca` average current, `cc` charge counter (mAh), `cy` cycles, `cs`/`cn` raw charge counter and current from `/sys` if the phone lets Termux read them (to see whether the Termux:API call can be skipped), `lb` experiment label, `lk` wake-lock held, `sl` seconds the phone was suspended since the last reading (time beyond what a `sleep` or the held request asked for), `nw` rounds since the last reading. *Plugged* means on a charger, also when Samsung's 80 % protection holds it there without charging. No warning is sent for this phone.
+- **If the Pi stops answering for an hour**, the loop goes back to the normal pace and takes the wake-lock again.
+
+### The night experiment
+
+From `exp_start` to `exp_end` (22:00 to 06:00), and only inside quiet hours (so reminders can never be affected), the Pi's plan runs one variant per hour. The order shifts by one hour every night, so after 8 nights every variant has run at every hour. It keeps running every night until `exp_on` is set to false (`POST /api/settings {"exp_on": false}`). A Walk, a run or an alarm level coming near always uses the normal plan instead. Every battery reading carries the variant's name, and the loop takes a reading at each change of hour so the hours do not mix.
+
+| Variant | Sample | Upload | Watch sync | Wake-lock | Plan |
+| --- | --- | --- | --- | --- | --- |
+| base | 60 s | 5 min | 5 min | held | held request |
+| poll30 | 60 s | 5 min | 5 min | held | checked every 30 s (like the old loops) |
+| slow | 3 min | 15 min | 15 min | held | held request |
+| nolock | 60 s | 5 min | 5 min | **released** | held request |
+| nolock-slow | 3 min | 15 min | 15 min | **released** | held request |
+| nowatch | 60 s | 5 min | off | held | held request |
+| idle | off | off | off | held | held request |
+| idle-nolock | off | off | off | **released** | held request |
+
+All variants read the battery every 5 min. `GET /api/exp?days=14` gives, per variant, hours measured, % and mAh per hour (from the charge counter), the share of time the phone was suspended, and rounds per hour, plus every hour on its own. Hours while plugged in are left out, so **leave the phone off the charger at night** for the experiment to measure anything. In the `idle` variants the readings stay on the phone until 06:00 and arrive with the first upload. Variants that release the wake-lock rely on the Pi's answer to wake the phone; if Android holds the phone asleep longer, the hour simply has fewer rounds, and the loop takes the lock again at the next round after 06:00.
 
 ## Away from home (phone presence)
 
@@ -124,7 +150,8 @@ The street phone (also yours) does no looping and holds no wake-lock. Android's 
 The watch is the main step source. Its Huawei per-minute rows live in Gadgetbridge's database on the main phone ([gadgetbridge/README.md](../gadgetbridge/README.md)); [pi/steps/watch-loop.sh](pi/steps/watch-loop.sh) (the Pi serves it at `/watch.sh`) runs in Termux next to the step loop: it asks Gadgetbridge to fetch from the watch (`ACTIVITY_SYNC`), exports the database, reads the rows newer than what the Pi has and sends them to `POST /steps/watch` as `{"rows": [[time, steps], ...], "through": newest time}` (rows with 0 steps are left out; `through` shows the data is fresh).
 
 - **The Pi keeps the watermark.** Its reply carries `since` (10 minutes before the newest minute it holds, at most 24 h back), so the phone asks for nothing it already sent, a restart of Termux or the Pi loses nothing, and the 10-minute overlap catches rows that changed. A row replaces the watch's value for its minute, so re-sending does nothing. Rows older than 24 h are ignored.
-- **Pace**: every 5 min normally (`watch_every_s`), 8 s sync and 30 s upload during a Walk. The loop looks at `GET /steps/watch` every 30 s while it waits, so a Walk is noticed quickly.
+- **Pace**: every 5 min normally (`watch_every_s`), 8 s sync and 30 s upload during a Walk. With `main-loop.sh` the sync and the upload run in the same round as the step sample (the old `watch-loop.sh` uploaded only every other 5-minute sync because of a timing slip, so every 10 min).
+- **Freshness log** (to decide how often syncing is worth it): every watch upload is kept a week in `~/steps/data/watch_ups.jsonl` as `[time, newest minute in the database, rows kept, minutes changed, [sync times since the last upload]]`, and every minute the watch data sets or corrects in `watch_rows.jsonl` as `[upload time, minute, old steps, new steps]`. Together they show when each minute first arrived, whether it was corrected later (a partial minute), and which syncs brought nothing. The first look (2026-11-29, 249 uploads) found the newest minute in the database was a median 27 s old at upload (90th percentile 60 s): the current minute is already there, so the felt delay comes from the minute rows and the upload interval, not from the watch.
 - **Away**: steps the watch records while you are out only reach the Pi when the phone and watch are back in range; they are credited to the minutes they happened in and do not reset the timer (see above).
 - The page has a **Watch and sources** card: last upload, how old the newest watch minute is (a red pill after 1 h without an upload), and today's steps by source.
 - Verify after setting up: `tail ~/watch-loop.log` on the phone shows `sent rows since ...` with `kept` and `added`.

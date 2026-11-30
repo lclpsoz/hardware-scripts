@@ -27,6 +27,10 @@ Endpoints (token in header X-Token or ?t=):
   POST /steps/watch           the watch loop's per-minute rows {"rows": [[unix time, steps], ...], "through": unix time};
                               the reply says what to do next (since, next_s, sync_s). GET gives the same plan.
   GET  /steps/plan            {"next_s", "sample_s"}: how the main phone loop should pace itself right now (polled between uploads)
+  GET  /steps/plan?wait=N&sig=S  main-loop.sh: held until the plan differs from S or N s pass (see main_plan); its
+                              uploads send {"loop": "main", "samples": [...], "battery_samples": [...]} and get the plan
+  GET  /main.sh               main-loop.sh, the one Termux loop for steps, watch and battery (no token)
+  GET  /api/exp?days=14       main phone battery experiment: drain per variant (see EXP_VARIANTS)
   POST /walk                  the Walk button: snooze for at least walk_snooze_min (it grows while you keep walking) and run fast mode until walk_idle_s without a step
   POST /snooze?min=15         mute reminders for one of the snooze lengths offered right now
   GET  /resume                cancel the snooze (the timer was never paused)
@@ -36,7 +40,7 @@ Endpoints (token in header X-Token or ?t=):
   GET  /phone.sh              the Termux loop script (no token)
   POST /api/settings          JSON body with any settings, validated
   POST /api/test              {"type": "level2"|"moved"|...} send that notification
-  GET  /api/battery?hours=168 street phone battery rows [time, percent, charging, temp*10, mA, status, flags, ms, state] (kept in
+  GET  /api/battery?hours=168 street phone (or with &device=main the main phone's) battery rows [time, percent, charging, temp*10, mA, status, flags, ms, state] (kept in
                               /data/battery.jsonl, 60 days; older rows and old-phone rows have only the first three)
   GET  /api/pings?hours=3     ping results of the last 1-168 h (kept in /data/pings.jsonl, so a restart keeps them)
   POST /api/debug/steps       {"n": N} fake report with the counter raised by N (hollow dot)
@@ -76,9 +80,12 @@ MANIFEST = {"name": "Steps reminders", "short_name": "Steps", "start_url": "/", 
 PHONE_FILE = E("PHONE_FILE", "/app/phone.sh")
 STREET_FILE = E("STREET_FILE", "/app/street.sh")
 WATCH_FILE = E("WATCH_FILE", "/app/watch.sh")
+MAIN_FILE = E("MAIN_FILE", "/app/main.sh")
 KEEP_DAYS = 365
 KEEP_REPORTS_H = 24
 KEEP_BATT_H = 1440          # street phone battery history: 60 days, about 96 lines a day (60 bytes each)
+KEEP_BATT_MAIN_H = 720      # main phone battery history: 30 days (one reading per 10 min, per 5 min in the experiment)
+KEEP_WATCH_H = 168          # watch uploads and per-minute watch changes: a week, to study how fresh the watch data is
 KEEP_MIN_H = 26             # per-minute step series kept (24 h of watch rows plus a margin)
 KEEP_PINGS_H = 168          # a week of pings: about 1,440 lines (60 KB) a day
 ARP_FILE = E("ARP_FILE", "/proc/net/arp")
@@ -151,6 +158,10 @@ DEFAULTS = {
     "outing_min_min": 20,                               # outings shorter than this earn nothing
     "goal_celebrate_s": 60,                             # the "Goal reached!" celebration on the web page stays this long
     "watch_every_s": 300,                               # watch loop: sync and upload this often normally
+    "main_batt_s": 600,                                 # main phone loop: battery reading this often (0 = off)
+    "exp_on": True,                                     # main phone battery experiment (EXP_VARIANTS), only inside quiet hours
+    "exp_start": "22:00",                               # ... from this time
+    "exp_end": "06:00",                                 # ... to this time, one variant per hour
     "presence_enabled": True,                           # pause the timer while the phone is not on the home network
     "presence_name": E("PRESENCE_NAME", "Street phone"),
     "presence_mac": E("PRESENCE_MAC", "").lower(),      # the street phone's Wi-Fi address (its IP changes); empty = presence check off
@@ -184,7 +195,9 @@ mins_appended = 0
 watch_ups = deque()   # [unix time, newest watch minute] of every watch upload, last 24 h (tells when the watch data was alive)
 reports = deque()     # [unix time, counter value(, 1 if added by hand)] of every phone report, last 24 h
 pings = deque()       # [unix time, 1 if the phone answered else 0, round-trip ms or None, address tried] every presence ping, last 7 days
-battery_log = deque()   # [unix time, percent, 1 if charging] of every upload from the street phone, last 14 days
+battery_log = deque()   # [unix time, percent, 1 if charging(, more)] of every reading from the street phone, last 60 days
+battery_main = deque()  # the same for the main phone (main-loop.sh), last 30 days
+wrows_appended = 0      # lines appended to watch_rows.jsonl since it was last rewritten
 pings_appended = 0    # lines appended to pings.jsonl since it was last rewritten
 appended = 0          # lines appended to reports.jsonl since it was last rewritten compactly
 
@@ -289,6 +302,43 @@ def append_watch_up(rec):
         log("watch upload not saved:", e)
 
 
+def append_watch_rows(recs, t):
+    """Every change the watch data makes to a minute: [upload time, minute, old steps, new steps], in watch_rows.jsonl.
+    Shows when each minute first arrived and whether it was corrected later (how fresh the watch data really is).
+    Rewritten without lines older than KEEP_WATCH_H every few thousand lines."""
+    global wrows_appended
+    path = os.path.join(DATA, "watch_rows.jsonl")
+    try:
+        with open(path, "a") as f:
+            f.writelines(json.dumps([int(t)] + r) + "\n" for r in recs)
+        wrows_appended += len(recs)
+        if wrows_appended >= 5000:
+            compact_jsonl("watch_rows.jsonl", t - KEEP_WATCH_H * 3600)
+            wrows_appended = 0
+    except OSError as e:
+        log("watch rows not saved:", e)
+
+
+def compact_jsonl(name, cut):
+    """Rewrite a jsonl file of lists without the lines whose first item (a unix time) is before cut."""
+    path = os.path.join(DATA, name)
+    keep = []
+    try:
+        with open(path) as f:
+            for line in f:
+                try:
+                    x = json.loads(line)
+                    if isinstance(x, list) and x and isinstance(x[0], (int, float)) and x[0] >= cut:
+                        keep.append(line if line.endswith("\n") else line + "\n")
+                except ValueError:
+                    pass
+        with open(path + ".tmp", "w") as f:
+            f.writelines(keep)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
 def append_min(m, i, v):
     """One line per change to a minute: [minute, source, steps]; the last line for a minute and source wins."""
     global mins_appended
@@ -342,8 +392,8 @@ def load():
         with open(os.path.join(DATA, "watch_ups.jsonl")) as f:
             for line in f:
                 try:
-                    x = json.loads(line)
-                    if isinstance(x, list) and len(x) == 2 and x[0] >= time.time() - KEEP_REPORTS_H * 3600:
+                    x = json.loads(line)          # [time, through] or, from main-loop.sh, [time, through, kept, changed, syncs]
+                    if isinstance(x, list) and len(x) >= 2 and x[0] >= time.time() - KEEP_WATCH_H * 3600:
                         watch_ups.append(x)
                 except ValueError:
                     pass
@@ -438,17 +488,22 @@ def load():
     sj = read_json("street.json")
     if isinstance(sj, dict) and isinstance(sj.get("last_n"), int):
         S["street"].update({k: sj[k] for k in ("last_t", "last_n", "uploaded_at", "battery", "plugged") if k in sj})
-    try:
-        with open(os.path.join(DATA, "battery.jsonl")) as f:
-            for line in f:
-                try:
-                    x = json.loads(line)
-                    if isinstance(x, list) and len(x) == 3 and x[0] >= time.time() - KEEP_BATT_H * 3600:
-                        battery_log.append(x)
-                except ValueError:
-                    pass
-    except OSError:
-        pass
+    # Rows with the extra fields (temperature, mA, state...) have 4 to 9 items. Before 2026-11-30 only 3-item rows were
+    # loaded, so after a restart the page lost the extra fields until the file was rewritten.
+    for name, dq, keep_h in (("battery.jsonl", battery_log, KEEP_BATT_H), ("battery_main.jsonl", battery_main, KEEP_BATT_MAIN_H)):
+        try:
+            with open(os.path.join(DATA, name)) as f:
+                for line in f:
+                    try:
+                        x = json.loads(line)
+                        if (isinstance(x, list) and 3 <= len(x) <= 9 and isinstance(x[0], (int, float))
+                                and x[0] >= time.time() - keep_h * 3600):
+                            dq.append(x)
+                    except ValueError:
+                        pass
+        except OSError:
+            pass
+    compact_jsonl("watch_rows.jsonl", time.time() - KEEP_WATCH_H * 3600)
     st = read_json("stats.json")
     if isinstance(st, dict):
         stats.update(st)
@@ -480,7 +535,7 @@ def validate(d):
             except ValueError:
                 err.append(f"{key} must look like 07:30")
 
-    for key in ("enabled", "quiet_enabled", "phone_alarm", "presence_enabled"):
+    for key in ("enabled", "quiet_enabled", "phone_alarm", "presence_enabled", "exp_on"):
         if key in d:
             out[key] = bool(d[key])
     num("move_steps", 10, 5000)
@@ -512,6 +567,9 @@ def validate(d):
     num("outing_base_per_h", 0, 5000)
     num("outing_min_min", 5, 600)
     num("watch_every_s", 30, 3600)
+    num("main_batt_s", 0, 3600)
+    hhmm("exp_start")
+    hhmm("exp_end")
     num("presence_every_s", 10, 300)
     num("presence_away_min", 1, 240)
     num("battery_warn_pct", 5, 90)
@@ -926,10 +984,29 @@ XSTATE_OK = re.compile(r"^[A-Za-z0-9_.:;,+-]{1,260}$")     # key:value;key:value
 
 def street_battery_samples(rows, t):
     """New phone script: its queue of readings [time, pct, plugged, temp*10, mA, status, flags, ms, state], taken on every run
-    (also while out) and sent when it is home. Fields after the third are optional and checked one by one, because
-    this comes from the LAN. Readings not newer than the last stored one are dropped (a retry after a lost reply).
-    The newest reading drives the warning. Caller holds the lock. Returns how many were stored."""
-    last = battery_log[-1][0] if battery_log else 0
+    (also while out) and sent when it is home. The newest reading drives the warning. Caller holds the lock.
+    Returns how many were stored."""
+    good = clean_battery_rows(rows, battery_log[-1][0] if battery_log else 0, t)
+    for g in good:
+        save_battery(g, t)
+    if good:
+        battery_warn(good[-1][1], bool(good[-1][2]), t)
+    return len(good)
+
+
+def main_battery_samples(rows, t):
+    """The main phone's readings (main-loop.sh), same format as the street phone's; kept in battery_main.jsonl, no
+    warning (that phone sits at home on the charger's reach). Caller holds the lock. Returns how many were stored."""
+    good = clean_battery_rows(rows, battery_main[-1][0] if battery_main else 0, t)
+    for g in good:
+        save_battery(g, t, battery_main, "battery_main.jsonl", KEEP_BATT_MAIN_H)
+    return len(good)
+
+
+def clean_battery_rows(rows, last, t):
+    """Check a phone's battery readings [time, pct, plugged, temp*10, mA, status, flags, ms, state]. Fields after the
+    third are optional and checked one by one, because this comes from the LAN. Readings not newer than `last` (the
+    newest stored) are dropped (a retry after a lost reply). Returns the good rows, oldest first."""
     good = []
     for r in rows:
         if not isinstance(r, list) or len(r) < 3 or not all(isinstance(x, (int, float)) for x in r[:3]):
@@ -951,27 +1028,29 @@ def street_battery_samples(rows, t):
             ext[5] = r[8]
         good.append([ts, int(pct), plug] + ext)
     good.sort(key=lambda x: x[0])
+    out = []
     for g in good:
+        if out and g[0] <= out[-1][0]:                       # two readings with the same second: keep the first
+            continue
         while g[-1] is None and len(g) > 3:                  # old-style short rows stay short
             g.pop()
-        save_battery(g, t)
-        last = g[0]
-    if good:
-        battery_warn(good[-1][1], bool(good[-1][2]), t)
-    return len(good)
+        out.append(g)
+    return out
 
 
-def save_battery(rec, t):
-    """Keep the battery history in battery.jsonl (one line per upload; rewritten when old lines are dropped)."""
-    battery_log.append(rec)
-    old = battery_log and battery_log[0][0] < t - KEEP_BATT_H * 3600
-    while battery_log and battery_log[0][0] < t - KEEP_BATT_H * 3600:
-        battery_log.popleft()
-    path = os.path.join(DATA, "battery.jsonl")
+def save_battery(rec, t, dq=None, name="battery.jsonl", keep_h=KEEP_BATT_H):
+    """Keep a battery history in its jsonl file (one line per reading; rewritten when old lines are dropped).
+    Default: the street phone's."""
+    dq = battery_log if dq is None else dq
+    dq.append(rec)
+    old = dq and dq[0][0] < t - keep_h * 3600
+    while dq and dq[0][0] < t - keep_h * 3600:
+        dq.popleft()
+    path = os.path.join(DATA, name)
     try:
         if old:
             with open(path + ".tmp", "w") as f:
-                f.writelines(json.dumps(x) + "\n" for x in battery_log)
+                f.writelines(json.dumps(x) + "\n" for x in dq)
             os.replace(path + ".tmp", path)
         else:
             with open(path, "a") as f:
@@ -1098,19 +1177,25 @@ def add_street(rows):
     return total, did
 
 
-def add_watch(rows, through, t):
+def add_watch(rows, through, t, syncs=None):
     """The watch loop sends the per-minute step rows it read from Gadgetbridge's database: [[time, steps], ...]
     and `through`, the newest minute the database holds (rows with 0 steps are left out). Rows overwrite the
     watch's value for their minute, so sending the same rows again (the loop re-sends the last few minutes)
-    changes nothing. Caller holds the lock. Returns (rows kept, steps added to the merged series)."""
+    changes nothing. main-loop.sh also sends `syncs`, the times it asked Gadgetbridge to fetch from the watch since
+    its last upload. Logged for the freshness study: every upload in watch_ups.jsonl as [time, through, rows kept,
+    minutes changed, syncs], and every changed minute in watch_rows.jsonl. Caller holds the lock.
+    Returns (rows kept, steps added to the merged series)."""
     note_data(t)
-    kept, added = 0, 0
+    kept, added, changed = 0, 0, []
     for ts, v in rows:
         ts, v = int(ts), int(v)
         if not (t - 24 * 3600 <= ts <= t + 120 and 0 <= v <= 400):
             continue
         m = ts // 60 * 60
+        old = mins.get(m, (0, 0, 0))[2]
         added += put_minute(m, 2, v)
+        if v != old:
+            changed.append([m, old, v])
         kept += 1
         if v > 0:
             S["walk"]["last_step"] = max(S["walk"]["last_step"], min(m + 60, t))
@@ -1118,9 +1203,15 @@ def add_watch(rows, through, t):
     W["through"] = max(W["through"], min(int(through), int(t) + 120))
     W["uploaded_at"] = t
     write_json("watch.json", W)
-    watch_ups.append([int(t), W["through"]])
-    append_watch_up(watch_ups[-1])
-    while watch_ups and watch_ups[0][0] < t - KEEP_REPORTS_H * 3600:
+    rec = [int(t), W["through"]]
+    if isinstance(syncs, list):
+        sy = sorted({int(x) for x in syncs if isinstance(x, (int, float)) and t - 7200 <= x <= t + 60})[-100:]
+        rec += [kept, len(changed), sy]
+    watch_ups.append(rec)
+    append_watch_up(rec)
+    if changed:
+        append_watch_rows(changed, t)
+    while watch_ups and watch_ups[0][0] < t - KEEP_WATCH_H * 3600:
         watch_ups.popleft()
     scan_walk(t)
     log("watch:", kept, "rows,", added, "steps added to the merged series, data through",
@@ -1135,6 +1226,129 @@ def watch_plan(t):
     return {"ok": True, "since": max(S["watch"]["through"] - 600, int(t) - 24 * 3600),
             "next_s": SET["walk_upload_s"] if fast else SET["watch_every_s"],
             "sync_s": SET["walk_sync_s"] if fast else SET["watch_every_s"], "walk": int(fast)}
+
+
+# Main phone battery experiment (main-loop.sh): inside exp_start..exp_end AND quiet hours, each hour runs one variant;
+# the order shifts by one every night, so every variant visits every hour. The phone tags its battery readings
+# with the variant, and /api/exp compares the drain per variant. Keys: sample = step counter every N s, up = upload
+# to the Pi, sync = ask the watch for data and upload its rows, batt = battery reading, lock = hold the Termux
+# wake-lock, poll = check the plan every N s (the old way; 0 = one held request the Pi answers when the plan changes).
+# 0 turns a job off.
+_EB = {"sample": 60, "up": 300, "sync": 300, "batt": 300, "lock": 1, "poll": 0}
+EXP_VARIANTS = [
+    ("base", _EB),                                                   # what the day does
+    ("poll30", dict(_EB, poll=30)),                                  # plan checked every 30 s, like the two old loops
+    ("slow", dict(_EB, sample=180, up=900, sync=900)),
+    ("nolock", dict(_EB, lock=0)),
+    ("nolock-slow", dict(_EB, sample=180, up=900, sync=900, lock=0)),
+    ("nowatch", dict(_EB, sync=0)),                                  # no Gadgetbridge sync: what the watch part costs
+    ("idle", dict(_EB, sample=0, up=0, sync=0)),                     # only battery readings: the floor with the lock
+    ("idle-nolock", dict(_EB, sample=0, up=0, sync=0, lock=0)),      # the floor
+]
+
+
+def hm(s):
+    return int(s[:2]) * 60 + int(s[3:])
+
+
+def exp_variant(t):
+    """(name, params, slot start) of the experiment variant running now, or None."""
+    if not SET["exp_on"] or not in_quiet(t):
+        return None
+    lt = time.localtime(t)
+    cur, s, e = lt.tm_hour * 60 + lt.tm_min, hm(SET["exp_start"]), hm(SET["exp_end"])
+    into = (cur - s) % 1440                           # minutes since the window opened
+    if s == e or into >= (e - s) % 1440:
+        return None
+    start = int(t) - lt.tm_sec - into * 60            # when the window opened tonight
+    night = (start + lt.tm_gmtoff) // 86400
+    i = (into // 60 + night) % len(EXP_VARIANTS)
+    name, p = EXP_VARIANTS[i]
+    return name, p, start + into // 60 * 3600
+
+
+def main_plan(t):
+    """Everything main-loop.sh needs to pace itself: upload (next_s), step sample (sample_s), watch sync and its upload
+    (sync_s, wup_s), battery reading (batt_s), wake-lock (lock), plan polling (poll_s, 0 = held request), experiment
+    label (exp), and where the watch rows should start (since). `sig` changes whenever any of them does, so the
+    phone's held GET /steps/plan?wait=N&sig=... returns at once when a Walk starts or the variant changes.
+    A Walk, a run or an alarm level coming near always wins over the experiment."""
+    nxt = next_report_s(t)
+    wp = watch_plan(t)
+    p = {"next_s": nxt, "sample_s": min(60, nxt), "sync_s": wp["sync_s"], "wup_s": wp["next_s"],
+         "batt_s": SET["main_batt_s"], "lock": 1, "poll_s": 0, "exp": ""}
+    v = exp_variant(t)
+    if v and not wp["walk"] and nxt >= SET["report_idle_s"]:
+        name, e, _ = v
+        p.update(next_s=e["up"], sample_s=e["sample"], sync_s=e["sync"], wup_s=e["sync"], batt_s=e["batt"],
+                 lock=e["lock"], poll_s=e["poll"], exp=name)
+    p["sig"] = "_".join(str(p[k]) for k in ("next_s", "sample_s", "sync_s", "wup_s", "batt_s", "lock", "poll_s", "exp"))
+    p["since"] = wp["since"]
+    return p
+
+
+def exp_summary(t, days):
+    """Drain per experiment variant from the main phone's battery readings. A segment is a run of readings with the
+    same label, unplugged, no gap over 20 min; its drain is the charge counter's drop (mAh, `cc`) and the percent drop
+    over its length. `sl` (seconds the phone slept beyond what the loop asked, i.e. suspended) and `nw` (loop
+    wake-ups) are summed. Segments under 30 min are left out of the totals."""
+    def xs(r):
+        d = {}
+        if len(r) > 8 and isinstance(r[8], str):
+            for kv in r[8].split(";"):
+                k, _, v = kv.partition(":")
+                d[k] = v
+        return d
+
+    def num(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    segs, cur = [], None
+    for r in battery_main:
+        if r[0] < t - days * 86400:
+            continue
+        lb = xs(r).get("lb", "-")
+        if r[2] or lb in ("", "-"):
+            cur = None
+            continue
+        if cur and cur["lb"] == lb and r[0] - cur["rows"][-1][0] <= 1200:
+            cur["rows"].append(r)
+        else:
+            cur = {"lb": lb, "rows": [r]}
+            segs.append(cur)
+    out, per = [], {}
+    for sg in segs:
+        rows = sg["rows"]
+        a, b = rows[0], rows[-1]
+        h = (b[0] - a[0]) / 3600
+        ca, cb = num(xs(a).get("cc")), num(xs(b).get("cc"))
+        later = [xs(r) for r in rows[1:]]
+        sl = sum(num(x.get("sl")) or 0 for x in later)
+        nw = sum(num(x.get("nw")) or 0 for x in later)
+        rec = {"label": sg["lb"], "start": a[0], "hours": round(h, 2), "pct_drop": a[1] - b[1],
+               "mah": round(ca - cb) if ca is not None and cb is not None else None,
+               "asleep_pct": round(100 * sl / (b[0] - a[0])) if b[0] > a[0] else None, "wakes": int(nw),
+               "readings": len(rows)}
+        out.append(rec)
+        if h >= 0.5:
+            g = per.setdefault(sg["lb"], {"hours": 0.0, "pct": 0, "mah": 0, "mah_hours": 0.0, "segments": 0, "sl": 0.0, "nw": 0})
+            g["hours"] += h
+            g["pct"] += rec["pct_drop"]
+            g["segments"] += 1
+            g["sl"] += sl
+            g["nw"] += nw
+            if rec["mah"] is not None:
+                g["mah"] += rec["mah"]
+                g["mah_hours"] += h
+    summary = {lb: {"segments": g["segments"], "hours": round(g["hours"], 1),
+                    "pct_per_h": round(g["pct"] / g["hours"], 2),
+                    "mah_per_h": round(g["mah"] / g["mah_hours"], 1) if g["mah_hours"] else None,
+                    "asleep_pct": round(100 * g["sl"] / (g["hours"] * 3600)), "wakes_per_h": round(g["nw"] / g["hours"])}
+               for lb, g in per.items()}
+    return {"now": int(t), "days": days, "variants": [n for n, _ in EXP_VARIANTS], "summary": summary, "segments": out}
 
 
 def walk_active(t):
@@ -1576,7 +1790,7 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
-    def phone_reply(self, nxt):
+    def phone_reply(self, nxt, mainloop=False):
         """The answer to the main phone's upload: when to upload next, and an alarm or a timer dismissal if due."""
         with lock:
             if time.time() - S["stats_flush"] >= 60:      # at most once a minute
@@ -1585,6 +1799,8 @@ class H(BaseHTTPRequestHandler):
             due = alarm_due(now)
             nxt = min(nxt, next_report_s(now))            # fast reports as the alarm levels near
             out = {"ok": True, "next_s": nxt, "sample_s": min(60, nxt), "alarm": int(bool(due)), "pkg": SET["alarm_package"]}
+            if mainloop:                                  # main-loop.sh: the whole plan (it may be an experiment variant)
+                out.update(main_plan(now))
             if S["dismiss"]:
                 out["dismiss"], S["dismiss"] = 1, False       # once: the phone dismisses the timers we started
             if due:
@@ -1629,9 +1845,9 @@ class H(BaseHTTPRequestHandler):
                     return self.reply(200, f.read(), "text/plain; charset=utf-8")
             except OSError:
                 return self.reply(404, {"error": "no script"})
-        if u.path == "/phone.sh":        # the Termux loop; holds no secrets
+        if u.path in ("/phone.sh", "/main.sh"):   # the Termux loops (old and new); hold no secrets
             try:
-                with open(PHONE_FILE, "rb") as f:
+                with open(PHONE_FILE if u.path == "/phone.sh" else MAIN_FILE, "rb") as f:
                     return self.reply(200, f.read(), "text/plain; charset=utf-8")
             except OSError:
                 return self.reply(404, {"error": "no script"})
@@ -1645,12 +1861,16 @@ class H(BaseHTTPRequestHandler):
                 dev = (q.get("device") or [""])[0]
                 if dev not in ("street", "main"):
                     return self.reply(400, {"error": "device must be street or main"})
-                body = self.body_json(65536)
+                body = self.body_json(131072)          # samples plus, from main-loop.sh, battery readings
                 rows = body["samples"]
                 if not isinstance(rows, list) or len(rows) > 2000:
                     return self.reply(400, {"error": "samples must be a list of up to 2000 [time, counter]"})
                 if dev == "main":                  # the main phone's queue; the reply is the same as for /steps
-                    return self.phone_reply(add_samples(rows))
+                    bs = body.get("battery_samples")       # main-loop.sh only
+                    if isinstance(bs, list) and len(bs) <= 700:
+                        with lock:
+                            main_battery_samples(bs, time.time())
+                    return self.phone_reply(add_samples(rows), mainloop=body.get("loop") == "main")
                 with lock:
                     total, did = add_street(rows)
                     bs = body.get("battery_samples")   # new phone script: its queue of readings, see street_battery_samples
@@ -1662,9 +1882,20 @@ class H(BaseHTTPRequestHandler):
                     flush_stats()
                 return self.reply(200, {"ok": True, "credited": total, "reset": did})
             if u.path == "/steps/plan":              # cheap check between uploads: has the pace changed (a Walk)?
-                with lock:
-                    nxt = next_report_s(time.time())
-                return self.reply(200, {"ok": True, "next_s": nxt, "sample_s": min(60, nxt)})
+                if "sig" not in q:                   # steps-loop.sh: answer at once
+                    with lock:
+                        nxt = next_report_s(time.time())
+                    return self.reply(200, {"ok": True, "next_s": nxt, "sample_s": min(60, nxt)})
+                # main-loop.sh: held request. Answered as soon as the plan differs from the phone's `sig`, or after `wait`
+                # seconds (wall clock: a sleeping phone is woken by the answer). Checked every 2 s.
+                sig = q["sig"][0]
+                end = time.time() + max(0, min(900, int((q.get("wait") or ["0"])[0])))
+                while True:
+                    with lock:
+                        p = main_plan(time.time())
+                    if p["sig"] != sig or time.time() >= end:
+                        return self.reply(200, dict(p, ok=True))
+                    time.sleep(2)
             if u.path == "/steps/watch":
                 if self.command == "POST":
                     body = self.body_json(65536)
@@ -1672,7 +1903,7 @@ class H(BaseHTTPRequestHandler):
                     if not isinstance(rows, list) or len(rows) > 3000:
                         return self.reply(400, {"error": "rows must be a list of up to 3000 [time, steps]"})
                     with lock:
-                        kept, added = add_watch(rows, body.get("through", 0), time.time())
+                        kept, added = add_watch(rows, body.get("through", 0), time.time(), body.get("syncs"))
                         flush_stats()
                         return self.reply(200, dict(watch_plan(time.time()), kept=kept, added=added))
                 with lock:
@@ -1754,12 +1985,17 @@ class H(BaseHTTPRequestHandler):
                     k = len(rows) // 900 + 1
                     rows = [x for i, x in enumerate(rows) if not x[1] or i % k == 0 or i == len(rows) - 1]
                 return self.reply(200, {"now": int(t), "hours": h, "pings": rows})
-            if u.path == "/api/battery":
-                h = max(1, min(KEEP_BATT_H, int((q.get("hours") or [168])[0])))
+            if u.path == "/api/battery":                 # ?device=main for the main phone (default: street)
+                main = (q.get("device") or [""])[0] == "main"
+                h = max(1, min(KEEP_BATT_MAIN_H if main else KEEP_BATT_H, int((q.get("hours") or [168])[0])))
                 t = time.time()
                 with lock:
-                    rows = [x for x in battery_log if x[0] >= t - h * 3600]
+                    rows = [x for x in (battery_main if main else battery_log) if x[0] >= t - h * 3600]
                 return self.reply(200, {"now": int(t), "hours": h, "warn": SET["battery_warn_pct"], "battery": rows})
+            if u.path == "/api/exp":                     # the main phone battery experiment, drain per variant
+                d = max(1, min(30, int((q.get("days") or [14])[0])))
+                with lock:
+                    return self.reply(200, exp_summary(time.time(), d))
             if u.path == "/api/settings" and self.command == "POST":
                 ok, err = validate(self.body_json())
                 if err:
