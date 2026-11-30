@@ -118,6 +118,22 @@ Android's 1 h 38 min over 10 h (about 10 min an hour) is far more than that. Mos
 - **`pkill -f` and `pgrep -f` patterns match the shell that runs them** when the pattern appears in the same command line. Match an anchored command (`bash .*main-loop\.sh$`) or a pid.
 - **The steps token appears in the phone's process list,** in the curl command line. It only works on the home network.
 
+## Walk-mode sync study (30 Nov)
+
+First look, 35 Walk-mode uploads and 135 syncs: only 15 uploads brought new step data, so at most about 11 % of the syncs could have been useful. Minutes appeared a median 13 s after they ended (5 to 30 s) and none of 30 was changed later. If that holds, one sync a few seconds after each minute ends would be as fast with about 87 % fewer syncs. To check it in detail without changing Walk mode, each watch upload now also logs how long each sync request took, the 6 newest database rows including zero-step ones (a partly filled minute completed later becomes visible), and the export's request time, file time and size (what each export costs Gadgetbridge). First study upload (30 Nov, 09:03): the export landed 1 s after the request and the database is only 1.3 MB, so an export is cheap. The newest rows include rows with no step value (NULL, logged as -1) for the current minute and the one before, next to a 0-step row and rows of another source (13); whether those empty rows are filled in later is exactly what the study will show. **First Walk with the study (30 Nov, 09:11–09:25, 13 walking minutes, 29 uploads, 105 syncs):**
+
+- **No partly filled minutes.** While a minute is running, its rows have no step value (NULL). Its count appears once, after the minute ends, as a separate row, and never changes (48, 88, 54, 101, …).
+- **0 is a real value, not a placeholder.** The placeholder is the empty row. 10 minutes showed 0 steps and all stayed 0; no minute went from 0 to a count, and every walking minute went from "empty row only" straight to its count (32 uploads, 26 minutes, one Walk: a hint, not proof yet). Even if a 0 were corrected later, nothing would be lost: every upload re-sends the last 10 minutes, so the correction would arrive with the next upload.
+- **The watch hands a minute over within about 6 s of its end.** Every export made after a minute ended already had it (0 misses in 13 minutes). The fastest case: minute 09:19 was on the Pi 10 s after it ended, from a single sync 6 s after the end. Whether a sync 1–5 s after the end is enough is not settled.
+- **Now: median 23 s from minute end to export (10–29 s).** The delay comes from where the 30 s upload schedule falls, not from the watch.
+- **Only 13 of the 105 syncs could have brought new data** (one per minute), so at least 88 % were wasted. 16 of the 29 uploads brought nothing.
+- **Cost:** a sync request takes a median 0.96 s (up to 2.1 s). An export lands about 1 s after the request; the database is 1.3 MB.
+  - 09:12–09:22, the Termux side used 79.8 s of CPU for syncs, 26.5 s for exports and reads, and 1.7 s for step samples: about 10 min of CPU an hour of Walk, against about 45 s an hour at the normal pace.
+  - The battery dropped 115 mAh in those 10 minutes (about 690 mAh an hour) with the phone carried and the screen mostly off. That includes Gadgetbridge's Bluetooth exchange for each sync, which Termux cannot measure.
+- **Conclusion:** syncing once a minute, about 6 s after each minute ends, then exporting and uploading right away, would get each minute to the Pi in about 10 s instead of a median 23 s, with 1 sync instead of about 8 per minute. The study logging stays on to check it.
+
+Still not visible from Termux: which single sync brought the data (the database is read only at upload), and Gadgetbridge's own CPU and Bluetooth cost.
+
 ## Open questions and next steps
 
 - **After a few nights with little use**, compare base, sensor5, nolock and idle-nolock in `/api/exp`, then choose the day's pace: wake-lock or not, and whether to read the step counter every minute or only at each 5-minute upload.

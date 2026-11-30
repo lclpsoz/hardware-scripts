@@ -1302,7 +1302,7 @@ def add_street(rows):
     return total, did
 
 
-def add_watch(rows, through, t, syncs=None):
+def add_watch(rows, through, t, syncs=None, study=None):
     """The watch loop sends the per-minute step rows it read from Gadgetbridge's database: [[time, steps], ...]
     and `through`, the newest minute the database holds (rows with 0 steps are left out). Rows overwrite the
     watch's value for their minute, so sending the same rows again (the loop re-sends the last few minutes)
@@ -1332,6 +1332,10 @@ def add_watch(rows, through, t, syncs=None):
     if isinstance(syncs, list):
         sy = sorted({int(x) for x in syncs if isinstance(x, (int, float)) and t - 7200 <= x <= t + 60})[-100:]
         rec += [kept, len(changed), sy]
+        if isinstance(study, dict):                     # main-loop.sh's sync study, see clean_study
+            st_ = clean_study(study)
+            if st_:
+                rec.append(st_)
     watch_ups.append(rec)
     append_watch_up(rec)
     if changed:
@@ -1342,6 +1346,25 @@ def add_watch(rows, through, t, syncs=None):
     log("watch:", kept, "rows,", added, "steps added to the merged series, data through",
         time.strftime("%H:%M", time.localtime(W["through"])))
     return kept, added
+
+
+def clean_study(d):
+    """The sync study fields of a watch upload (main-loop.sh), checked because they come from the LAN, as a small dict
+    stored as the 6th item of the upload's line in watch_ups.jsonl:
+      sm  how long each `am broadcast` sync request took (ms), in the order of the syncs list
+      sn  the newest rows of Gadgetbridge's export, zero-step rows included: [[minute, source, steps], ...]. Logged on
+          every upload, they show a minute that appears empty or partly filled and is completed later.
+      db  [when the export was requested, the export file's modification time, its size in bytes]"""
+    out = {}
+    ints = lambda v, n: isinstance(v, list) and len(v) <= n and all(isinstance(x, int) and abs(x) < 2 ** 40 for x in v)
+    if ints(d.get("sms"), 120):
+        out["sm"] = d["sms"]
+    sn = d.get("snap")
+    if isinstance(sn, list) and len(sn) <= 20 and all(isinstance(r, list) and len(r) == 3 and ints(r, 3) for r in sn):
+        out["sn"] = sn
+    if ints(d.get("db"), 3) and len(d["db"]) == 3:
+        out["db"] = d["db"]
+    return out
 
 
 def watch_plan(t):
@@ -1924,6 +1947,29 @@ def last_step_t(t):
     return None if best is None else min(best + 60, t)
 
 
+TL_S = 510            # the watch timeline in the UI shows this many seconds up to now
+
+
+def watch_timeline(t):
+    """What the watch tile needs. The watch gives whole-minute blocks, and the block of its newest minute (`through`)
+    may still grow, so a block only counts as finished once a later minute exists. Returns the age of the end of the
+    newest finished block that has steps (and its clock minute), and the blocks of the last TL_S seconds as
+    [seconds since the block began, steps, 1 if still open, "HH:MM"], up to the newest minute the watch gave."""
+    thr = min(int(S["watch"]["through"]) // 60 * 60, int(t) // 60 * 60) if S["watch"]["through"] else 0
+    if not thr:
+        return None, None, []
+    best = max((m for m, r in mins.items() if r[2] > 0 and m < thr), default=None)
+    blocks = [[round(t - m), mins.get(m, (0, 0, 0))[2], 1 if m == thr else 0, time.strftime("%H:%M", time.localtime(m))]
+              for m in range(int(t - TL_S) // 60 * 60, thr + 1, 60)]
+    return (None if best is None else round(t - (best + 60))), (None if best is None else time.strftime("%H:%M", time.localtime(best))), blocks
+
+
+def phone_step_age(t):
+    """Seconds since the newest step of the two phones (a step in minute m counts at its end, capped at now)."""
+    best = max((m for m, r in mins.items() if m <= t and max(r[0], r[1]) > 0), default=None)
+    return None if best is None else round(t - min(best + 60, t))
+
+
 def state(t):
     quiet = in_quiet(t)
     stale = bool(data_age_ref() and t - data_age_ref() > SET["stale_min"] * 60)
@@ -1943,6 +1989,8 @@ def state(t):
         "watch": watch_state(t), "sources_today": sources_today(t), "reward": reward_state(t),
         "data_age_s": round(t - max(data_age_ref(), S["street"]["uploaded_at"])) if max(data_age_ref(), S["street"]["uploaded_at"]) else None,
         "last_step_age_s": None if last_step_t(t) is None else round(t - last_step_t(t)),
+        "phone_step_age_s": phone_step_age(t), "watch_tl_s": TL_S,
+        **dict(zip(("watch_age_s", "watch_last_block", "watch_blocks"), watch_timeline(t))),
         **window_info(t)}
 
 
@@ -2083,7 +2131,8 @@ class H(BaseHTTPRequestHandler):
                     if not isinstance(rows, list) or len(rows) > 3000:
                         return self.reply(400, {"error": "rows must be a list of up to 3000 [time, steps]"})
                     with lock:
-                        kept, added = add_watch(rows, body.get("through", 0), time.time(), body.get("syncs"))
+                        kept, added = add_watch(rows, body.get("through", 0), time.time(), body.get("syncs"),
+                                                {k: body.get(k) for k in ("sms", "snap", "db")})
                         flush_stats()
                         return self.reply(200, dict(watch_plan(time.time()), kept=kept, added=added))
                 with lock:
