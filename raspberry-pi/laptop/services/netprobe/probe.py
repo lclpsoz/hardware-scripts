@@ -40,7 +40,14 @@ DOWN_REQUEST = 99_000_000    # Cloudflare's maximum per request is just under 10
 SOURCES = {
     "google": {"host": "dl.google.com", "path": "/linux/direct/google-chrome-stable_current_amd64.deb", "headers": {"Range": "bytes=0-"}},
     "cloudflare": {"host": SPEED_HOST, "path": f"/__down?bytes={DOWN_REQUEST}", "headers": {}},
+    # Added 2026-12-01 (close to Brazil; 4 streams gave ~430 Mbps, same range as the other two). Tried and left
+    # out: Hetzner and OVH (Europe, latency-bound at 35-47 Mbps on one stream), Vultr Sao Paulo (HTTP 503 at any
+    # parallelism after a first burst).
+    "microsoft": {"host": "download.microsoft.com", "path": "/download/2/0/E/20E90413-712F-438C-988E-FDAA79A8AC3D/dotnetfx35.exe", "headers": {"Range": "bytes=0-"}},
 }
+# "auto" (the default) takes the next source in this order on every test, so results from different providers
+# can be compared; the fallbacks after a failure follow the same order.
+ROTATION = ["google", "cloudflare", "microsoft"]
 DEFAULT_RETRY_AFTER_S = 3000
 UP_REQUEST = 10_000_000
 
@@ -382,7 +389,7 @@ def speed_test(run, link_before, cooldowns):
     streams = int(run.get("streams", 4))
     preferred = run.get("down_source") if run.get("down_source") in SOURCES else "google"
     down, down_source, rate_limited = {}, None, False
-    for source in [preferred] + [k for k in SOURCES if k != preferred]:
+    for source in [preferred] + [k for k in ROTATION if k != preferred]:
         if cooldowns.get(source, 0) > time.time():
             notes.append(f"{source} skipped: rate limited until {time.strftime('%H:%M', time.localtime(cooldowns[source]))}")
             continue
@@ -550,6 +557,13 @@ def one_round(state):
     signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(TimeoutError("test took too long")))
     signal.alarm(150)
     cooldowns = {k: v for k, v in (state.get("cooldowns") or {}).items() if v > time.time()}
+    # NETPROBE_DOWN_SOURCE (laptop config) beats the Pi's setting; "auto" or "google" (the Pi's old default) rotate
+    forced = os.environ.get("NETPROBE_DOWN_SOURCE")
+    want = forced or run.get("down_source") or "auto"
+    if want == "auto" or (want == "google" and not forced):
+        want = ROTATION[state.get("rot", 0) % len(ROTATION)]
+        state["rot"] = state.get("rot", 0) + 1
+    run = dict(run, down_source=want)
     try:
         result = speed_test(run, body.get("link"), cooldowns)
     except Exception as exc:            # report the failure to the Pi instead of leaving the request hanging

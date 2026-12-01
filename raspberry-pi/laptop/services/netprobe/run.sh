@@ -14,7 +14,8 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 NETQ_URL=${NETQ_URL:-http://net.lan}
 NETQ_TOKEN=${NETQ_TOKEN:-}
 QBIT_URL=${QBIT_URL:-}
-export NETQ_URL NETQ_TOKEN QBIT_URL PI_OPS_STATE
+NETPROBE_DOWN_SOURCE=${NETPROBE_DOWN_SOURCE:-}   # auto/empty = rotate google, cloudflare, microsoft; or name one
+export NETQ_URL NETQ_TOKEN QBIT_URL PI_OPS_STATE NETPROBE_DOWN_SOURCE
 
 lock
 # probe.py prints "LOG<TAB>text" and "NOTIFY<TAB>title<TAB>message<TAB>prio<TAB>tags" lines
