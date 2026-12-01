@@ -42,6 +42,7 @@ Endpoints (token in header X-Token or ?t=):
   POST /api/test              {"type": "level2"|"moved"|...} send that notification
   GET  /api/battery?hours=168 street phone (or with &device=main the main phone's) battery rows [time, percent, charging, temp*10, mA, status, flags, ms, state] (kept in
                               /data/battery.jsonl, 60 days; older rows and old-phone rows have only the first three)
+  GET  /api/health            Connections block: age of the last data, level and 24 h strip of the main phone, the watch and the street phone
   GET  /api/pings?hours=3     ping results of the last 1-168 h (kept in /data/pings.jsonl, so a restart keeps them)
   POST /api/debug/steps       {"n": N} fake report with the counter raised by N (hollow dot)
   POST /api/debug/sitting     {"min": M} pretend you have been sitting M minutes
@@ -199,6 +200,9 @@ DEFAULTS = {
     "presence_every_s": 60,                             # ping the phone this often
     "battery_warn_pct": 40,                             # street phone: warn at or below this battery % (when not charging)
     "presence_away_min": 8,                             # no ping reply for this long = away
+    "health_main_late_min": 5, "health_main_bad_min": 15,        # Connections block: orange / red when the main phone's last step sample is this old
+    "health_watch_late_min": 15, "health_watch_bad_min": 60,     # the watch's newest minute
+    "health_street_late_min": 30, "health_street_bad_min": 240,  # the street phone's last ping answer or sample
 }
 WALK_HOLD_S = 60      # keep reporting fast this long after the last walking seen
 SET = copy.deepcopy(DEFAULTS)
@@ -627,6 +631,9 @@ def validate(d):
             err.append("exp_variants must be a list of 1-12 of: " + ", ".join(names))
     num("presence_every_s", 10, 300)
     num("presence_away_min", 1, 240)
+    for k in ("main", "watch", "street"):
+        num(f"health_{k}_late_min", 1, 1440)
+        num(f"health_{k}_bad_min", 1, 2880)
     num("battery_warn_pct", 5, 90)
     if "presence_mac" in d:
         mac = str(d["presence_mac"]).strip().lower()
@@ -1959,6 +1966,67 @@ def watch_state(t):
             "stale": bool(up and t - up > 3600), "steps_today": day(t).get("src", [0, 0, 0])[2]}
 
 
+def health_view(t):
+    """Connections block: for the main phone, the watch and the street phone, how old their last data is, a level
+    (ok / warn / bad / off) and 96 slots of 15 min covering the last 24 h, oldest first:
+    0 data came, 1 gap (red), 3 unknown or out of range (grey, not an alarm). Caller holds the lock."""
+    SL, N = 900, 96
+    t0 = int(t // SL) * SL - (N - 1) * SL
+    idx = lambda x: int((x - t0) // SL)
+    quiet_exp = exp_variant(t) is not None            # the battery experiment may switch sampling or the watch off for an hour
+    def expected_off(i, key, floor):
+        """The night experiment switches sampling (sample) or the watch sync (sync) off for an hour: not a fault."""
+        ev = exp_variant(t0 + i * SL + SL // 2)
+        return bool(ev and ev[1].get(key, 1) <= floor and (floor or ev[1].get(key, 1) == 0))
+    def mk(first, ok_slots, gap_color, off_key=None, off_floor=0):
+        out = []
+        for i in range(N):
+            if first is None or t0 + (i + 1) * SL <= first:
+                out.append(3)
+            elif i in ok_slots:
+                out.append(0)
+            elif off_key and expected_off(i, off_key, off_floor):
+                out.append(3)
+            else:
+                out.append(gap_color)
+        return out
+    def lvl(age, late, bad, extra=0):
+        if age is None:
+            return "off"
+        late, bad = max(late, extra), max(bad, 2 * extra)
+        return "bad" if age > bad * 60 else "warn" if age > late * 60 else "ok"
+    devs = []
+    # main phone: every step report
+    rep = [x[0] for x in reports if x[0] >= t0]
+    first = reports[0][0] if reports else None
+    last = reports[-1][0] if reports else None
+    age = round(t - last) if last else None
+    devs.append({"id": "main", "name": "Main phone", "sub": "step samples", "age_s": age,
+                 "level": lvl(age, SET["health_main_late_min"], SET["health_main_bad_min"], 65 if quiet_exp else 0),
+                 "slots": mk(first, {idx(x) for x in rep}, 1, "sample")})
+    # watch: an upload counts as alive when its newest minute was fresh at that moment
+    lim = SET["health_watch_late_min"] * 60
+    ok = {idx(x[0]) for x in watch_ups if x[0] >= t0 and x[0] - x[1] <= lim}
+    first = watch_ups[0][0] if watch_ups else None
+    thr = S["watch"]["through"]
+    age = round(t - thr) if thr else None
+    devs.append({"id": "watch", "name": "Watch", "sub": "newest minute", "age_s": age,
+                 "level": lvl(age, SET["health_watch_late_min"], SET["health_watch_bad_min"], 65 if quiet_exp else 0),
+                 "slots": mk(first, ok, 1, "sync")})
+    # street phone: answered pings and its own uploads; being out of range is normal, so it shows grey, not red
+    on = presence_on()
+    ans = [x[0] for x in pings if x[1] and x[0] >= t0]
+    lastp = max([x[0] for x in reversed(pings) if x[1]][:1] + [S["street"]["uploaded_at"]])
+    age = round(t - lastp) if lastp and on else None
+    ok = {idx(x) for x in ans}
+    if S["street"]["uploaded_at"] >= t0:
+        ok.add(idx(S["street"]["uploaded_at"]))
+    devs.append({"id": "street", "name": SET["presence_name"], "sub": "last ping answered", "age_s": age,
+                 "level": lvl(age, SET["health_street_late_min"], SET["health_street_bad_min"]),
+                 "slots": mk(pings[0][0] if pings else None, ok, 3) if on else [3] * N})
+    return {"now": int(t), "t0": t0, "slot_s": SL, "devices": devs}
+
+
 def sources_today(t):
     """Today's steps by source (the merged total is the larger of them per minute, so it is below the sum)."""
     p, s_, w = day(t).get("src", [0, 0, 0])
@@ -2254,6 +2322,9 @@ class H(BaseHTTPRequestHandler):
                 h = max(1, min(24, int((q.get("hours") or [3])[0])))
                 with lock:
                     return self.reply(200, minutes_view(h, time.time()))
+            if u.path == "/api/health":
+                with lock:
+                    return self.reply(200, health_view(time.time()))
             if u.path == "/api/pings":
                 h = max(1, min(KEEP_PINGS_H, int((q.get("hours") or [3])[0])))
                 t = time.time()

@@ -357,6 +357,24 @@
   #heroCard .mark span small { display: block; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
   #heroCard .mutedband { top: 0; bottom: 0; height: auto; border-radius: 4px; }
   @media (max-width: 640px) { #heroCard .bar { height: 40px; border-radius: 20px; margin: 12px 0 58px; } #heroCard .fill { border-radius: 20px; } #heroCard .mark span { font-size: 17px; } #heroCard .mark span small { display: none; } }
+  /* Connections: one card per device, name | 24 h strip | age; the whole card follows the level */
+  .hl { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+  .hc { display: grid; grid-template-columns: 150px minmax(0, 1fr) 92px; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); min-width: 0; --c: var(--ok); }
+  .hc.warn { --c: var(--warn); border-color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, var(--card)); }
+  .hc.bad { --c: var(--bad); border: 2px solid var(--bad); background: color-mix(in srgb, var(--bad) 14%, var(--card)); padding: 9px 13px; }
+  .hc.off { --c: var(--wait); }
+  .hc .nm { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 15px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .hc .dt { width: 11px; height: 11px; border-radius: 50%; flex: none; background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 22%, transparent); }
+  .hc.bad .dt { animation: hpulse 1.6s ease-out infinite; }
+  @keyframes hpulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 60%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
+  @media (prefers-reduced-motion: reduce) { .hc.bad .dt { animation: none; } }
+  .hc .tm { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--c); white-space: nowrap; text-align: right; }
+  .hs { display: flex; gap: 1px; height: 22px; min-width: 0; }
+  .hs i { flex: 1; border-radius: 1px; background: var(--ok); opacity: .75; }
+  .hs i.g { background: var(--bad); opacity: 1; }
+  .hs i.n { background: var(--line); opacity: 1; }
+  .hax { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin: 0 106px 0 162px; }
+  @media (max-width: 560px) { .hc { grid-template-columns: 1fr auto; } .hc .hs { grid-column: 1 / -1; order: 3; } .hax { margin: 0 4px; } }
   .hidden { display: none; }
   .scroll { overflow-x: auto; }
   td.bt, th.bt { width: 30%; }
@@ -440,6 +458,10 @@
       <div class="tchip" style="--c:var(--warn)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></div><div><div class="v" id="tBank">0 min</div><div class="n">Pause bank</div></div></div>
     </div>
     </div>
+
+    <h2>Connections, last 24 h</h2>
+    <div class="hl" id="health"></div>
+    <div class="hax" id="healthAxis"></div>
 
     <div class="row" id="pdRow" style="justify-content:space-between;margin-top:12px">
       <h2 style="margin:0">Phone data</h2>
@@ -530,6 +552,15 @@
         <label class="f">Ping every (s)<input type="number" id="s_presence_every_s" min="10" max="300"></label>
         <label class="f">Away after no sign for (min)<input type="number" id="s_presence_away_min" min="1" max="240"></label>
         <label class="f">Street phone battery warning (%)<input type="number" id="s_battery_warn_pct" min="5" max="90"></label>
+      </div>
+      <p class="hint" style="margin-top:14px"><b>Connections block.</b> A device turns orange when its last data is older than the first number and red (pulsing) when older than the second, in minutes. Main phone: last step sample. Watch: newest minute it handed over. Street phone: last ping answer. During the night battery experiment the main phone and the watch get at least 65 / 130 min, because the experiment switches them off for an hour at a time.</p>
+      <div class="form" style="margin-top:8px">
+        <label class="f">Main phone orange after (min)<input type="number" id="s_health_main_late_min" min="1" max="1440"></label>
+        <label class="f">Main phone red after (min)<input type="number" id="s_health_main_bad_min" min="1" max="2880"></label>
+        <label class="f">Watch orange after (min)<input type="number" id="s_health_watch_late_min" min="1" max="1440"></label>
+        <label class="f">Watch red after (min)<input type="number" id="s_health_watch_bad_min" min="1" max="2880"></label>
+        <label class="f">Street phone orange after (min)<input type="number" id="s_health_street_late_min" min="1" max="1440"></label>
+        <label class="f">Street phone red after (min)<input type="number" id="s_health_street_bad_min" min="1" max="2880"></label>
       </div>
       <p class="hint" style="margin-top:14px">Snooze buttons: minutes, and the sitting time under which each is offered (0 = always). A notification shows up to 3 snooze buttons (the longest offered at that moment); this page shows all of them.</p>
       <div id="snzOpts"></div>
@@ -670,6 +701,7 @@ function fillForm(s) {
   $('s_move_window_min').value = Math.round(s.move_window_s / 60); $('s_stale_min').value = s.stale_min;
   $('s_presence_enabled').checked = s.presence_enabled; $('s_presence_name').value = s.presence_name; $('s_presence_mac').value = s.presence_mac; $('s_presence_ip').value = s.presence_ip;
   $('s_presence_every_s').value = s.presence_every_s; $('s_presence_away_min').value = s.presence_away_min; $('s_battery_warn_pct').value = s.battery_warn_pct;
+  for (const k of ['main', 'watch', 'street']) for (const w of ['late', 'bad']) $('s_health_' + k + '_' + w + '_min').value = s['health_' + k + '_' + w + '_min'];
   $('s_phone_alarm').checked = s.phone_alarm; $('s_alarm_package').value = s.alarm_package; $('s_alarm_ring_s').value = s.alarm_ring_s; $('s_loud_limit_min').value = s.loud_limit_min; $('s_backoff_max_s').value = s.backoff_max_s; $('s_notif_backoff_max_s').value = s.notif_backoff_max_s;
   for (let i = 0; i < 4; i++) { const o = s.snooze_opts[i]; $('o' + i + 'm').value = o ? o[0] : ''; $('o' + i + 'b').value = o ? o[1] : ''; }
   ['walk_snooze_min', 'walk_upload_s', 'walk_sync_s', 'walk_idle_s', 'walk_wait_s', 'goal_celebrate_s', 'watch_every_s'].forEach(k => { $('s_' + k).value = s[k]; });
@@ -704,6 +736,7 @@ function readForm() {
     move_window_s: Number($('s_move_window_min').value) * 60, stale_min: Number($('s_stale_min').value),
     presence_enabled: $('s_presence_enabled').checked, presence_name: $('s_presence_name').value, presence_mac: $('s_presence_mac').value,
     presence_ip: $('s_presence_ip').value, presence_every_s: Number($('s_presence_every_s').value), presence_away_min: Number($('s_presence_away_min').value), battery_warn_pct: Number($('s_battery_warn_pct').value),
+    health_main_late_min: Number($('s_health_main_late_min').value), health_main_bad_min: Number($('s_health_main_bad_min').value), health_watch_late_min: Number($('s_health_watch_late_min').value), health_watch_bad_min: Number($('s_health_watch_bad_min').value), health_street_late_min: Number($('s_health_street_late_min').value), health_street_bad_min: Number($('s_health_street_bad_min').value),
     phone_alarm: $('s_phone_alarm').checked, alarm_package: $('s_alarm_package').value, alarm_ring_s: Number($('s_alarm_ring_s').value), loud_limit_min: Number($('s_loud_limit_min').value), backoff_max_s: Number($('s_backoff_max_s').value), notif_backoff_max_s: Number($('s_notif_backoff_max_s').value), snooze_opts: opts,
     walk_snooze_min: Number($('s_walk_snooze_min').value), walk_upload_s: Number($('s_walk_upload_s').value), walk_sync_s: Number($('s_walk_sync_s').value),
     walk_idle_s: Number($('s_walk_idle_s').value), walk_wait_s: Number($('s_walk_wait_s').value), goal_celebrate_s: Number($('s_goal_celebrate_s').value), watch_every_s: Number($('s_watch_every_s').value),
@@ -1286,8 +1319,25 @@ async function walk() {
 async function snooze(min) {
   try { await api('/snooze?min=' + min, { method: 'POST' }); refresh(); } catch (e) { msg(e.message, 'err'); }
 }
+function fmtLong(s) {
+  if (s == null) return '–';
+  const m = Math.round(s / 60);
+  if (s < 90) return s + ' s';
+  if (m < 90) return m + ' min';
+  const h = Math.floor(m / 60), r = m % 60;
+  return h < 48 ? h + ' h' + (r ? ' ' + r + ' min' : '') : Math.floor(h / 24) + ' d';
+}
+function drawHealth(j) {
+  $('health').innerHTML = j.devices.map(d => {
+    const lvl = d.level, tip = d.sub + (d.age_s == null ? ': no data' : ': ' + fmtLong(d.age_s) + ' ago');
+    return '<div class="hc ' + lvl + '" title="' + tip.replace(/"/g, '') + '"><div class="nm"><span class="dt"></span>' + d.name.replace(/</g, '&lt;') + '</div>' +
+      '<div class="hs" role="img" aria-label="' + d.name.replace(/"/g, '') + ', last 24 hours">' + d.slots.map(v => '<i' + (v === 1 ? ' class="g"' : v === 3 ? ' class="n"' : '') + '></i>').join('') + '</div>' +
+      '<div class="tm">' + (d.age_s == null ? '–' : fmtLong(d.age_s)) + '</div></div>';
+  }).join('');
+  $('healthAxis').innerHTML = '<span>' + hhmm(j.t0) + ' yesterday</span><span>' + hhmm(j.t0 + 48 * j.slot_s) + '</span><span>now</span>';
+}
 async function refresh() {
-  try { render(await api('/api/state')); await loadSamples(); } catch (e) { if (e.message !== 'token') msg('Cannot reach the service: ' + e.message, 'err'); }
+  try { render(await api('/api/state')); await loadSamples(); drawHealth(await api('/api/health')); } catch (e) { if (e.message !== 'token') msg('Cannot reach the service: ' + e.message, 'err'); }
 }
 function start() {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');
