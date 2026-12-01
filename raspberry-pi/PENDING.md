@@ -34,7 +34,7 @@ What is still open on the Pi and the laptop-side services, in priority order. Up
 | Blocklist experiments (HaGeZi Pro is on) | Owner's feedback on broken sites | Allow the names that break; check `*.on.aws` and BetterStack from the work laptop |
 | Pi-hole limits (rate limit 1000/min, 150 concurrent) | About a week with the new list, around 2026-11-27 | Pi-hole now notifies you when the limit is hit. Compare with the netq charts; if still hit, raise to 5000 and 512 ([02](02-pihole.md#8-can-the-limits-go-up-follow-up-2026-11-20-evening)) |
 | Encrypted DNS | A week of data on net.lan | Compare the weeks before and after 2026-11-20 22:07 ([08](08-internet-quality.md), [09](09-encrypted-dns.md)) |
-| TV | Next time it is used | Confirm it works with `pool.ntp.org` allowed; `time.samsungcloudsolution.com` stays blocked |
+| **TV clock (check)** | The TV's next start | Deployed 2026-12-01: the Pi answers `time.samsungcloudsolution.com` itself. Check `docker logs proxy` shows the TV's request and its time queries stop after the first answer; apps must work with no manual group ([18](18-tv-apps-network-error.md#deployed-2026-12-01-2004-the-pi-answers-the-tvs-clock-request-option-1)) |
 | Router DHCP reservations | Owner configuring them | Set the static-IP flag in NetAlertX for the tablet and phones |
 
 ## 4. Decisions and how-tos
