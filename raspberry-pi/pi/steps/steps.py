@@ -1342,6 +1342,10 @@ def add_watch(rows, through, t, syncs=None, study=None):
         rec += [kept, len(changed), sy]
         if isinstance(study, dict):                     # main-loop.sh's sync study, see clean_study
             st_ = clean_study(study)
+            for h in st_.get("hl", []):
+                log("gadgetbridge watchdog:", time.strftime("%H:%M:%S", time.localtime(h[0])), "opened the app because",
+                    "the export was not rewritten" if h[1] == 1 else "the watch data was old", "-> export",
+                    "back" if h[2] else "still not rewritten", "(attempt", h[3] + 1, "in 6 h)")
             if st_:
                 rec.append(st_)
     watch_ups.append(rec)
@@ -1396,6 +1400,9 @@ def clean_study(d):
     at = d.get("att")
     if isinstance(at, list) and len(at) <= 60 and all(isinstance(r, list) and len(r) == 5 and ints(r, 5) for r in at):
         out["at"] = at
+    hl = d.get("heal")
+    if isinstance(hl, list) and len(hl) <= 40 and all(isinstance(r, list) and len(r) == 4 and ints(r, 4) for r in hl):
+        out["hl"] = hl           # Gadgetbridge watchdog: [time, why (1 export not rewritten, 2 data old), export came back (0/1), tries this 6 h]
     return out
 
 
@@ -2249,7 +2256,7 @@ class H(BaseHTTPRequestHandler):
                         return self.reply(400, {"error": "rows must be a list of up to 3000 [time, steps]"})
                     with lock:
                         kept, added = add_watch(rows, body.get("through", 0), time.time(), body.get("syncs"),
-                                                {k: body.get(k) for k in ("sms", "snap", "db", "att")})
+                                                {k: body.get(k) for k in ("sms", "snap", "db", "att", "heal")})
                         flush_stats()
                         return self.reply(200, dict(watch_plan(time.time()), kept=kept, added=added))
                 with lock:
