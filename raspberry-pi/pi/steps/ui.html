@@ -369,8 +369,8 @@
   @keyframes hpulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 60%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
   @media (prefers-reduced-motion: reduce) { .hc.bad .dt { animation: none; } }
   .hc .tm { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--c); white-space: nowrap; text-align: right; }
-  .hs { display: flex; gap: 1px; height: 22px; min-width: 0; }
-  .hs i { flex: 1; border-radius: 1px; background: var(--ok); opacity: .75; }
+  .hs { display: flex; gap: 0; height: 22px; min-width: 0; }
+  .hs i { min-width: 1px; border-radius: 0; box-shadow: inset -1px 0 var(--card); background: var(--ok); opacity: .75; }
   .hs i.g { background: var(--bad); opacity: 1; }
   .hs i.n { background: var(--line); opacity: 1; }
   .hax { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin: 0 106px 0 162px; }
@@ -566,7 +566,7 @@
       <div id="snzOpts"></div>
       <p class="hint" style="margin-top:14px">How often the main phone uploads its queued step samples (it samples every minute; the loop follows these, no change needed there):</p>
       <div class="form">
-        <label class="f">Normally, upload every (s)<input type="number" id="s_report_idle_s" min="5" max="600"></label>
+        <label class="f">Normally, upload every (s)<input type="number" id="s_report_idle_s" min="5" max="3600"></label>
         <label class="f">While walking, every (s)<input type="number" id="s_report_walk_s" min="2" max="120"></label>
         <label class="f">Walking means (steps/min)<input type="number" id="s_walk_spm" min="5" max="200"></label>
       </div>
@@ -1331,10 +1331,13 @@ function drawHealth(j) {
   $('health').innerHTML = j.devices.map(d => {
     const lvl = d.level, tip = d.sub + (d.age_s == null ? ': no data' : ': ' + fmtLong(d.age_s) + ' ago');
     return '<div class="hc ' + lvl + '" title="' + tip.replace(/"/g, '') + '"><div class="nm"><span class="dt"></span>' + d.name.replace(/</g, '&lt;') + '</div>' +
-      '<div class="hs" role="img" aria-label="' + d.name.replace(/"/g, '') + ', last 24 hours">' + d.slots.map(v => '<i' + (v === 1 ? ' class="g"' : v === 3 ? ' class="n"' : '') + '></i>').join('') + '</div>' +
+      '<div class="hs" role="img" aria-label="' + d.name.replace(/"/g, '') + ', last 24 hours">' + d.runs.map(r => {
+        const tip = hhmm(r.s) + ' – ' + hhmm(r.e) + ' (' + fmtLong(r.e - r.s) + '): ' + (r.v === 0 ? 'connected. ' : r.v === 1 ? 'gap. ' : 'not an alarm. ') + (r.why || '');
+        return '<i' + (r.v === 1 ? ' class="g"' : r.v === 3 ? ' class="n"' : '') + ' style="flex:' + (r.e - r.s) + '" title="' + tip.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '"></i>';
+      }).join('') + '</div>' +
       '<div class="tm">' + (d.age_s == null ? '–' : fmtLong(d.age_s)) + '</div></div>';
   }).join('');
-  $('healthAxis').innerHTML = '<span>' + hhmm(j.t0) + ' yesterday</span><span>' + hhmm(j.t0 + 48 * j.slot_s) + '</span><span>now</span>';
+  $('healthAxis').innerHTML = '<span>' + hhmm(j.t0) + ' yesterday</span><span>' + hhmm((j.t0 + j.t1) / 2) + '</span><span>now</span>';
 }
 async function refresh() {
   try { render(await api('/api/state')); await loadSamples(); drawHealth(await api('/api/health')); } catch (e) { if (e.message !== 'token') msg('Cannot reach the service: ' + e.message, 'err'); }

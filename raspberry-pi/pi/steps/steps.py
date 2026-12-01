@@ -168,7 +168,7 @@ DEFAULTS = {
     "notif_backoff_max_s": 120,         # level 4 notifications double their wait each time, up to this many seconds
     "alarm_package": "",                # Clock app that gets the timer request (blank = the phone's choice), e.g. com.google.android.deskclock
     "notif": NOTIF_DEFAULTS,
-    "report_idle_s": int(E("REPORT_IDLE_S", "300")),    # how often the phone uploads its queued samples normally (it samples every 60 s)
+    "report_idle_s": int(E("REPORT_IDLE_S", "1200")),   # how often the phone uploads its queued samples normally (20 min from 2026-12-01, for the battery)
     "report_walk_s": int(E("REPORT_WALK_S", "10")),     # ... while you are walking
     "walk_spm": int(E("WALK_SPM", "20")),               # steps per minute that count as walking
     "walk_snooze_min": 5,                               # the Walk button snoozes this long ...
@@ -184,15 +184,26 @@ DEFAULTS = {
     "outing_base_per_h": 300,                           # outside: steps per hour of the outing that earn nothing
     "outing_min_min": 20,                               # outings shorter than this earn nothing
     "goal_celebrate_s": 60,                             # the "Goal reached!" celebration on the web page stays this long
-    "watch_every_s": 300,                               # watch loop: sync and upload this often normally
+    "watch_every_s": 1200,                              # watch loop: sync and upload this often normally (20 min from 2026-12-01)
+    "main_sample_s": 300,                               # main phone: read its step counter this often between uploads (each read is a
+                                                        # Termux:API call; a Walk or an alarm near reads it at every upload)
+    "main_lock_idle": False,                            # main phone: hold the wake-lock at the normal pace too (else only when fast:
+                                                        # a Walk, a run, just after one, or an alarm level coming near)
+    "night_off": True,                                  # main phone in quiet hours: no step samples, uploads or watch syncs, no
+                                                        # wake-lock (a Walk still works), and no "silent" alarm or red health for it
+    "night_batt_s": 1800,                               # ... but a battery reading this often (0 = none), sent with the morning upload
     "main_batt_s": 600,                                 # main phone loop: battery reading this often (0 = off)
-    "exp_on": True,                                     # main phone battery experiment (EXP_VARIANTS_ALL), only inside quiet hours
+    "exp_on": False,                                    # main phone battery experiment (EXP_VARIANTS_ALL), only inside quiet hours (off 2026-12-01: night_off)
     "exp_start": "22:00",                               # ... from this time
     "exp_end": "06:00",                                 # ... to this time, one variant per hour
     "exp_variants": list(EXP_DEFAULT),    # which variants rotate (in this order)
     "exp_skip_min": 15,                                 # the first minutes of each hour do not count (the change settles)
     "exp_settle_min": 30,                               # nor this long after the phone was in use (Pi-hole)
     "usage_domains": 5,                                 # "in use" = this many different domains in 5 minutes (quiet nights: 1-4)
+    # names that never mean the owner is using the phone: Gmail and Chat background sync (5-6 names at once), push,
+    # network checks, NTP and Android's DNS probes after a reconnect (the nightly 03:42 one). A regular expression.
+    "usage_ignore": r"-pa\.googleapis\.com$|^(inbox|mail|chat|mtalk)\.google\.com$|^connectivitycheck\.|ntp\.org$|"
+                    r"^time\.(android|google)\.com$|\.onion$|^www\.goo+gle\.com$|^\*|^opcode$|ssiloc\.com$|^api\.account\.samsung\.com$",
     "presence_enabled": True,                           # pause the timer while the phone is not on the home network
     "presence_name": E("PRESENCE_NAME", "Street phone"),
     "presence_mac": E("PRESENCE_MAC", "").lower(),      # the street phone's Wi-Fi address (its IP changes); empty = presence check off
@@ -200,8 +211,8 @@ DEFAULTS = {
     "presence_every_s": 60,                             # ping the phone this often
     "battery_warn_pct": 40,                             # street phone: warn at or below this battery % (when not charging)
     "presence_away_min": 8,                             # no ping reply for this long = away
-    "health_main_late_min": 5, "health_main_bad_min": 15,        # Connections block: orange / red when the main phone's last step sample is this old
-    "health_watch_late_min": 15, "health_watch_bad_min": 60,     # the watch's newest minute
+    "health_main_late_min": 30, "health_main_bad_min": 50,       # Connections block: orange / red when the main phone's last step sample is this old (20 min uploads)
+    "health_watch_late_min": 30, "health_watch_bad_min": 60,     # the watch's newest minute (20 min syncs)
     "health_street_late_min": 30, "health_street_bad_min": 240,  # the street phone's last ping answer or sample
 }
 WALK_HOLD_S = 60      # keep reporting fast this long after the last walking seen
@@ -218,7 +229,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "away_log": [],                                   # [[start, end], ...] of past away periods (a walk in one resets the timer to its end)
      "batt_told": 0.0, "main_ip": "",
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
-     "goal_t": 0.0, "stale_told": False, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
+     "goal_t": 0.0, "quiet_seen": 0.0, "stale_told": False, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
 # Pause bank (reward.json): minutes earned by walking beyond the goal (runs) and outside (outings), spent as a real pause.
 RW = {"bank": 0.0, "cs": 0.0, "run": None, "last": None, "celebrate_t": 0.0, "log": [], "outings": [], "best": {"day": "", "level": 0}}
 samples = deque()
@@ -583,7 +594,7 @@ def validate(d):
             except ValueError:
                 err.append(f"{key} must look like 07:30")
 
-    for key in ("enabled", "quiet_enabled", "phone_alarm", "presence_enabled", "exp_on"):
+    for key in ("enabled", "quiet_enabled", "phone_alarm", "presence_enabled", "exp_on", "main_lock_idle", "night_off"):
         if key in d:
             out[key] = bool(d[key])
     num("move_steps", 10, 5000)
@@ -599,7 +610,7 @@ def validate(d):
     num("loud_limit_min", 0, 1440)
     num("backoff_max_s", 20, 3600)
     num("notif_backoff_max_s", 20, 3600)
-    num("report_idle_s", 5, 600)
+    num("report_idle_s", 5, 3600)
     num("report_walk_s", 2, 120)
     num("walk_spm", 5, 200)
     num("walk_snooze_min", 1, 60)
@@ -617,6 +628,14 @@ def validate(d):
     num("outing_min_min", 5, 600)
     num("watch_every_s", 30, 3600)
     num("main_batt_s", 0, 3600)
+    num("main_sample_s", 10, 3600)
+    num("night_batt_s", 0, 3600)
+    if "usage_ignore" in d:
+        try:
+            re.compile(str(d["usage_ignore"]))
+            out["usage_ignore"] = str(d["usage_ignore"])[:1000]
+        except re.error as e:
+            err.append(f"usage_ignore is not a valid regular expression: {e}")
     hhmm("exp_start")
     hhmm("exp_end")
     num("exp_skip_min", 0, 50)
@@ -1149,7 +1168,10 @@ def use_fetch(ip, t0, t1):
         a = t0
         while a < t1:
             b = min(a + 3600, t1)
-            qs = urllib.parse.urlencode({"client_ip": ip, "from": a, "until": b, "length": 20000})
+            q = {"client_ip": ip, "from": a, "until": b, "length": 20000}
+            if a < time.time() - 20 * 3600:              # Pi-hole's API only searches its in-memory log (about 24 h) unless
+                q["disk"] = "true"                       # told to read its database, which lags up to 5 min (fine this old)
+            qs = urllib.parse.urlencode(q)
             d = pihole_api("GET", "/api/queries?" + qs, sid)
             out += [(x["time"], x["domain"]) for x in d.get("queries", [])
                     if (x.get("client") or {}).get("ip") == ip and isinstance(x.get("time"), (int, float))]
@@ -1173,8 +1195,12 @@ def use_loop():
                 start = max(usage[-1][0] + 300 if usage else 0, end - 48 * 3600)
                 if start <= end:
                     bins = {}
+                    try:
+                        ign = re.compile(SET["usage_ignore"]) if SET["usage_ignore"] else None
+                    except re.error:
+                        ign = None
                     for ts, dom in use_fetch(ip, start, end + 300):
-                        if not isinstance(dom, str) or dom.endswith((".lan", ".arpa", ".local")):
+                        if not isinstance(dom, str) or dom.endswith((".lan", ".arpa", ".local")) or (ign and ign.search(dom)):
                             continue
                         k = int(ts) // 300 * 300
                         if start <= k <= end:
@@ -1345,7 +1371,9 @@ def add_watch(rows, through, t, syncs=None, study=None):
             for h in st_.get("hl", []):
                 log("gadgetbridge watchdog:", time.strftime("%H:%M:%S", time.localtime(h[0])), "opened the app because",
                     "the export was not rewritten" if h[1] == 1 else "the watch data was old", "-> export",
-                    "back" if h[2] else "still not rewritten", "(attempt", h[3] + 1, "in 6 h)")
+                    "back" if h[2] else "still not rewritten", "(attempt", h[3] + 1, "in 6 h)",
+                    {0: "", 1: "-> asked it to connect, data still old", 2: "-> asked it to connect, data fresh again",
+                     -1: "-> connect step skipped, no watch address"}.get(h[4] if len(h) > 4 else 0, ""))
             if st_:
                 rec.append(st_)
     watch_ups.append(rec)
@@ -1401,8 +1429,10 @@ def clean_study(d):
     if isinstance(at, list) and len(at) <= 60 and all(isinstance(r, list) and len(r) == 5 and ints(r, 5) for r in at):
         out["at"] = at
     hl = d.get("heal")
-    if isinstance(hl, list) and len(hl) <= 40 and all(isinstance(r, list) and len(r) == 4 and ints(r, 4) for r in hl):
-        out["hl"] = hl           # Gadgetbridge watchdog: [time, why (1 export not rewritten, 2 data old), export came back (0/1), tries this 6 h]
+    if isinstance(hl, list) and len(hl) <= 40 and all(isinstance(r, list) and len(r) in (4, 5) and ints(r, 5) for r in hl):
+        out["hl"] = hl           # Gadgetbridge watchdog: [time, why (1 export not rewritten, 2 data old), export came back (0/1),
+                                 # tries this 6 h, connect step (0 not needed, 1 sent but data still old, 2 sent and fresh again,
+                                 # -1 no watch address in the export; missing before 12-01)]
     return out
 
 
@@ -1436,18 +1466,29 @@ def exp_variant(t):
     return name, p, start + into // 60 * 3600
 
 
+def night_off(t):
+    """Quiet hours with the main phone's jobs off (night_off): its silence is expected."""
+    return bool(SET["night_off"]) and in_quiet(t)
+
+
 def main_plan(t):
     """Everything main-loop.sh needs to pace itself: upload (next_s), step sample (sample_s), watch sync and its upload
     (sync_s, wup_s), battery reading (batt_s), wake-lock (lock), plan polling (poll_s, 0 = held request), experiment
     label (exp), and where the watch rows should start (since). `sig` changes whenever any of them does, so the
     phone's held GET /steps/plan?wait=N&sig=... returns at once when a Walk starts or the variant changes.
-    A Walk, a run or an alarm level coming near always wins over the experiment."""
+    A Walk, a run or an alarm level coming near (fast) always wins: it holds the wake-lock and reads the step counter at
+    every upload. Otherwise the slow day pace (label "day", no wake-lock unless main_lock_idle) or, in quiet hours with
+    night_off, nothing but a battery reading every night_batt_s (label "night"). Labels go into the battery readings."""
     nxt = next_report_s(t)
     wp = watch_plan(t)
-    p = {"next_s": nxt, "sample_s": min(60, nxt), "sync_s": wp["sync_s"], "wup_s": wp["next_s"],
-         "batt_s": SET["main_batt_s"], "lock": 1, "poll_s": 0, "exp": ""}
+    fast = bool(wp["walk"]) or nxt < SET["report_idle_s"]
+    p = {"next_s": nxt, "sample_s": min(SET["main_sample_s"], nxt), "sync_s": wp["sync_s"], "wup_s": wp["next_s"],
+         "batt_s": SET["main_batt_s"], "lock": 1 if fast or SET["main_lock_idle"] else 0, "poll_s": 0,
+         "exp": "" if fast else "day"}
+    if not fast and night_off(t):
+        p.update(next_s=0, sample_s=0, sync_s=0, wup_s=0, batt_s=SET["night_batt_s"], lock=0, exp="night")
     v = exp_variant(t)
-    if v and not wp["walk"] and nxt >= SET["report_idle_s"]:
+    if v and not fast:
         name, e, _ = v
         p.update(next_s=e["up"], sample_s=e["sample"], sync_s=e["sync"], wup_s=e["sync"], batt_s=e["batt"],
                  lock=e["lock"], poll_s=e["poll"], exp=name)
@@ -1502,7 +1543,7 @@ def exp_summary(t, days):
         if r[2] or not lb:
             cur = None
             continue
-        if cur and cur["lb"] == lb and r[0] - cur["rows"][-1][0][0] <= 1200:
+        if cur and cur["lb"] == lb and r[0] - cur["rows"][-1][0][0] <= max(1200, 2 * SET["night_batt_s"]):
             cur["rows"].append((r, x))
         else:
             cur = {"lb": lb, "rows": [(r, x)]}
@@ -1511,7 +1552,7 @@ def exp_summary(t, days):
     for bl in blocks:
         rows, t0 = bl["rows"], bl["rows"][0][0][0]
         tot = {"h": 0.0, "mah": 0.0, "ch": 0.0, "cmah": 0.0, "uh": 0.0, "sh": 0.0, "sl": 0.0, "nw": 0, "rates": [],
-               "cpu": [0.0] * len(CPU_JOBS), "api": 0.0, "cpu_h": 0.0, "api_h": 0.0}
+               "cpu": [0.0] * len(CPU_JOBS), "api": 0.0, "cpu_h": 0.0, "api_h": 0.0, "na": 0, "lh": 0.0, "na_h": 0.0}
         for (r0, x0), (r1, x1) in zip(rows, rows[1:]):
             dt = r1[0] - r0[0]
             if dt <= 0:
@@ -1537,6 +1578,10 @@ def exp_summary(t, days):
             if len(cj) == len(CPU_JOBS) and None not in cj:
                 tot["cpu"] = [a + b / 100 for a, b in zip(tot["cpu"], cj)]
                 tot["cpu_h"] += h
+            if fnum(x1.get("na")) is not None and fnum(x1.get("lh")) is not None:   # from 2026-12-01
+                tot["na"] += int(fnum(x1["na"]))
+                tot["lh"] += fnum(x1["lh"])
+                tot["na_h"] += h
             a0, a1 = x0.get("ap", "").split(","), x1.get("ap", "").split(",")
             if len(a0) == 2 and len(a1) == 2 and a0[0] == a1[0] and fnum(a0[1]) is not None and fnum(a1[1]) is not None:
                 tot["api"] += max(0, fnum(a1[1]) - fnum(a0[1])) / 100
@@ -1550,12 +1595,15 @@ def exp_summary(t, days):
                "pct_drop": rows[0][0][1] - rows[-1][0][1],
                "asleep_pct": round(100 * tot["sl"] / (tot["h"] * 3600)) if tot["h"] else None, "wakes": tot["nw"],
                "cpu_s_per_h": {j: round(v / tot["cpu_h"], 1) for j, v in zip(CPU_JOBS, tot["cpu"])} if tot["cpu_h"] else None,
-               "api_s_per_h": round(tot["api"] / tot["api_h"], 1) if tot["api_h"] else None, "readings": len(rows)}
+               "api_s_per_h": round(tot["api"] / tot["api_h"], 1) if tot["api_h"] else None, "readings": len(rows),
+               "api_calls_per_h": round(tot["na"] / tot["na_h"], 1) if tot["na_h"] else None,
+               "lock_pct": round(100 * tot["lh"] / (tot["na_h"] * 3600)) if tot["na_h"] else None}
         out.append(rec)
         g = per.setdefault(bl["lb"], {"blocks": 0, "h": 0.0, "mah": 0.0, "ch": 0.0, "cmah": 0.0, "uh": 0.0, "rates": [],
-                                      "sl": 0.0, "nw": 0, "cpu": [0.0] * len(CPU_JOBS), "cpu_h": 0.0, "api": 0.0, "api_h": 0.0})
+                                      "sl": 0.0, "nw": 0, "cpu": [0.0] * len(CPU_JOBS), "cpu_h": 0.0, "api": 0.0, "api_h": 0.0,
+                                      "na": 0, "lh": 0.0, "na_h": 0.0})
         g["blocks"] += 1
-        for k in ("h", "mah", "ch", "cmah", "uh", "sl", "nw", "cpu_h", "api", "api_h"):
+        for k in ("h", "mah", "ch", "cmah", "uh", "sl", "nw", "cpu_h", "api", "api_h", "na", "lh", "na_h"):
             g[k] += tot[k]
         g["rates"] += tot["rates"]
         g["cpu"] = [a + b for a, b in zip(g["cpu"], tot["cpu"])]
@@ -1569,7 +1617,9 @@ def exp_summary(t, days):
                        "asleep_pct": round(100 * g["sl"] / (g["h"] * 3600)) if g["h"] else None,
                        "wakes_per_h": round(g["nw"] / g["h"]) if g["h"] else None,
                        "cpu_s_per_h": {j: round(v / g["cpu_h"], 1) for j, v in zip(CPU_JOBS, g["cpu"])} if g["cpu_h"] else None,
-                       "api_s_per_h": round(g["api"] / g["api_h"], 1) if g["api_h"] else None}
+                       "api_s_per_h": round(g["api"] / g["api_h"], 1) if g["api_h"] else None,
+                       "api_calls_per_h": round(g["na"] / g["na_h"], 1) if g["na_h"] else None,
+                       "lock_pct": round(100 * g["lh"] / (g["na_h"] * 3600)) if g["na_h"] else None}
     return {"now": int(t), "days": days, "variants": list(SET["exp_variants"]), "all_variants": [n for n, _ in EXP_VARIANTS_ALL],
             "skip_min": SET["exp_skip_min"], "settle_min": SET["exp_settle_min"], "domains_in_use": dom,
             "summary": summary, "blocks": out}
@@ -1867,10 +1917,11 @@ def tick():
             return
         if not SET["enabled"] or in_quiet(t):
             want_dismiss()
+            S["quiet_seen"] = t                         # the morning's first data may come late (night_off): see below
             S["last_move"] = t
             S["level_sent"] = 0
             return
-        if data_age_ref() and t - data_age_ref() > SET["stale_min"] * 60:
+        if data_age_ref() and t - max(data_age_ref(), S["quiet_seen"]) > SET["stale_min"] * 60:
             S["last_move"] = t
             S["level_sent"] = 0
             if not S["stale_told"]:
@@ -1975,27 +2026,61 @@ def watch_state(t):
 
 def health_view(t):
     """Connections block: for the main phone, the watch and the street phone, how old their last data is, a level
-    (ok / warn / bad / off) and 96 slots of 15 min covering the last 24 h, oldest first:
-    0 data came, 1 gap (red), 3 unknown or out of range (grey, not an alarm). Caller holds the lock."""
-    SL, N = 900, 96
+    (ok / warn / bad / off) and the last 24 h as runs: {s, e, v, why}, oldest first, v 0 data came (green), 1 gap (red),
+    3 unknown or expected silence (grey, not an alarm). A data point covers the time up to 1.5 x the interval that
+    device runs at now (+1 min), so slower uploads are no gaps. Caller holds the lock."""
+    N, SL = 1440, 60
     t0 = int(t // SL) * SL - (N - 1) * SL
-    idx = lambda x: int((x - t0) // SL)
     quiet_exp = exp_variant(t) is not None            # the battery experiment may switch sampling or the watch off for an hour
-    def expected_off(i, key, floor):
-        """The night experiment switches sampling (sample) or the watch sync (sync) off for an hour: not a fault."""
-        ev = exp_variant(t0 + i * SL + SL // 2)
-        return bool(ev and ev[1].get(key, 1) <= floor and (floor or ev[1].get(key, 1) == 0))
-    def mk(first, ok_slots, gap_color, off_key=None, off_floor=0):
-        out = []
-        for i in range(N):
-            if first is None or t0 + (i + 1) * SL <= first:
-                out.append(3)
-            elif i in ok_slots:
-                out.append(0)
-            elif off_key and expected_off(i, off_key, off_floor):
-                out.append(3)
+    rest = night_off(t) or (SET["night_off"] and t - S["quiet_seen"] < 1800)
+    hm_ = lambda x: time.strftime("%H:%M", time.localtime(x))
+    def dur(sec):
+        m = round(sec / 60)
+        return f"{m} min" if m < 90 else f"{m // 60} h {m % 60} min" if m % 60 else f"{m // 60} h"
+    def why_off(c, key, floor):
+        """Why silence at time c is expected, or None. The night experiment switches sampling (sample) or the watch
+        sync (sync) off for an hour, and night_off switches both off in quiet hours."""
+        if night_off(c):
+            return "night off: sampling and sync are paused in quiet hours"
+        ev = exp_variant(c)
+        if ev and ev[1].get(key, 1) <= floor and (floor or ev[1].get(key, 1) == 0):
+            return "battery experiment (" + str(ev[0]) + "): this job is switched off for the hour"
+        return None
+    def build(points, first, tol, every, what, off_key=None, off_floor=0, gap_v=1, gap_note=""):
+        """One state per minute from the data points (sorted times), merged into runs."""
+        pts = [p for p in points if p >= t0 - tol]
+        runs, i = [], 0
+        for k in range(N):
+            c = t0 + k * SL + SL // 2
+            while i < len(pts) and pts[i] <= c:
+                i += 1
+            last = pts[i - 1] if i else None
+            if first is None or c < first:
+                v, key, w = 3, "unk", "nothing recorded yet at this time"
+            elif last is not None and c - last <= tol:
+                v, key, w = 0, "ok", None
             else:
-                out.append(gap_color)
+                w = why_off(c, off_key, off_floor) if off_key else None
+                v, key = (3, "off") if w else (gap_v, "gap")
+                if not w:
+                    w = gap_note
+            if runs and runs[-1]["_k"] == (v, key, w if key != "gap" else ""):
+                runs[-1]["e"] = t0 + (k + 1) * SL
+            else:
+                runs.append({"s": t0 + k * SL, "e": t0 + (k + 1) * SL, "v": v, "_k": (v, key, w if key != "gap" else ""), "_w": w})
+        out = []
+        for r in runs:
+            n = sum(1 for p in pts if r["s"] - tol <= p < r["e"]) if r["v"] == 0 else 0
+            lastb = max([p for p in pts if p < r["s"] + SL // 2] or [None], key=lambda x: x or 0)
+            if r["v"] == 0:
+                why = f"{what} came ({n} in this period)" + (f", on average every {dur((r['e'] - r['s']) / n)}" if n > 1 else "") + f"; a gap is flagged after {dur(tol)}"
+            elif r["v"] == 1:
+                why = f"no {what} for {dur(r['e'] - r['s'] + tol)}" + (f", last one at {hm_(lastb)}" if lastb else "") + f" (expected within {dur(tol)})"
+                if r["_w"]:
+                    why += ". " + r["_w"]
+            else:
+                why = r["_w"]
+            out.append({"s": int(r["s"]), "e": int(r["e"]), "v": r["v"], "why": why})
         return out
     def lvl(age, late, bad, extra=0):
         if age is None:
@@ -2003,35 +2088,39 @@ def health_view(t):
         late, bad = max(late, extra), max(bad, 2 * extra)
         return "bad" if age > bad * 60 else "warn" if age > late * 60 else "ok"
     devs = []
-    # main phone: every step report
-    rep = [x[0] for x in reports if x[0] >= t0]
-    first = reports[0][0] if reports else None
-    last = reports[-1][0] if reports else None
-    age = round(t - last) if last else None
+    # main phone: every step report; a report covers 1.5 x the upload interval
+    rep = sorted(x[0] for x in reports)
+    first = rep[0] if rep else None
+    age = round(t - rep[-1]) if rep else None
+    ev_ = SET["report_idle_s"]
     devs.append({"id": "main", "name": "Main phone", "sub": "step samples", "age_s": age,
-                 "level": lvl(age, SET["health_main_late_min"], SET["health_main_bad_min"], 65 if quiet_exp else 0),
-                 "slots": mk(first, {idx(x) for x in rep}, 1, "sample")})
+                 "level": lvl(age, SET["health_main_late_min"], SET["health_main_bad_min"], 10 ** 5 if rest else 65 if quiet_exp else 0),
+                 "runs": build(rep, first, 1.5 * ev_ + 60, ev_, "step reports", "sample", 0, 1, "")})
     # watch: an upload counts as alive when its newest minute was fresh at that moment
     lim = SET["health_watch_late_min"] * 60
-    ok = {idx(x[0]) for x in watch_ups if x[0] >= t0 and x[0] - x[1] <= lim}
+    wup = sorted(x[0] for x in watch_ups if x[0] - x[1] <= lim)
     first = watch_ups[0][0] if watch_ups else None
     thr = S["watch"]["through"]
     age = round(t - thr) if thr else None
+    ev_ = SET["watch_every_s"]
     devs.append({"id": "watch", "name": "Watch", "sub": "newest minute", "age_s": age,
-                 "level": lvl(age, SET["health_watch_late_min"], SET["health_watch_bad_min"], 65 if quiet_exp else 0),
-                 "slots": mk(first, ok, 1, "sync")})
+                 "level": lvl(age, SET["health_watch_late_min"], SET["health_watch_bad_min"], 10 ** 5 if rest else 65 if quiet_exp else 0),
+                 "runs": build(wup, first, 1.5 * ev_ + 60, ev_, "watch uploads with fresh minutes", "sync", 0, 1, "")})
     # street phone: answered pings and its own uploads; being out of range is normal, so it shows grey, not red
     on = presence_on()
-    ans = [x[0] for x in pings if x[1] and x[0] >= t0]
-    lastp = max([x[0] for x in reversed(pings) if x[1]][:1] + [S["street"]["uploaded_at"]])
+    ans = [x[0] for x in pings if x[1]]
+    up = S["street"]["uploaded_at"]
+    lastp = max(ans[-1:] + [up])
     age = round(t - lastp) if lastp and on else None
-    ok = {idx(x) for x in ans}
-    if S["street"]["uploaded_at"] >= t0:
-        ok.add(idx(S["street"]["uploaded_at"]))
+    pts = sorted(ans + ([up] if up else []))
+    ev_ = SET["presence_every_s"]
+    if on:
+        sruns = build(pts, pings[0][0] if pings else None, 3 * ev_ + 60, ev_, "ping answers", None, 0, 3, "no answer: the phone is out of range or off the home Wi-Fi")
+    else:
+        sruns = [{"s": int(t0), "e": int(t0 + N * SL), "v": 3, "why": "presence check is off"}]
     devs.append({"id": "street", "name": SET["presence_name"], "sub": "last ping answered", "age_s": age,
-                 "level": lvl(age, SET["health_street_late_min"], SET["health_street_bad_min"]),
-                 "slots": mk(pings[0][0] if pings else None, ok, 3) if on else [3] * N})
-    return {"now": int(t), "t0": t0, "slot_s": SL, "devices": devs}
+                 "level": lvl(age, SET["health_street_late_min"], SET["health_street_bad_min"]), "runs": sruns})
+    return {"now": int(t), "t0": int(t0), "t1": int(t0 + N * SL), "devices": devs}
 
 
 def sources_today(t):

@@ -210,6 +210,15 @@ From Device care, since the last charge (30 Nov 15:35, 16 h 10 min, none of it o
 - **The slow-down worked by itself** during the stall: after 3 unanswered syncs the uploads came every 15 min instead of 5 (item 4 below is answered).
 - **The watchdog is on the phone** (`hl` field in each upload) and has not fired since 08:15. Tonight is its first night.
 
+## Changes applied on 1 Dec (about 10:00)
+
+Owner's decision after the review: stop the night experiments, and keep the phone off at night and slow in the day, since only Walk mode needs fresh data. Applied: the 20-min day pace with the step counter every 5 min, no wake-lock outside fast modes, nothing in quiet hours but a battery reading every 30 min, watch sync 1 s after the minute, the watchdog's connect step, Termux:API call and lock-time counters, and the use detector's ignore list with a threshold of 3 ([12](12-sedentary-reminders.md#pace-from-2026-12-01-slow-day-phone-off-at-night), [CHANGES](CHANGES.md)). Items 1, 3, 9, 10 and 12 below are done or replaced by this.
+
+- **Expected Termux:API calls per hour:** about 18 at the day pace (12 step-counter reads and 6 battery readings) and 2 at night, against about 70 before. The watch sync's `am` calls go from 12 to 3 an hour plus retries. If the hidden Termux:API CPU scales with calls, Android's Termux figure should fall clearly.
+- **Found while deploying:** Pi-hole's `/api/queries` only searches its in-memory log (about 24 h) unless asked with `disk=true`. The first rebuild of the use bins left everything older empty; the catch-up now reads the database for bins older than 20 h.
+- **The corrected detector** (ignore list, 3 names) marks night 1's real use (23:50–00:50) and none of the Gmail bursts or the 03:42 reconnect. On night 2 only 22:50 remains.
+- **What to check after a day or two:** Android's Termux % and CPU against 7.1 % and 10 min an hour; `/api/exp` for `day` (with `api_calls_per_h`, `lock_pct`) against `night`; the watchdog's log lines (`connect`) after any stall; `gm:1` in the battery readings (the connect step can find the watch).
+
 ## Open questions and next steps
 
 Everything below is deployed and running; no code is waiting. The aligned sync went to the Pi at 12:10 on 30 Nov and the phone runs it. The night experiment (22:00–06:00, base, sensor5, nolock, idle-nolock) starts its first night with these settings on 30 Nov.

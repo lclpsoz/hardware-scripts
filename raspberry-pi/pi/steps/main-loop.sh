@@ -10,10 +10,11 @@
 # Then it waits for the next job with ONE held request, GET /steps/plan?wait=N&sig=..., which the Pi answers early
 # when the plan changes (a Walk, an alarm level coming near, the experiment's next hour). No polling.
 #
-# All intervals come from the Pi (settings on http://steps.lan), so this script never needs editing. From 22:00 to
-# 06:00 (inside quiet hours) the Pi may run the battery experiment: one variant an hour (slower jobs, no wake-lock,
-# no watch...), and every battery reading carries its name, so /api/exp compares the drain. See
-# raspberry-pi/12-sedentary-reminders.md, "Main phone battery".
+# All intervals come from the Pi (settings on http://steps.lan), so this script never needs editing. From 2026-12-01
+# the day pace is slow (upload and watch every 20 min, step counter every 5 min, no wake-lock) and quiet hours are off
+# (no jobs but a battery reading every 30 min); a Walk, a run or an alarm level coming near is fast and holds the
+# wake-lock. Each battery reading carries the pace's label (day, night, an experiment variant), so /api/exp compares
+# the drain. See raspberry-pi/12-sedentary-reminders.md, "Main phone battery".
 #
 # Install (stops the two old loops and moves their Termux:Boot entries to ~/.termux/boot-old):
 #   curl -fsS http://192.168.0.250:8097/main.sh -o ~/main-loop.sh && bash ~/main-loop.sh install
@@ -76,12 +77,17 @@ trap 'rm -f "$TMPF"; [ "$(cat "$LK/pid" 2>/dev/null)" = $$ ] && rm -rf "$LK"' EX
 pn() { local re="\"$2\": *(-?[0-9]+)"; [[ $1 =~ $re ]] && printf -v "$3" '%s' "${BASH_REMATCH[1]}"; }
 pt() { local re="\"$2\": *\"([^\"]*)\""; [[ $1 =~ $re ]] && printf -v "$3" '%s' "${BASH_REMATCH[1]}"; }
 
-defaults() {      # the day's pace until the Pi says otherwise (also when it has not answered for an hour)
-  up_s=300; sample_s=60; sync_s=300; batt_s=600; poll_s=0; want_lock=1; newlabel=
+defaults() {      # the slow day pace until the Pi says otherwise, and when it has not answered for an hour (away from home:
+  # uploads queue, the watch data stays in Gadgetbridge's database until the next upload at home)
+  up_s=1200; sample_s=300; sync_s=1200; batt_s=600; poll_s=0; want_lock=0; newlabel=
 }
 defaults
-label=; have_lock=; sig=; since=0; plan_at=0; syncs=; sl=0; nw=0
+label=; have_lock=; sig=; since=0; plan_at=0; syncs=; sl=0; nw=0; fallback=1   # 1: the defaults are in force already
 gbdead=0; gbold=0; last_heal=0; HEALS=; healrec=     # Gadgetbridge watchdog (heal_gb)
+# ---- day instrumentation, sent with each battery reading: na = Termux:API calls since the last reading (the Termux:API
+# app's CPU, about 92 % of what Android charges to Termux, grows with them), lh = seconds the wake-lock was held,
+# gm = the watch's address was found in Gadgetbridge's export (1/0, for the connect step; the address is never sent)
+NA=0; LH=0; lock_since=0; GM=-
 
 # ---- CPU per job, sent with each battery reading as cj (sample, battery, upload, sync, watch, wait; 1/100 s).
 # /proc/$$/stat holds this shell's time plus that of every command it waited for (curl, sqlite3, the termux-* and am
@@ -120,7 +126,7 @@ last_samp=0; last_batt=0; last_up=0
 apply_plan() {    # $1 = a reply of the Pi that holds a plan (it has "sig"); returns 1 if it does not
   local s=
   pt "$1" sig s || return 1
-  sig=$s; plan_at=$EPOCHSECONDS
+  sig=$s; plan_at=$EPOCHSECONDS; fallback=0
   pn "$1" next_s up_s; pn "$1" sample_s sample_s; pn "$1" sync_s sync_s
   pn "$1" batt_s batt_s; pn "$1" poll_s poll_s; pn "$1" lock want_lock; pn "$1" since since
   newlabel=; pt "$1" exp newlabel
@@ -129,15 +135,18 @@ apply_plan() {    # $1 = a reply of the Pi that holds a plan (it has "sig"); ret
 
 set_lock() {
   [ "$want_lock" = "$have_lock" ] && return
-  if [ "$want_lock" = 1 ]; then timeout -k 2 15 termux-wake-lock > /dev/null 2>&1 < /dev/null
-  else timeout -k 2 15 termux-wake-unlock > /dev/null 2>&1 < /dev/null; fi
+  if [ "$want_lock" = 1 ]; then timeout -k 2 15 termux-wake-lock > /dev/null 2>&1 < /dev/null; lock_since=$EPOCHSECONDS
+  else
+    timeout -k 2 15 termux-wake-unlock > /dev/null 2>&1 < /dev/null
+    [ "$lock_since" -gt 0 ] && LH=$(( LH + EPOCHSECONDS - lock_since )); lock_since=0
+  fi
   have_lock=$want_lock; log "wake-lock $([ "$want_lock" = 1 ] && echo held || echo released)"
 }
 
 # ---- jobs
 sample() {
   local c= n= re='"values": *\[[^0-9]*([0-9]+)'
-  tcall timeout -k 2 20 termux-sensor -s "Step Counter" -n 1 > "$TMPF" 2>/dev/null < /dev/null
+  tcall timeout -k 2 20 termux-sensor -s "Step Counter" -n 1 > "$TMPF" 2>/dev/null < /dev/null; NA=$(( NA + 1 ))
   [ "$TMS" -gt "${TM[0]}" ] && TM[0]=$TMS
   read -r -d '' c < "$TMPF"
   if [[ $c =~ $re ]]; then n=${BASH_REMATCH[1]}; echo "$EPOCHSECONDS $n" >> "$Q"
@@ -147,7 +156,7 @@ sample() {
 batt() {          # one reading, tagged with the experiment label in force ($label) and what happened since the last one
   local c= pct= pl=0 tmp= cur= st= plug= v= ca= cy= cc= cs= cn= x ms t0=${EPOCHREALTIME//[.,]/} B=/sys/class/power_supply/battery
   procs                                                                    # before the call: nothing should be running
-  tcall timeout -k 2 10 termux-battery-status > "$TMPF" 2>/dev/null < /dev/null
+  tcall timeout -k 2 10 termux-battery-status > "$TMPF" 2>/dev/null < /dev/null; NA=$(( NA + 1 ))
   read -r -d '' c < "$TMPF"
   pn "$c" percentage pct
   if [ -z "$pct" ]; then log "no battery reading (termux-battery-status gave: ${c:0:120})"; return; fi
@@ -163,9 +172,10 @@ batt() {          # one reading, tagged with the experiment label in force ($lab
   [ -r $B/current_now ] && read -r cn 2>/dev/null < $B/current_now
   ms=$(( (${EPOCHREALTIME//[.,]/} - t0) / 1000 ))
   local cj="${CJ[*]}" tm="${TM[*]}"
-  x="v:${v:--};ca:${ca:--};cc:${cc:--};cy:${cy:--};cs:${cs:--};cn:${cn:--};lb:${label:--};lk:${have_lock:--};sl:$sl;nw:$nw;cj:${cj// /,};tm:${tm// /,};lo:$LO;ap:$AP"
+  [ "$have_lock" = 1 ] && [ "$lock_since" -gt 0 ] && { LH=$(( LH + EPOCHSECONDS - lock_since )); lock_since=$EPOCHSECONDS; }
+  x="v:${v:--};ca:${ca:--};cc:${cc:--};cy:${cy:--};cs:${cs:--};cn:${cn:--};lb:${label:--};lk:${have_lock:--};sl:$sl;nw:$nw;cj:${cj// /,};tm:${tm// /,};lo:$LO;ap:$AP;na:$NA;lh:$LH;gm:$GM"
   echo "$EPOCHSECONDS $pct $pl ${tmp:--} ${cur:--} ${st:0:1} - $ms $x" >> "$BQ"
-  sl=0; nw=0; CJ=(0 0 0 0 0 0); TM=(0 0 0 0)
+  sl=0; nw=0; CJ=(0 0 0 0 0 0); TM=(0 0 0 0); NA=0; LH=0
 }
 
 alarm() {
@@ -247,7 +257,7 @@ sync_watch() {    # ask Gadgetbridge to fetch the activity data from the watch (
 # to try first is an experiment: 1, 3, 5 or 8 s in turn, and every attempt is logged (att) for the Pi. When 3 aligned
 # syncs in a row get no answer from the watch (not even the running minute's empty row), the loop syncs only every
 # 5 minutes (every 15 at the normal pace) until it answers again.
-OFFS=(1 3 5 8); WSETTLE=4
+OFFS=(1); WSETTLE=4   # first try 1 s after the minute (1 Dec: 61 of 61 tries at 1-2 s found it; the 1/3/5/8 rotation ended)
 wnext=0; wpace=; wtry=0; wmin=0; wfirst=0; wans=0; wmiss=0; att=; natt=0
 plan_watch() {    # the next aligned try: after the end of the next minute that is a multiple of the interval
   local every=$(( sync_s < 60 ? 1 : (sync_s + 30) / 60 )) m
@@ -275,12 +285,23 @@ export_read() {   # export Gadgetbridge's database and read it: rows (steps sinc
   dbst=$(stat -c '%Y,%s' "$DB" 2>/dev/null); [[ $dbst =~ ^[0-9]+,[0-9]+$ ]] || dbst=0,0   # export time and size
   return 0
 }
+gb_mac() {        # the watch's Bluetooth address from Gadgetbridge's export: the device that wrote the newest step rows, or
+  # the only device, into $mac (the caller's variable). Used for the connect request only; it is never logged, stored or
+  # sent. Sets GM (found 1/0).
+  local m
+  mac=; m=$(sqlite3 -readonly "$DB" "select coalesce((select IDENTIFIER from DEVICE where _id = (select DEVICE_ID from \
+HUAWEI_ACTIVITY_SAMPLE order by TIMESTAMP desc limit 1)), (select IDENTIFIER from DEVICE where (select count(*) from DEVICE) = 1))" 2>>"$LOG")
+  if [[ $m =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]]; then GM=1; mac=$m; else GM=0; fi
+}
 heal_gb() {       # Gadgetbridge watchdog: it stopped rewriting its export (Android froze or killed it, seen 2026-11-30 and 12-01
   # overnight) or the watch data is old although the export still works. Open the app, go back to the launcher, sync and
-  # export again, and report whether the export came back. At most once every 20 min and 4 times in 6 h.
-  local kind=0 n=0 t keep= ok=0
+  # export again, and report whether the export came back. If the watch data is still old, the watch link is down (on
+  # 12-01 opening the app brought the export back but not the link): ask Gadgetbridge to connect to the watch (its
+  # Bluetooth Intent API, switched on by the owner 12-01), sync and export once more. At most once every 20 min and
+  # 4 times in 6 h.
+  local kind=0 n=0 t keep= ok=0 cn=0 mac
   [ "$gbdead" -ge 2 ] && kind=1
-  [ "$kind" = 0 ] && [ "$gbold" -ge 6 ] && kind=2
+  [ "$kind" = 0 ] && [ "$gbold" -ge 2 ] && kind=2
   [ "$kind" = 0 ] && return
   [ $(( EPOCHSECONDS - last_heal )) -ge 1200 ] || return
   for t in $HEALS; do [ $(( EPOCHSECONDS - t )) -lt 21600 ] && { n=$(( n + 1 )); keep="$keep $t"; }; done
@@ -294,8 +315,21 @@ heal_gb() {       # Gadgetbridge watchdog: it stopped rewriting its export (Andr
   sync_watch; sleep "$WSETTLE"
   job 4 export_read
   [ "$MARK" -nt "$DB" ] || ok=1
+  if [ "$ok" = 1 ] && [ $(( EPOCHSECONDS - through )) -gt 1200 ]; then
+    gb_mac
+    if [ -n "$mac" ]; then
+      tcall timeout -k 2 15 am broadcast -a "$PKG.BLUETOOTH_CONNECT" -e EXTRA_DEVICE_ADDRESS "$mac" "$PKG" > /dev/null 2>&1 < /dev/null
+      log "gadgetbridge: watch data still old after opening it, asked it to connect to the watch"
+      sleep 20; sync_watch; sleep "$WSETTLE"
+      job 4 export_read
+      cn=1; [ $(( EPOCHSECONDS - through )) -le 1200 ] && cn=2
+    else
+      cn=-1; log "gadgetbridge: no watch address in its export, connect step skipped"
+    fi
+    mac=
+  fi
   [ "$ok" = 1 ] && { gbdead=0; gbold=0; }
-  healrec="${healrec:+$healrec,}[$last_heal,$kind,$ok,$n]"
+  healrec="${healrec:+$healrec,}[$last_heal,$kind,$ok,$n,$cn]"
   [ "${#healrec}" -gt 600 ] && healrec=               # the Pi was away a long time: keep it small
   log "gadgetbridge: after opening it the export was $([ "$ok" = 1 ] && echo rewritten || echo 'still not rewritten'), data through ${through:-0}"
 }
@@ -365,13 +399,14 @@ wait_for() {      # $1 = seconds until the next job
 }
 
 log "main-loop started (pid $$)"
+[ -f "$DB" ] && { gb_mac; mac=; }   # check once that the connect step would find the watch (GM in the battery readings)
 SLACK=5           # a job due within this many seconds runs now, with the others
 due() { [ "$2" -gt 0 ] && [ $(( now + SLACK - $1 )) -ge "$2" ]; }
 while :; do
   now=$EPOCHSECONDS; nw=$(( nw + 1 )); it=$(( ${it:-0} + 1 ))
   if [ $(( it % 100 )) = 1 ] && [ -f "$LOG" ] && [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 200000 ]; then tail -n 400 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"; fi
-  if [ $(( now - plan_at )) -gt 3600 ] && { [ -n "$newlabel$label" ] || [ "$want_lock" != 1 ]; }; then
-    defaults; log "no plan from the Pi for an hour: back to the normal pace, wake-lock held"
+  if [ $(( now - plan_at )) -gt 3600 ] && [ "$fallback" = 0 ]; then
+    defaults; fallback=1; log "no plan from the Pi for an hour: slow day pace, no wake-lock"
   fi
   if [ "$newlabel" != "$label" ]; then      # experiment hour changes: close the old one with a reading, open the new
     [ "$batt_s" -gt 0 ] && [ "$last_batt" -gt 0 ] && job 1 batt
