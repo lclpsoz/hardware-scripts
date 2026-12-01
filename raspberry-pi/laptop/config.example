@@ -11,3 +11,4 @@ NTFY_TOPIC=change-me-to-a-long-random-string
 NETQ_TOKEN=change-me-to-a-long-random-string
 # NETQ_URL=http://net.lan
 # QBIT_URL=http://127.0.0.1:8080     # qBittorrent Web UI, for exact torrent rates (optional)
+# NETPROBE_DOWN_SOURCE=auto          # auto = rotate download providers; or google, cloudflare, microsoft to pin one
