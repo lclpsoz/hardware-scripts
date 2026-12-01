@@ -163,15 +163,66 @@ Data: `watch_ups.jsonl` records with an `at` field (169 uploads, 178 tries, 175 
 5. *"The Pi-hole proxy tells idle from use."* At night yes; in the daytime it misses a lot (above).
 6. *"The Walk CPU would drop from about 10 min to about 2 min an hour."* It dropped from about 11 to about 3 min an hour (27 s per 10 min).
 
+## Review of nights 1–2 and the watch stalls (1 Dec, morning)
+
+Data: `/api/exp?days=14`, `battery_main.jsonl`, `usage_main.jsonl`, `watch_ups.jsonl` and the main phone's Pi-hole queries, 29 Nov 23:43 to 1 Dec 09:15. Night 2 (30 Nov → 1 Dec) is the first one with the four-variant set.
+
+### The experiment
+
+- **Night 2 used 1025 mAh from 22:00 to 06:00** (48 % → 27 %), about 128 mAh/h. Night 1 was about 147 mAh/h.
+- **The median per variant cannot separate the variants.** The charge counter moves in 5 mAh steps, so a 5-minute step is a multiple of 60 mAh/h (0, 60, 120, …). Every median came out at 59–60. Use the clean-time total (`mah_per_h`), not `median`.
+- **Most of the night "use" bins are Gmail and Google Chat syncing in the background, not the owner.** They are the same 5–6 names each time (`taskassist-pa`, `appsgrowthpromo-pa`, `appsgenaiserver-pa`, `inbox.google.com`, `chat.google.com`, `*-signaler-pa`), so they pass the 5-domain threshold. With the 30 min settle rule they removed about half of night 2. Of the eight night-2 bins marked as use, only 22:50 (Discover thumbnails) looks like a person.
+- **Recount offline with those background names ignored** (and 03:35–04:05 left out, see below), clean hours and drain per variant over both nights:
+
+| Variant | Lock | Clean h | mAh/h | Hours used |
+| --- | --- | --- | --- | --- |
+| idle-nolock | no | 1.6 | 54 | 30/22, 30/03, 01/02 |
+| poll30 | yes | 0.7 | 67 | 30/05 |
+| sensor5 | yes | 1.5 | 98 | 01/00, 01/04 |
+| nolock | no | 1.4 | 106 | 01/01 (52), 01/05 (spike at 05:48, likely a pick-up) |
+| base | yes | 1.6 | 113 | 30/04, 30/23, 01/03 |
+| idle | yes | 0.7 | 117 | 30/02 |
+
+- **First hint, not a result: the wake-lock may cost about 50–60 mAh/h at night.** With it held the phone never suspends (asleep 0 %), and idle-with-lock (117) is about twice idle-without (54). Against it: base and poll30 on night 1 between 04:00 and 06:00 were 60–67 with the lock held. Those hours fell inside the night-1 watch stall (watch link down), so the watch's Bluetooth link may be the other factor. Each cell has one or two hours, so more nights are needed.
+- **`sensor5` cannot be measured with the battery.** It saves about 5 s of CPU an hour (the `sample` job, 6.3 → 1.3 s/h), which is far under the counter's 5 mAh step.
+- **Without the lock the loop's timing slips.** In `nolock` hours the readings came 4–7 min apart instead of exactly 5. At night, in quiet hours, nothing depends on it. In the day the reminders and the aligned watch sync do.
+
+### A nightly event at about 03:42
+
+- **Both nights the phone reconnected to the network at about 03:42** (30 Nov 03:42:56, 1 Dec 03:42:45): in the same second it asked for `connectivitycheck.gstatic.com`, `time.android.com`, four `pool.ntp.org` names, `mtalk.google.com` and a Samsung account name, then Android's DNS probe names (`google.com.onion`, a long `goooo…gle.com`, `opcode`). `time.android.com` from the phone's own address appears at no other time in four days.
+- Another Android device on the network does the same around 03:35 every night, and the router (which relays IPv6 queries) shows similar names at 03:38–03:45 on all four nights from 28 Nov. The router and the internet line stayed up (no loss in netq), so it is not a router reboot. It looks like a scheduled job on the phones or a nightly Wi-Fi event.
+- **On night 2 the watch link died in that window**: the last good export was 03:40:07, the first one without the new minute 03:45:38. On night 1 the loop did no watch sync from 01:00 to 04:00 (the nowatch, idle and idle-nolock hours), so the "stall from 00:59" only means the last upload before that gap; the break may be the same 03:42 event. On 29 Nov (old loop) the watch went through 03:42 without a stall, so the event does not always break the link.
+- It also costs battery: 03:41–04:00 on night 2 ran at 260–1020 mAh/h with no person using the phone, and the use detector counted it as use.
+
+### Android's Termux numbers (1 Dec, 07:46)
+
+From Device care, since the last charge (30 Nov 15:35, 16 h 10 min, none of it on the charger):
+- **Termux: 7.1 % of the battery**, still the top app. That is about 355 mAh, or **22 mAh/h** (Android's own estimate). On 29 Nov, with the old loops, it was about 34 mAh/h.
+- **CPU 2 h 44 min, about 10 min an hour.** That is the same rate as the 30 Nov morning reading (1 h 38 min in 10 h), from before the loop fixes.
+- **The loop itself measured 12.5 min of CPU in the same 16 h** (`cj`: watch reads 4.2, syncs 3.4, waiting 1.7, uploads 1.6, step samples 1.3, battery 0.2). So **about 92 % of the CPU Android charges to Termux is outside the loop's own processes.** It is most likely in the Termux:API app, which Android shows under the same name and which runs one Java request per `termux-*` call. That cost scales with the number of calls, not with the loop's own CPU.
+- The Termux:API calls per hour at the normal pace: the step counter 60 times, the battery reading 6–12 times. The `am` calls are run by the loop and counted in `cj`. So **`sensor5` (step counter every 5 min) may save much more than its 5 s of loop CPU suggests**, and the night battery data cannot show it. Android's CPU counter can.
+- Wake-lock 9 h 20 min, 33,323 Wi-Fi packets (about 2,000 an hour, the same as on 30 Nov), no Bluetooth scans, 78 mobile packets.
+
+### The watch sync since 30 Nov 20:40
+
+- **Outside the stall, 87 of 87 first tries found their minute**, at every delay from 1 to 9 s (16 of 16 at 1–2 s). With the earlier 45 of 45, 1 s is safe.
+- **All 22 misses were inside the stall** (03:44–08:19), with no answer from the watch at all; every retry missed too.
+- **The slow-down worked by itself** during the stall: after 3 unanswered syncs the uploads came every 15 min instead of 5 (item 4 below is answered).
+- **The watchdog is on the phone** (`hl` field in each upload) and has not fired since 08:15. Tonight is its first night.
+
 ## Open questions and next steps
 
 Everything below is deployed and running; no code is waiting. The aligned sync went to the Pi at 12:10 on 30 Nov and the phone runs it. The night experiment (22:00–06:00, base, sensor5, nolock, idle-nolock) starts its first night with these settings on 30 Nov.
 
 1. **Set the first-try delay to 1 s** (`OFFS=(1 3 5 8)` in `main-loop.sh`; one value, the other tries stay as retries). Evidence: 45 of 45 tries at 1–2 s found the minute, and 1 s arrives 7 s sooner than 8 s. The rotation could stay a little longer if more proof is wanted, but there is no sign of a difference. Deploy as always: diff the Pi against the repo, back up, ask the owner for permission for that deploy, copy `main-loop.sh` (it is served, no container restart is needed), and the owner re-runs the install line on the phone.
 2. **Find the real earliest moment** with a small second experiment: rotate `WSETTLE` (4, 2, 1 s) and the 2 s wait in the export, and log when the read happened and whether the minute was there. Worth about 3–5 s less latency per sync; low priority, since a minute already reaches the Pi in a median 13 s.
-3. **Read `/api/exp?days=14` after two or three nights** (blocks are 1 h, the first 15 min and the 30 min after phone use are left out). Choose the day's pace from the nights only: wake-lock or not (`nolock`), reading the step counter every minute or every 5 minutes (`sensor5`). Daytime data cannot decide this (see Phone use from Pi-hole).
-4. **Test the slow-down once:** switch the watch's Bluetooth off for 15 minutes while the loop runs and look for the log line and the lower pace on the page. The retries rescued all 3 late minutes without it.
+3. **Read `/api/exp?days=14` after two or three nights** (first read 1 Dec, see the review above: too few clean hours yet) (blocks are 1 h, the first 15 min and the 30 min after phone use are left out). Choose the day's pace from the nights only: wake-lock or not (`nolock`), reading the step counter every minute or every 5 minutes (`sensor5`). Daytime data cannot decide this (see Phone use from Pi-hole).
+4. ~~Test the slow-down once~~: done by the 1 Dec stall (15-minute pace after 3 unanswered syncs).
 5. **Walk battery in a controlled way:** carry the phone with the screen off and note the start and end of a Walk; with enough Walks that are free of use, compare intervals. A direct number for Gadgetbridge and Termux:API needs Android's per-app counters (`dumpsys batterystats`), which needs a one-time adb grant from the laptop.
 6. **Two Termux:API calls a minute are the remaining Walk cost** (sync request and export request). Ideas, not tried: a sync request that Gadgetbridge itself exports (if it has such an option), or a longer pace in a Walk when the steps are steady (this risks a late minute).
 7. **Upload job spikes** (3–9 s per 10 min outside Walks): check whether they match a reminder or alarm near, from the plan signature.
 8. **Why the phone stays awake** with the wake-lock released: not known yet.
+9. **Ignore background sync names in the use detector** (proposed 1 Dec): a list of names that never mean a person (the Gmail and Chat `*-pa.googleapis.com` set, `inbox`, `mail` and `chat.google.com`, `mtalk`, connectivity checks, NTP, Android's DNS probe names), then rebuild `usage_main.jsonl` from Pi-hole for the experiment nights. Also report the clean-time rate first and drop the quantized median.
+10. **Gadgetbridge connect step** (proposed 1 Dec): when the export works but the data stays old, send `am broadcast -a nodomain.freeyourgadget.gadgetbridge.BLUETOOTH_CONNECT -e EXTRA_DEVICE_ADDRESS <mac> nodomain.freeyourgadget.gadgetbridge` (action and extra checked in Gadgetbridge's Intent API docs; needs "Bluetooth Intent API" on in its settings). The loop reads the address at run time from the exported database's `DEVICE` table, so it is never written anywhere. Ship it together with item 1 so the phone needs one install.
+11. **Find the 03:42 job on the phone**: Device care → Auto optimization (daily optimize, auto restart) and the Wi-Fi settings are the first places to look.
+12. **Experiment set:** keep `sensor5` (see Android's Termux numbers). Better test: run one variant for a whole night (`exp_variants` with one name, e.g. base one night, sensor5 the next, nolock the next). The owner takes a Device care screenshot of Termux at about 22:00 and 06:00, and the change in Termux CPU and % gives each variant's hidden Termux:API cost. Eight hours of one variant also beat 1-hour blocks against the 5 mAh counter steps.

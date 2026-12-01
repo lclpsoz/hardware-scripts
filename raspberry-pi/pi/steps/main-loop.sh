@@ -81,6 +81,7 @@ defaults() {      # the day's pace until the Pi says otherwise (also when it has
 }
 defaults
 label=; have_lock=; sig=; since=0; plan_at=0; syncs=; sl=0; nw=0
+gbdead=0; gbold=0; last_heal=0; HEALS=; healrec=     # Gadgetbridge watchdog (heal_gb)
 
 # ---- CPU per job, sent with each battery reading as cj (sample, battery, upload, sync, watch, wait; 1/100 s).
 # /proc/$$/stat holds this shell's time plus that of every command it waited for (curl, sqlite3, the termux-* and am
@@ -261,7 +262,7 @@ export_read() {   # export Gadgetbridge's database and read it: rows (steps sinc
   sleep 2
   rows=; snap=; through=0; dbst=0,0
   if [ ! -f "$DB" ]; then log "no database at $DB (set Gadgetbridge's automatic export)"; return 1; fi
-  [ "$MARK" -nt "$DB" ] && TM[3]=$(( TM[3] + 1 ))                         # the export is older than the request: data may be late
+  if [ "$MARK" -nt "$DB" ]; then TM[3]=$(( TM[3] + 1 )); gbdead=$(( gbdead + 1 )); else gbdead=0; fi   # the export is older than the request: data may be late, and Gadgetbridge may not be listening
   [ "$since" -gt 0 ] && rows=$(sqlite3 -readonly -separator ',' "$DB" \
     "select TIMESTAMP, STEPS from HUAWEI_ACTIVITY_SAMPLE where SOURCE=11 and STEPS>0 and TIMESTAMP>=$since order by TIMESTAMP" 2>>"$LOG" \
     | awk -F, 'NF==2 {printf "%s[%s,%s]", (n++?",":""), $1, $2}')
@@ -274,14 +275,38 @@ export_read() {   # export Gadgetbridge's database and read it: rows (steps sinc
   dbst=$(stat -c '%Y,%s' "$DB" 2>/dev/null); [[ $dbst =~ ^[0-9]+,[0-9]+$ ]] || dbst=0,0   # export time and size
   return 0
 }
+heal_gb() {       # Gadgetbridge watchdog: it stopped rewriting its export (Android froze or killed it, seen 2026-11-30 and 12-01
+  # overnight) or the watch data is old although the export still works. Open the app, go back to the launcher, sync and
+  # export again, and report whether the export came back. At most once every 20 min and 4 times in 6 h.
+  local kind=0 n=0 t keep= ok=0
+  [ "$gbdead" -ge 2 ] && kind=1
+  [ "$kind" = 0 ] && [ "$gbold" -ge 6 ] && kind=2
+  [ "$kind" = 0 ] && return
+  [ $(( EPOCHSECONDS - last_heal )) -ge 1200 ] || return
+  for t in $HEALS; do [ $(( EPOCHSECONDS - t )) -lt 21600 ] && { n=$(( n + 1 )); keep="$keep $t"; }; done
+  HEALS=$keep
+  [ "$n" -lt 4 ] || return
+  last_heal=$EPOCHSECONDS; HEALS="$HEALS $last_heal"
+  log "gadgetbridge: ${gbdead} exports not rewritten, data ${gbold} tries old (kind $kind): opening the app"
+  tcall timeout -k 2 20 am start -p "$PKG" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER > /dev/null 2>&1 < /dev/null
+  sleep 12
+  tcall timeout -k 2 15 am start -a android.intent.action.MAIN -c android.intent.category.HOME > /dev/null 2>&1 < /dev/null
+  sync_watch; sleep "$WSETTLE"
+  job 4 export_read
+  [ "$MARK" -nt "$DB" ] || ok=1
+  [ "$ok" = 1 ] && { gbdead=0; gbold=0; }
+  healrec="${healrec:+$healrec,}[$last_heal,$kind,$ok,$n]"
+  [ "${#healrec}" -gt 600 ] && healrec=               # the Pi was away a long time: keep it small
+  log "gadgetbridge: after opening it the export was $([ "$ok" = 1 ] && echo rewritten || echo 'still not rewritten'), data through ${through:-0}"
+}
 send_watch() {    # the rows the Pi does not have, and the study fields
   local r
   if [ "$since" -le 0 ]; then log "watch: no plan from the Pi yet, rows wait"; return; fi
   if r=$(curl -fsS -m 15 --connect-timeout 4 -X POST -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
-         -d "{\"rows\":[$rows],\"through\":$through,\"syncs\":[$syncs],\"sms\":[$sms],\"snap\":[$snap],\"db\":[$mk,$dbst],\"att\":[$att]}" "$PI/steps/watch" 2>&1); then
+         -d "{\"rows\":[$rows],\"through\":$through,\"syncs\":[$syncs],\"sms\":[$sms],\"snap\":[$snap],\"db\":[$mk,$dbst],\"att\":[$att],\"heal\":[$healrec]}" "$PI/steps/watch" 2>&1); then
     pn "$r" since since
     log "watch: sent rows since $since (data through $through): ${r:0:160}"
-    syncs=; sms=; nsync=0; att=; natt=0
+    syncs=; sms=; nsync=0; att=; natt=0; healrec=
   else
     log "watch: Pi not reachable, rows kept in Gadgetbridge's database: ${r:0:120}"
   fi
@@ -291,6 +316,8 @@ watch_try() {     # one aligned try: sync, give the data time to come, export, l
   job 3 sync_watch
   sleep "$WSETTLE"
   if job 4 export_read; then
+    if [ "$through" -gt 0 ] && [ $(( t0 - through )) -gt 1200 ]; then gbold=$(( gbold + 1 )); else gbold=0; fi
+    heal_gb
     [[ $snap =~ \[$wmin,11,[0-9]+\] ]] && found=1                           # a value, 0 included (an empty row is -1)
     [ "$through" -ge $(( t0 / 60 * 60 )) ] && ans=1                         # the running minute's row came: the watch answered
   fi
