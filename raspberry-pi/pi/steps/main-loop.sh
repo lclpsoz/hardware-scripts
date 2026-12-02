@@ -385,8 +385,9 @@ nap() {           # sleep; time beyond what was asked = the phone was suspended 
   o=$(( EPOCHSECONDS - a - $1 )); [ "$o" -gt 1 ] && sl=$(( sl + o ))
 }
 
+HOLD_MAX=45
 wait_for() {      # $1 = seconds until the next job
-  local d=$1 t0=$EPOCHSECONDS old=$sig r tt gone left
+  local d=$1 t0=$EPOCHSECONDS old=$sig r tt gone left h a
   if [ "$poll_s" -gt 0 ]; then                        # the old way (experiment variant poll30): check every poll_s
     while :; do
       left=$(( t0 + d - EPOCHSECONDS )); [ "$left" -le 0 ] && return
@@ -396,14 +397,24 @@ wait_for() {      # $1 = seconds until the next job
         && apply_plan "$r" && [ "$sig" != "$old" ] && return
     done
   elif [ "$d" -ge 8 ]; then
-    # held request; curl's own clock (time_total) stops while the phone is suspended, the wall clock does not
-    if r=$(curl -fsS -m $(( d + 15 )) --connect-timeout 4 -w '\n%{time_total}' -H "X-Token: $TOKEN" \
-           "$PI/steps/plan?wait=$d&sig=$sig" 2>/dev/null); then
-      tt=${r##*$'\n'}; r=${r%$'\n'*}; tt=${tt%[.,]*}
-      if [[ $tt =~ ^[0-9]+$ ]]; then gone=$(( EPOCHSECONDS - t0 - tt )); [ "$gone" -gt 1 ] && sl=$(( sl + gone )); fi
-      apply_plan "$r" && [ "$sig" != "$old" ] && return
-    fi
-    left=$(( t0 + d - EPOCHSECONDS )); [ "$left" -gt 0 ] && nap "$left"      # Pi away or answered early
+    # Held requests last at most HOLD_MAX s of awake time, then the loop asks again. A long hold (up to 15 min) dies
+    # silently when the phone suspends and Wi-Fi drops its connection: the Pi answers into a dead socket and curl
+    # waits out its whole timeout, so a Walk press or an unlocked phone changed nothing for up to 20 min (2026-12-02).
+    # Suspended time does not count for curl or sleep, so short holds cost nothing while the phone sleeps.
+    while :; do
+      left=$(( t0 + d - EPOCHSECONDS )); [ "$left" -le 0 ] && return
+      h=$(( left < HOLD_MAX ? left : HOLD_MAX ))
+      if [ "$h" -lt 8 ]; then nap "$h"; continue; fi
+      a=$EPOCHSECONDS
+      if r=$(curl -fsS -m $(( h + 10 )) --connect-timeout 4 -w '\n%{time_total}' -H "X-Token: $TOKEN" \
+             "$PI/steps/plan?wait=$h&sig=$sig" 2>/dev/null); then
+        tt=${r##*$'\n'}; r=${r%$'\n'*}; tt=${tt%[.,]*}
+        if [[ $tt =~ ^[0-9]+$ ]]; then gone=$(( EPOCHSECONDS - a - tt )); [ "$gone" -gt 1 ] && sl=$(( sl + gone )); fi
+        apply_plan "$r" && [ "$sig" != "$old" ] && return
+      else
+        nap 5                                           # Pi away or the connection broke: do not spin
+      fi
+    done
   else
     nap "$d"
   fi
