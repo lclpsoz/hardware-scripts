@@ -142,3 +142,17 @@ On the Pi:
 6. Check from the laptop: `dig @192.168.0.250 time.samsungcloudsolution.com +short` prints `192.168.0.250`, and `curl -s 'http://time.samsungcloudsolution.com/openapi/timesync?client=TimeAgent/1.0' | od -An -tx1` prints 16 bytes. At the next TV start: `docker logs proxy` shows the TV's request (path and user agent), and the TV's time queries stop after the first answer.
 
 Undo: remove the record and the allow entry (`pihole reloadlists`), remove the server block, `js_import` and `load_module` lines and the volume, `docker compose up -d`.
+
+## Result 2026-12-02: the TV asks over HTTPS, the local answer fails
+
+The deploy of 1 Dec did not fix the TV. On 2 Dec the TV was still in the two-loop pattern, and the proxy had logged no request from it. A capture on the Pi (`tcpdump -ni any host <TV> and not port 53`) showed the TV connecting to the Pi on **port 443** (four attempts at start-up, then two every 12 s, the rhythm of the retries). The proxy listens on 80 only, so each attempt got an instant reset. The TV never tried port 80.
+
+- **Local answer: dropped.** Serving 443 needs a certificate for `time.samsungcloudsolution.com` that the TV trusts, and a TV cannot be given a custom CA. The DNS record was removed from `dns.hosts` (config backup `pihole.toml.bak-tvtime-dns` in the container); the real server answers again. Group 12 (`TV-time-samsung`, one exact allow) stays enabled and is the whole fix. The njs script and the proxy block stay in place, unused.
+- **Cannot be watched from the Pi:** the TV's traffic to Samsung goes straight to the router, and it is HTTPS anyway.
+- **Parked idea:** a self-signed certificate on 443 in case the TV does not check it (see [PENDING](PENDING.md)).
+
+## YouTube icons shown as Chinese-looking characters (2026-12-02)
+
+After the reboot the YouTube app drew wrong characters where the button icons belong. Clearing the cache, resetting and reinstalling the app, and the language settings did not help. The reinstall itself needed the Samsung store names (`store.` and `sap-img.samsungcloudcdn.com`, `osb-apps-v2.samsungqbe.com`, a cloudfront name); those were allowed in a temporary group and removed after.
+
+The fix was one allow: **`www.gstatic.com`** (exact, group 3). The Pi had denied it for the TV all along; it serves the app's static files, which is where the icons come from. Found by trying a wide set of Google names first (`gstatic.com`, `googleusercontent.com`, `www.googleapis.com`, `fonts.googleapis.com`, `www.google.com`) and then only `www.gstatic.com`, which was enough. Not needed: the other four. Caveat: the app may have cached the fixed look, so this proves the allow is sufficient, not that nothing else would also work.
