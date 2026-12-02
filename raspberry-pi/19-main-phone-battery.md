@@ -219,6 +219,27 @@ Owner's decision after the review: stop the night experiments, and keep the phon
 - **The corrected detector** (ignore list, 3 names) marks night 1's real use (23:50–00:50) and none of the Gmail bursts or the 03:42 reconnect. On night 2 only 22:50 remains.
 - **What to check after a day or two:** Android's Termux % and CPU against 7.1 % and 10 min an hour; `/api/exp` for `day` (with `api_calls_per_h`, `lock_pct`) against `night`; the watchdog's log lines (`connect`) after any stall; `gm:1` in the battery readings (the connect step can find the watch).
 
+## First day with the slow pace (1 Dec 13:42 to 2 Dec 07:11)
+
+Device care at 07:11 (58 % used in 17 h 28 min, 2 h 19 min of it with the screen on) against `battery_main.jsonl`:
+
+- **Termux fell to 2.7 % (was 7.1 %), CPU 52 min (about 3 min an hour, was 10).** The loop's own CPU was 6.3 min, with 464 Termux:API calls. Termux is now fourth, behind WhatsApp 7.4 % (14 min on screen), YouTube 3.9 % and Google Play services 3.5 %. Android still charges Termux about 45 min of CPU that is not the loop's (Termux:API or something else in the same Android user).
+- **Termux wake-lock time 3 h 24 min, but the loop held its lock only 1 h 42 min** (`lh`, the fast modes). About 1 h 40 min of lock is not the loop's.
+- **Where the battery went** (charge counter):
+
+| Stretch | mAh | mAh/h | What |
+| --- | --- | --- | --- |
+| 13:42–16:37 | 215 | 72 | light use |
+| 16:37–20:00 | 1260 | 370 | phone in use (about a quarter of the battery) |
+| 20:00–22:00 | 305 | 150 | some use |
+| 22:00–03:23 | 335 | 62 | asleep, normal (`sl` 1200–1600 s of each 30 min) |
+| 03:23–07:00 | 625 | 173 | **awake with no use**: `sl` 0 from 03:53 to 07:00 |
+
+- **The phone stopped suspending at about 03:42 and stayed awake until morning**, with no lock wanted by the loop (`lk` 0, no lock change all night) and almost no DNS from it. That is about 400 mAh (8 % of the battery) above the normal night. The same 03:42 network event as on the other nights started it: the street phone at 03:41:19, the main phone at 03:42:56 (connectivity check, `time.android.com`, NTP, `mtalk`), with a burst of many apps (WhatsApp, Play Store downloads, Samsung cloud, banks, shops) through the router. On 30 Nov the phone also stopped sleeping at 03:44 in the `idle-nolock` hour. The street phone's ping times show no change, so they cannot say whether it stayed awake too.
+- **Who held it is not known.** Two candidates fit the numbers: WhatsApp (7.4 % with 14 min on screen, about 330 mAh of background, close to the 400 mAh excess; a nightly chat backup would look like this), and Termux (1 h 40 min of lock that is not the loop's; on 1 Dec the phone started sleeping again, partly, right after the loop's 05:00 `termux-wake-unlock`). Android splits wake-lock time between holders, so both can be true.
+- **Settled at 07:30–07:51:** Termux's notification said "0 session, wake lock held", so Termux held the lock. WhatsApp had 4 h 25 min in the background, 2.9 million Wi-Fi packets and 50 min of wake-lock (its backup, which the owner sees running long at about 06:00), a separate cost. On the phone: up 11 days (no reboot, so Termux:Boot did not run), the loop's last lock change was "released" at 21:21:04 (the phone slept right after, so it worked), and only one loop runs. Termux's source: the lock is taken only by `termux-wake-lock` (an intent to TermuxService) or the notification button, a single unlock releases it, and it comes with a full-power Wi-Fi lock. What took it at about 03:42 is still unknown. Fix: the loop releases the lock again when the phone did not suspend and no lock is wanted (`ul:1` in the reading), and the boot script takes none.
+- **How it was checked:** Device care's detail page of WhatsApp (its "Ativações de bloqueio"), WhatsApp's last backup time, Termux's notification (it says "wake lock held" when Termux holds one), or `adb shell dumpsys batterystats --history` once (wake-lock names and times since the charge).
+
 ## Open questions and next steps
 
 Everything below is deployed and running; no code is waiting. The aligned sync went to the Pi at 12:10 on 30 Nov and the phone runs it. The night experiment (22:00–06:00, base, sensor5, nolock, idle-nolock) starts its first night with these settings on 30 Nov.

@@ -43,12 +43,13 @@ if [ "$1" = install ]; then
       mv "$f" ~/.termux/boot-old/
     fi
   done
-  printf '#!/data/data/com.termux/files/usr/bin/sh\ntermux-wake-lock\nnohup bash ~/main-loop.sh >/dev/null 2>&1 &\n' > ~/.termux/boot/main-loop
+  # no termux-wake-lock here (from 2026-12-02): the loop takes and drops the lock itself, only for the fast modes
+  printf '#!/data/data/com.termux/files/usr/bin/sh\nnohup bash ~/main-loop.sh >/dev/null 2>&1 &\n' > ~/.termux/boot/main-loop
   chmod +x ~/.termux/boot/main-loop
   pkill -f 'steps-loop\.sh'; pkill -f 'watch-loop\.sh'
   stop_all
   sleep 1
-  termux-wake-lock
+  termux-wake-unlock   # a lock left from before (one unlock always releases Termux's lock); the loop takes its own when needed
   nohup bash ~/main-loop.sh >/dev/null 2>&1 &
   echo "main-loop started; it starts on boot too. Watch it: tail -f ~/main-loop.log"
   exit 0
@@ -154,8 +155,18 @@ sample() {
 }
 
 batt() {          # one reading, tagged with the experiment label in force ($label) and what happened since the last one
-  local c= pct= pl=0 tmp= cur= st= plug= v= ca= cy= cc= cs= cn= x ms t0=${EPOCHREALTIME//[.,]/} B=/sys/class/power_supply/battery
+  local c= pct= pl=0 tmp= cur= st= plug= v= ca= cy= cc= cs= cn= x ms t0=${EPOCHREALTIME//[.,]/} B=/sys/class/power_supply/battery ul=0
   procs                                                                    # before the call: nothing should be running
+  # Stuck-lock guard (from 2026-12-02): on 2 Dec Termux's notification said "wake lock held" while the loop had wanted no
+  # lock since the evening; the phone stopped suspending at 03:42 and stayed awake (with Wi-Fi at full power) until
+  # morning, about 400 mAh. Something outside the loop takes that lock. So when the phone did not suspend at all since
+  # the last reading (5 min or more ago) and no lock is wanted, release Termux's lock again: one unlock always releases
+  # it, and with no lock held it does nothing. ul:1 in the reading marks it (also when the screen was simply on).
+  if [ "$want_lock" = 0 ] && [ "$have_lock" = 0 ] && [ "$sl" -eq 0 ] && [ $(( EPOCHSECONDS - ${bprev:-$EPOCHSECONDS} )) -ge 300 ]; then
+    timeout -k 2 15 termux-wake-unlock > /dev/null 2>&1 < /dev/null; ul=1
+    log "no suspend since the last reading and no lock wanted: Termux wake-lock released again"
+  fi
+  bprev=$EPOCHSECONDS
   tcall timeout -k 2 10 termux-battery-status > "$TMPF" 2>/dev/null < /dev/null; NA=$(( NA + 1 ))
   read -r -d '' c < "$TMPF"
   pn "$c" percentage pct
@@ -173,7 +184,7 @@ batt() {          # one reading, tagged with the experiment label in force ($lab
   ms=$(( (${EPOCHREALTIME//[.,]/} - t0) / 1000 ))
   local cj="${CJ[*]}" tm="${TM[*]}"
   [ "$have_lock" = 1 ] && [ "$lock_since" -gt 0 ] && { LH=$(( LH + EPOCHSECONDS - lock_since )); lock_since=$EPOCHSECONDS; }
-  x="v:${v:--};ca:${ca:--};cc:${cc:--};cy:${cy:--};cs:${cs:--};cn:${cn:--};lb:${label:--};lk:${have_lock:--};sl:$sl;nw:$nw;cj:${cj// /,};tm:${tm// /,};lo:$LO;ap:$AP;na:$NA;lh:$LH;gm:$GM"
+  x="v:${v:--};ca:${ca:--};cc:${cc:--};cy:${cy:--};cs:${cs:--};cn:${cn:--};lb:${label:--};lk:${have_lock:--};sl:$sl;nw:$nw;cj:${cj// /,};tm:${tm// /,};lo:$LO;ap:$AP;na:$NA;lh:$LH;gm:$GM;ul:$ul"
   echo "$EPOCHSECONDS $pct $pl ${tmp:--} ${cur:--} ${st:0:1} - $ms $x" >> "$BQ"
   sl=0; nw=0; CJ=(0 0 0 0 0 0); TM=(0 0 0 0); NA=0; LH=0
 }
