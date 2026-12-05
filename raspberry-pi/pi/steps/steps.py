@@ -146,10 +146,12 @@ NOTIF_DEFAULTS = {
     "snooze_end": {"title": "Snooze ended", "msg": "Snooze over, you have been sitting {min} min.", "prio": 2},
     # Street phone battery: sent when an upload shows it at or below battery_warn_pct and unplugged; repeat_s = min gap.
     "battery": {"title": "Charge the street phone", "msg": "Street phone battery is at {battery}%. Plug it in.", "prio": 4, "repeat_s": 840},
-    "silent": {"title": "Steps: phone silent", "msg": "No step data from the phone for {stale} min; reminders paused.", "prio": 2},
+    # Street phone answers the Pi's pings (it is home) but its job has sent nothing for street_silent_min (Doze holds it back).
+    "street_silent": {"title": "Street phone sent no data", "msg": "Street phone is home but has sent nothing for {hours} h (battery was {battery}%). Open Termux once to wake its job.", "prio": 4, "repeat_s": 7200},
+    "silent": {"title": "Steps: phone silent", "msg": "No step data from the phone for {gap} min; reminders paused. Check Termux on the main phone.", "prio": 3, "repeat_s": 1800},
 }
 TAGS = {"level1": "walking", "level2": "warning", "level3": "rotating_light", "level4": "rotating_light",
-        "moved": "tada", "snoozed": "zzz", "snooze_end": "alarm_clock", "giveup": "hourglass_flowing_sand", "silent": "warning", "battery": "battery"}
+        "moved": "tada", "snoozed": "zzz", "snooze_end": "alarm_clock", "giveup": "hourglass_flowing_sand", "silent": "warning", "battery": "battery", "street_silent": "warning"}
 DEFAULTS = {
     "enabled": True,
     "levels_min": [float(x) for x in E("LEVELS_MIN", "50,60,70,80").split(",")],
@@ -209,6 +211,7 @@ DEFAULTS = {
     "presence_mac": E("PRESENCE_MAC", "").lower(),      # the street phone's Wi-Fi address (its IP changes); empty = presence check off
     "presence_ip": E("PRESENCE_IP", ""),                # optional extra address to try first
     "presence_every_s": 60,                             # ping the phone this often
+    "street_silent_min": 120,                           # street phone home (answers pings) but no upload for this long: notify (0 = off)
     "battery_warn_pct": 40,                             # street phone: warn at or below this battery % (when not charging)
     "presence_away_min": 8,                             # no ping reply for this long = away
     "health_main_late_min": 30, "health_main_bad_min": 50,       # Connections block: orange / red when the main phone's last step sample is this old (20 min uploads)
@@ -227,9 +230,9 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "walk": {"start": 0.0, "last_step": 0.0},        # Walk button: fast mode runs while steps keep coming
      "pause_start": 0.0, "pause_until": 0.0, "pause_free": False,           # pause bank spent: the sitting clock is frozen between these
      "away_log": [],                                   # [[start, end], ...] of past away periods (a walk in one resets the timer to its end)
-     "batt_told": 0.0, "main_ip": "",
+     "batt_told": 0.0, "street_silent_told": 0.0, "home_since": time.time(), "main_ip": "",
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
-     "goal_t": 0.0, "quiet_seen": 0.0, "stale_told": False, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
+     "goal_t": 0.0, "quiet_seen": 0.0, "stale_told": 0.0, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
 # Pause bank (reward.json): minutes earned by walking beyond the goal (runs) and outside (outings), spent as a real pause.
 RW = {"bank": 0.0, "cs": 0.0, "run": None, "last": None, "celebrate_t": 0.0, "log": [], "outings": [], "best": {"day": "", "level": 0}}
 samples = deque()
@@ -654,6 +657,7 @@ def validate(d):
         num(f"health_{k}_late_min", 1, 1440)
         num(f"health_{k}_bad_min", 1, 2880)
     num("battery_warn_pct", 5, 90)
+    num("street_silent_min", 0, 10080)
     if "presence_mac" in d:
         mac = str(d["presence_mac"]).strip().lower()
         if re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
@@ -776,7 +780,7 @@ def action_buttons(mins):
 
 
 # Messages about the street phone itself (battery, silent) go to their own topic: TOPIC + "-phone".
-PHONE_TYPES = ("battery", "silent")
+PHONE_TYPES = ("battery", "silent", "street_silent")
 # Icon beside each notification (PNG files served by the proxy, sources in pi/ntfy/icons/).
 ICON_BASE = E("NTFY_ICON_BASE", "http://ntfy.lan/icons").rstrip("/")
 ICON_GOOD = ("moved", "snoozed", "snooze_end")
@@ -956,6 +960,7 @@ def resume_home(t):
     RW["outings"] = [o for o in RW["outings"] if o["e"] > t - 2 * 86400][-9:] + [{"s": S["away_start"], "e": t, "done": False}]
     save_reward()
     S["away"], S["away_start"] = False, 0.0
+    S["home_since"] = t
     S["level_sent"] = sum(1 for v in SET["levels_min"] if (t - S["last_move"]) / 60 >= v)   # levels already passed while paused do not sound again
     S["last_alarm_level"] = S["level_sent"]
     save_state()
@@ -1666,7 +1671,7 @@ def add_samples(rows, manual=False):
             samples.append((ts, n))
             while samples and samples[0][0] < ts - SET["move_window_s"]:
                 samples.popleft()
-            S["last_sample"], S["steps"], S["stale_told"] = float(ts), n, False
+            S["last_sample"], S["steps"], S["stale_told"] = float(ts), n, 0.0
         while reports and reports[0][0] < t - KEEP_REPORTS_H * 3600:
             reports.popleft()
         if appended >= 720:
@@ -1886,9 +1891,26 @@ def reward_state(t):
     return out
 
 
+def street_silent_eval(t):
+    """The street phone answers the Pi's pings (home, Wi-Fi on) yet nothing has arrived from it for street_silent_min:
+    its job is being held back (Doze) or Termux was killed. The wait counts from the later of its last upload and its
+    return home (it queues while out), so an outing never triggers this. Not in quiet hours; repeats every repeat_s
+    until an upload arrives. Caller holds the lock."""
+    limit = SET["street_silent_min"] * 60
+    if not limit or not presence_on() or S["away"] or not SET["enabled"] or in_quiet(t):
+        return
+    ref = max(S["street"]["uploaded_at"], S["home_since"])
+    if t - ref < limit or t - S["street_silent_told"] < SET["notif"]["street_silent"]["repeat_s"]:
+        return
+    S["street_silent_told"] = t
+    send("street_silent", hours=round((t - ref) / 3600), battery=S["street"]["battery"] if S["street"]["battery"] is not None else "?")
+    log("street phone home but silent for", round((t - ref) / 3600, 1), "h: warned")
+
+
 def tick():
     t = time.time()
     with lock:
+        street_silent_eval(t)
         if S["pause_start"] and t >= S["pause_until"]:
             end_pause(t, refund=False)
             log("pause from the bank over, sitting", round(sitting_min(t), 1), "min")
@@ -1924,9 +1946,9 @@ def tick():
         if data_age_ref() and t - max(data_age_ref(), S["quiet_seen"]) > SET["stale_min"] * 60:
             S["last_move"] = t
             S["level_sent"] = 0
-            if not S["stale_told"]:
-                S["stale_told"] = True
-                send("silent")
+            if t - S["stale_told"] >= SET["notif"]["silent"]["repeat_s"]:       # again every repeat_s (30 min) until data returns
+                S["stale_told"] = t
+                send("silent", gap=round((t - data_age_ref()) / 60))
             return
         mins = (t - S["last_move"]) / 60
         if mins > day(t)["longest_min"]:

@@ -562,6 +562,7 @@
         <label class="f">Ping every (s)<input type="number" id="s_presence_every_s" min="10" max="300"></label>
         <label class="f">Away after no sign for (min)<input type="number" id="s_presence_away_min" min="1" max="240"></label>
         <label class="f">Street phone battery warning (%)<input type="number" id="s_battery_warn_pct" min="5" max="90"></label>
+        <label class="f">Street phone silent while home after (min, 0 = off)<input type="number" id="s_street_silent_min" min="0" max="10080"></label>
       </div>
       <p class="hint" style="margin-top:14px"><b>Connections block.</b> A device turns orange when its last data is older than the first number and red (pulsing) when older than the second, in minutes. Main phone: last step sample. Watch: newest minute it handed over. Street phone: last ping answer. During the night battery experiment the main phone and the watch get at least 65 / 130 min, because the experiment switches them off for an hour at a time.</p>
       <div class="form" style="margin-top:8px">
@@ -669,7 +670,7 @@ const MODES = { watching: 'watching', away: 'away · paused', snoozed: 'reminder
 const NOTIF_META = [
   ['level1', 'Level 1 · light', true], ['level2', 'Level 2 · mid', true], ['level3', 'Level 3 · high', true], ['level4', 'Level 4 · constant', true],
   ['giveup', 'Quiet reminder after the loud phase', 'repeat'], ['moved', 'Moved enough (timer reset)', false], ['snoozed', 'Snoozed (confirmation)', false],
-  ['snooze_end', 'Snooze ended', false], ['silent', 'Phone silent', false], ['battery', 'Street phone battery low', 'repeat']];
+  ['snooze_end', 'Snooze ended', false], ['silent', 'Phone silent', false], ['street_silent', 'Street phone home but silent', 'repeat'], ['battery', 'Street phone battery low', 'repeat']];
 const PRIOS = [[1, '1 · min (hidden)'], [2, '2 · low (silent)'], [3, '3 · default (sound)'], [4, '4 · high (+ vibration)'], [5, '5 · max (loudest)']];
 function field(label, input, cls) { const l = document.createElement('label'); l.className = 'f' + (cls ? ' ' + cls : ''); l.appendChild(document.createTextNode(label)); l.appendChild(input); return l; }
 function inp(type, id, attrs) { const i = document.createElement('input'); i.type = type; i.id = id; Object.entries(attrs || {}).forEach(([k, v]) => i.setAttribute(k, v)); return i; }
@@ -710,7 +711,7 @@ function fillForm(s) {
   $('s_move_steps').value = s.move_steps;
   $('s_move_window_min').value = Math.round(s.move_window_s / 60); $('s_stale_min').value = s.stale_min;
   $('s_presence_enabled').checked = s.presence_enabled; $('s_presence_name').value = s.presence_name; $('s_presence_mac').value = s.presence_mac; $('s_presence_ip').value = s.presence_ip;
-  $('s_presence_every_s').value = s.presence_every_s; $('s_presence_away_min').value = s.presence_away_min; $('s_battery_warn_pct').value = s.battery_warn_pct;
+  $('s_presence_every_s').value = s.presence_every_s; $('s_presence_away_min').value = s.presence_away_min; $('s_battery_warn_pct').value = s.battery_warn_pct; $('s_street_silent_min').value = s.street_silent_min;
   for (const k of ['main', 'watch', 'street']) for (const w of ['late', 'bad']) $('s_health_' + k + '_' + w + '_min').value = s['health_' + k + '_' + w + '_min'];
   $('s_phone_alarm').checked = s.phone_alarm; $('s_alarm_package').value = s.alarm_package; $('s_alarm_ring_s').value = s.alarm_ring_s; $('s_loud_limit_min').value = s.loud_limit_min; $('s_backoff_max_s').value = s.backoff_max_s; $('s_notif_backoff_max_s').value = s.notif_backoff_max_s;
   for (let i = 0; i < 4; i++) { const o = s.snooze_opts[i]; $('o' + i + 'm').value = o ? o[0] : ''; $('o' + i + 'b').value = o ? o[1] : ''; }
@@ -745,7 +746,7 @@ function readForm() {
     move_steps: Number($('s_move_steps').value),
     move_window_s: Number($('s_move_window_min').value) * 60, stale_min: Number($('s_stale_min').value),
     presence_enabled: $('s_presence_enabled').checked, presence_name: $('s_presence_name').value, presence_mac: $('s_presence_mac').value,
-    presence_ip: $('s_presence_ip').value, presence_every_s: Number($('s_presence_every_s').value), presence_away_min: Number($('s_presence_away_min').value), battery_warn_pct: Number($('s_battery_warn_pct').value),
+    presence_ip: $('s_presence_ip').value, presence_every_s: Number($('s_presence_every_s').value), presence_away_min: Number($('s_presence_away_min').value), battery_warn_pct: Number($('s_battery_warn_pct').value), street_silent_min: Number($('s_street_silent_min').value),
     health_main_late_min: Number($('s_health_main_late_min').value), health_main_bad_min: Number($('s_health_main_bad_min').value), health_watch_late_min: Number($('s_health_watch_late_min').value), health_watch_bad_min: Number($('s_health_watch_bad_min').value), health_street_late_min: Number($('s_health_street_late_min').value), health_street_bad_min: Number($('s_health_street_bad_min').value),
     phone_alarm: $('s_phone_alarm').checked, alarm_package: $('s_alarm_package').value, alarm_ring_s: Number($('s_alarm_ring_s').value), loud_limit_min: Number($('s_loud_limit_min').value), backoff_max_s: Number($('s_backoff_max_s').value), notif_backoff_max_s: Number($('s_notif_backoff_max_s').value), snooze_opts: opts,
     walk_snooze_min: Number($('s_walk_snooze_min').value), walk_upload_s: Number($('s_walk_upload_s').value), walk_sync_s: Number($('s_walk_sync_s').value),

@@ -56,13 +56,13 @@ get_temp_color() {
     local C_OK_FG="\e[32m"        # Green
     local C_OK_BG="\e[42;30m"     # Green BG, Black Text
 
-    if [ "$int_temp" -ge 90 ]; then
+    if [ "$int_temp" -ge 85 ]; then
         apply_style "${temp}°C" "$C_CRIT_FG" "$C_CRIT_BG"
     elif [ "$int_temp" -ge 80 ]; then
         apply_style "${temp}°C" "$C_HIGH_FG" "$C_HIGH_BG"
     elif [ "$int_temp" -ge 70 ]; then
         apply_style "${temp}°C" "$C_WARN_FG" "$C_WARN_BG"
-    elif [ "$int_temp" -ge 55 ]; then
+    elif [ "$int_temp" -ge 60 ]; then
         apply_style "${temp}°C" "$C_MID_FG" "$C_MID_BG"
     else
         apply_style "${temp}°C" "$C_OK_FG" "$C_OK_BG"
