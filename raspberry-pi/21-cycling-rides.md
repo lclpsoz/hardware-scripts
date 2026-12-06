@@ -24,7 +24,11 @@ Example: a 16.07 km ride in 56 min at 17 km/h and 146 bpm average gives 6,829 st
 
 ## The rides page
 
-Rides on the left (newest first, with Upload on top), the chosen ride on the right: distance, moving time, average speed, heart rate and steps, then steps a minute, speed and heart rate on one time axis (point at them to read a minute). The conversion numbers are in Settings → Cycling (`steps.lan/settings#cycling`). Rides uploaded before 2026-12-06 evening have no per-minute speed or heart rate stored; send the file again to see them.
+Rides on the left (newest first, with Upload on top), the chosen ride on the right: distance, moving time, average speed, heart rate and steps, then steps a minute, speed and heart rate on one time axis (point at them to read a minute). The heart-rate chart runs from the ride's lowest to its highest heart rate (not from 0, and it says so), with coloured bands for zones 1–5: 50, 60, 70, 80 and 90 % of the reserve between the resting and maximum heart rate in Settings.
+
+Below, **All data from the file**: elapsed and moving time, average and max speed, calories, climb, temperature and pauses (from the file's summary where it has one, else worked out from the points), time in each heart-rate zone, and every channel the file has at full resolution (speed, heart rate, altitude, temperature, distance) on one time axis. Point at it to read every value at that instant; drag across a part to zoom in, double-click or "Zoom out" to go back. Grey bands are pauses. The Pi keeps these points in `data/rides/<id>.json` (about 18 KB for an hour at the iGPSport's 6-second recording); rides uploaded before 2026-12-06 evening need sending once more to get them.
+
+The conversion numbers are in Settings → Cycling (`steps.lan/settings#cycling`). Rides uploaded before 2026-12-06 evening have no per-minute speed or heart rate stored; send the file again to see them.
 
 The bike circle on the steps page shows the time since the last ride **ended** as a draining ring: right after the ride the teal ring is full, and it empties like a clock over 24 hours; after that the circle is grey. Its tooltip says how long ago, the distance and the steps. The steps page keeps the cycling counters (the "Cycling" bar in today's sources, the ride in the chart tooltips).
 
@@ -48,7 +52,7 @@ A ride is identified by its start, end and distance. Sending it again replaces i
 
 | Piece | What |
 | --- | --- |
-| `pi/steps/ride.py` | parser (FIT, TCX, GPX) and converter, stdlib only; `python3 -I ride.py file.fit` prints a summary |
+| `pi/steps/ride.py` | parser (FIT, TCX, GPX; XML read piece by piece to stay within the container's 48 MB), converter, and `details()` for the full-resolution view; stdlib only; `python3 -I ride.py file.fit` prints a summary |
 | `pi/steps/steps.py` | fourth source in `mins` (`[main, street, watch, ride]`), `POST /api/ride`, `GET /api/rides`, `GET /api/ride?id=` (with per-minute speed and heart rate), `POST /api/ride/delete?id=`, `rides.json`, `last_ride` in the state, six settings |
 | `pi/steps/rides.html` | the rides page, `/rides` |
 | `pi/steps/ui.html` | the bike circle, a "Cycling" bar in today's sources, ride in the chart tooltip |

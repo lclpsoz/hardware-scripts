@@ -34,7 +34,8 @@ Endpoints (token in header X-Token or ?t=):
   POST /api/ride              a cycling activity file (FIT, TCX or GPX) as the raw body, up to 4 MB: converted to steps per minute
                               (distance, time and heart rate, see ride.py) and added as the "ride" source; the same ride sent
                               again replaces its earlier steps. GET /api/rides lists them, GET /api/ride?id=... gives one whole
-                              (per-minute steps, speed and heart rate), POST /api/ride/delete?id=... removes one. The page: /rides.
+                              (per-minute steps, speed and heart rate, and hr_zones), GET /api/ride/points?id=... every point of the file and its summary,
+                              POST /api/ride/delete?id=... removes one. The page: /rides.
                               /settings: the main page in settings mode
   POST /walk                  the Walk button: snooze for at least walk_snooze_min (it grows while you keep walking) and run fast mode until walk_idle_s without a step (but at least walk_wait_s after the press)
   POST /snooze?min=15         mute reminders for one of the snooze lengths offered right now
@@ -1504,6 +1505,16 @@ def add_watch(rows, through, t, syncs=None, study=None):
 
 RIDE_MAX_AGE_D = 60          # rides older than this are refused, and forgotten from the list after it
 RIDE_KEEP = 100
+RIDE_DIR = os.path.join(DATA, "rides")   # <id>.json: every point and the summary of a ride (ride.details), for the rides page
+
+
+def ride_file(rid):
+    return os.path.join(RIDE_DIR, rid + ".json") if re.fullmatch(r"[0-9a-f]{12}", rid or "") else None
+
+
+def hr_zones():
+    """Lower bounds of heart-rate zones 1-5: 50, 60, 70, 80 and 90 % of the reserve between resting and maximum."""
+    return [round(SET["hr_rest"] + p * (SET["hr_max"] - SET["hr_rest"])) for p in (.5, .6, .7, .8, .9)]
 
 
 def ride_forget(rec):
@@ -1539,11 +1550,26 @@ def add_ride(raw, t):
     old = next((x for x in rides if x["id"] == r["id"]), None)
     if old:
         ride_forget(old)
+    det = r.pop("_details")
+    try:
+        os.makedirs(RIDE_DIR, exist_ok=True)
+        with open(ride_file(r["id"]) + ".tmp", "w") as f:
+            json.dump(det, f, separators=(",", ":"))
+        os.replace(ride_file(r["id"]) + ".tmp", ride_file(r["id"]))
+    except OSError as e:
+        log("ride details not saved:", e)
     r["added"] = sum(put_minute(m, 3, n) for m, n in r["mins"])
     r["replaced"] = bool(old)
     r["up"] = int(t)
     rides[:] = sorted([x for x in rides if x["id"] != r["id"]] + [r], key=lambda x: x["start"])
-    rides[:] = [x for x in rides if x["start"] >= t - RIDE_MAX_AGE_D * 86400][-RIDE_KEEP:]
+    keep = [x for x in rides if x["start"] >= t - RIDE_MAX_AGE_D * 86400][-RIDE_KEEP:]
+    for x in rides:
+        if x not in keep:
+            try:
+                os.remove(ride_file(x["id"]))
+            except OSError:
+                pass
+    rides[:] = keep
     write_json("rides.json", rides)
     scan_walk(t)
     flush_stats()
@@ -1564,6 +1590,10 @@ def del_ride(rid):
         return False
     ride_forget(rec)
     rides.remove(rec)
+    try:
+        os.remove(ride_file(rid))
+    except OSError:
+        pass
     write_json("rides.json", rides)
     flush_stats()
     log("ride", rid, "deleted:", rec["steps"], "steps taken out")
@@ -2790,7 +2820,16 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/ride" and self.command == "GET":     # one ride whole: minutes and per-minute speed and heart rate
                 with lock:
                     rec = next((x for x in rides if x["id"] == (q.get("id") or [""])[0]), None)
-                    return self.reply(200, rec) if rec else self.reply(404, {"error": "no such ride"})
+                    if not rec:
+                        return self.reply(404, {"error": "no such ride"})
+                    return self.reply(200, dict(rec, hr_zones=hr_zones(), has_points=os.path.exists(ride_file(rec["id"]))))
+            if u.path == "/api/ride/points":       # every point of a ride and its summary, as stored at upload
+                path = ride_file((q.get("id") or [""])[0])
+                try:
+                    with open(path, "rb") as f:
+                        return self.reply(200, f.read())
+                except (OSError, TypeError):
+                    return self.reply(404, {"error": "no points for this ride: send its file again"})
             if u.path == "/api/rides":
                 with lock:
                     return self.reply(200, {"now": int(time.time()), "rides": [{k: v for k, v in x.items() if k not in ("mins", "detail")} for x in reversed(rides)]})

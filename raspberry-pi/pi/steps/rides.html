@@ -8,11 +8,14 @@
 <style>
   :root {
     --bg: #f6f6f4; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e2dc;
-    --accent: #c2185b; --ok: #2e7d32; --bad: #c62828; --ride: #00897b; --ridebg: #e0f2f1; --hr: #c62828;
+    --accent: #c2185b; --ok: #2e7d32; --bad: #c62828; --ride: #00897b; --ridebg: #e0f2f1; --hr: #c62828; --alt: #6d4c41; --tmp: #7b1fa2; --pause: rgba(120,120,112,.18);
+    --z0: rgba(120,120,112,.06); --z1: rgba(0,137,123,.10); --z2: rgba(0,137,123,.24); --z3: rgba(255,179,0,.20); --z4: rgba(239,108,0,.22); --z5: rgba(198,40,40,.22);
+    --zb0: #d6d6d0; --zb1: #b2dfdb; --zb2: #4db6ac; --zb3: #ffb74d; --zb4: #ef6c00; --zb5: #c62828;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #151514; --card: #1f1f1d; --text: #ecece8; --muted: #a3a39c; --line: #33332f;
-            --accent: #f06292; --ok: #66bb6a; --bad: #ef5350; --ride: #4db6ac; --ridebg: #1a3330; --hr: #ef5350; }
+            --accent: #f06292; --ok: #66bb6a; --bad: #ef5350; --ride: #4db6ac; --ridebg: #1a3330; --hr: #ef5350; --alt: #bcaaa4; --tmp: #ce93d8; --pause: rgba(200,200,190,.14);
+            --zb0: #4a4a45; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -47,8 +50,24 @@
   .ch { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin: 8px 0 2px; }
   .charts svg { display: block; width: 100%; }
   .axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 4px; }
-  #cursor { position: absolute; top: 0; bottom: 18px; width: 1px; background: var(--text); opacity: .5; pointer-events: none; display: none; }
-  #readout { min-height: 1.4em; font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 8px; }
+  .cursor { position: absolute; top: 0; bottom: 18px; width: 1px; background: var(--text); opacity: .5; pointer-events: none; display: none; }
+  .readout { min-height: 1.4em; font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 8px; }
+  .readout.pill { display: inline-block; margin: 6px 0 2px; padding: 3px 9px; border-radius: 6px; background: var(--ridebg); color: var(--text); }
+  .prow { display: flex; gap: 6px; }
+  .prow svg { flex: 1; min-width: 0; }
+  .gut { flex: 0 0 64px; position: relative; font-size: 11px; color: var(--muted); }
+  .zl { position: absolute; left: 0; white-space: nowrap; }
+  .charts .axis { padding-right: 70px; }
+  .deepc { user-select: none; touch-action: pan-y; cursor: crosshair; }
+  .selband { position: absolute; top: 0; bottom: 18px; background: var(--ride); opacity: .15; pointer-events: none; display: none; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin: 12px 0; }
+  .facts div { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; padding: 7px 10px; }
+  .facts span { font-size: 12px; color: var(--muted); }
+  .facts b { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .zones { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .zbar { display: flex; height: 16px; border-radius: 4px; overflow: hidden; }
+  .zbar i { display: block; height: 100%; }
+  .zlab { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; font-variant-numeric: tabular-nums; }
   .form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px 14px; margin-top: 10px; }
   label.f { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
   input[type=number] { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
@@ -70,6 +89,7 @@
       </div>
       <div class="card detail" id="detail"><p class="hint">No rides yet. Upload one on the left.</p></div>
     </div>
+    <div class="card hidden" id="deep" style="margin-top:14px"></div>
 
     <p class="hint" style="margin-top:18px">How rides become steps, and your heart-rate numbers: <a href="/settings#cycling">Settings → Cycling</a>.</p>
   </div>
@@ -116,13 +136,49 @@ async function pick(id) {
   try { cur = await api('/api/ride?id=' + id); drawDetail(cur); } catch (e) { if (e.message !== 'token') $('detail').textContent = 'Cannot load the ride: ' + e.message; }
 }
 
-function chart(parent, label, right, h, draw) {
+// One chart row: header (label left, note right), the plot, and a 64-px gutter on the right for zone labels. Every row
+// has the gutter, so all plots share the same x scale and one crosshair lines up across them.
+const GUT = 70;
+function plotRow(parent, label, right, H) {
   const head = document.createElement('div'); head.className = 'ch';
-  const a = document.createElement('span'); a.textContent = label; const b = document.createElement('span'); b.textContent = right;
+  const a = document.createElement('span'); a.textContent = label; const b = document.createElement('span'); b.textContent = right || '';
   head.append(a, b); parent.appendChild(head);
-  const svg = el('svg', { viewBox: '0 0 600 ' + h, preserveAspectRatio: 'none', height: h, role: 'img', 'aria-label': label }, parent);
-  el('line', { x1: 0, x2: 600, y1: h - .5, y2: h - .5, stroke: 'var(--line)', 'vector-effect': 'non-scaling-stroke' }, svg);
-  draw(svg);
+  const row = document.createElement('div'); row.className = 'prow'; parent.appendChild(row);
+  const svg = el('svg', { viewBox: '0 0 600 ' + H, preserveAspectRatio: 'none', height: H, role: 'img', 'aria-label': label }, row);
+  const gut = document.createElement('div'); gut.className = 'gut'; gut.style.height = H + 'px'; row.appendChild(gut);
+  el('line', { x1: 0, x2: 600, y1: H - .5, y2: H - .5, stroke: 'var(--line)', 'vector-effect': 'non-scaling-stroke' }, svg);
+  return { svg, gut };
+}
+// Heart-rate zone bands between lo and hi (the axis runs from the ride's minimum to its maximum, not from 0)
+function zoneBands(svg, gut, zones, lo, hi, H) {
+  const b = [-1e9, ...zones, 1e9], Y = v => H - (v - lo) / (hi - lo) * H;
+  for (let i = 0; i < 6; i++) {
+    const a = Math.max(b[i], lo), c = Math.min(b[i + 1], hi);
+    if (c <= a) continue;
+    el('rect', { x: 0, width: 600, y: Y(c), height: Y(a) - Y(c), fill: 'var(--z' + i + ')' }, svg);
+    if (Y(a) - Y(c) >= 11) {
+      const s = document.createElement('span'); s.className = 'zl';
+      s.textContent = i ? 'Z' + i + ' ' + b[i] + (i < 5 ? '–' + b[i + 1] : '+') : 'under ' + b[1];
+      s.style.top = ((Y(a) + Y(c)) / 2 - 7) + 'px'; gut.appendChild(s);
+    }
+  }
+}
+function linePath(pts, X, H, lo, hi, gap) {
+  let d = '', pen = false, prev = null;
+  pts.forEach(([t, v]) => {
+    if (v == null || (prev != null && t - prev > gap)) pen = false;
+    if (v != null) { d += (pen ? 'L' : 'M') + X(t).toFixed(1) + ' ' + (H - 2 - (v - lo) / (hi - lo || 1) * (H - 4)).toFixed(1); pen = true; }
+    prev = t;
+  });
+  return d;
+}
+const lineAttrs = (d, color, w) => ({ d, fill: 'none', stroke: color, 'stroke-width': w || 1.8, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' });
+const hms = t => { const d = new Date(t * 1000); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(x => String(x).padStart(2, '0')).join(':'); };
+const dur = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+// pointer position as a share of the plot width (the rows' plots all span the same width)
+function plotFrac(wrap, e) {
+  const svg = wrap.querySelector('svg'), rc = svg.getBoundingClientRect();
+  return Math.min(1, Math.max(0, (e.clientX - rc.left) / rc.width));
 }
 
 function drawDetail(r) {
@@ -149,39 +205,140 @@ function drawDetail(r) {
   const wrap = document.createElement('div'); wrap.className = 'charts'; box.appendChild(wrap);
   const steps = new Map(r.mins.map(([m, n]) => [m, n])), det = r.detail || [];
   const smax = Math.max(60, ...r.mins.map(x => x[1]));
-  chart(wrap, 'Steps a minute', 'up to ' + smax, 70, svg => {
-    r.mins.forEach(([m, n]) => el('rect', { x: X(m) + .4, y: 70 - n / smax * 66, width: Math.max(.8, bw - .8), height: n / smax * 66, fill: 'var(--ride)', rx: .8 }, svg));
-  });
+  const sr = plotRow(wrap, 'Steps a minute', 'up to ' + smax, 70);
+  r.mins.forEach(([m, n]) => el('rect', { x: X(m) + .4, y: 70 - n / smax * 66, width: Math.max(.8, bw - .8), height: n / smax * 66, fill: 'var(--ride)', rx: .8 }, sr.svg));
   if (det.length) {
-    const line = (svg, key, H, max, color) => {
-      let d = '', pen = false, prev = null;
-      det.forEach(x => {
-        const v = x[key];
-        if (v == null || (prev != null && x[0] - prev > 60)) pen = false;
-        if (v != null) { d += (pen ? 'L' : 'M') + (X(x[0]) + bw / 2).toFixed(1) + ' ' + (H - 2 - v / max * (H - 6)).toFixed(1); pen = true; }
-        prev = x[0];
-      });
-      el('path', { d, fill: 'none', stroke: color, 'stroke-width': 1.8, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }, svg);
-    };
-    const vmax = Math.max(10, ...det.map(x => x[1])), hrs = det.map(x => x[2]).filter(v => v), hmax = hrs.length ? Math.max(...hrs) : 0;
-    chart(wrap, 'Speed (km/h)', 'up to ' + Math.round(vmax), 56, svg => line(svg, 1, 56, vmax * 1.05, 'var(--text)'));
-    if (hmax) chart(wrap, 'Heart rate (bpm)', 'up to ' + hmax, 56, svg => line(svg, 2, 56, hmax * 1.05, 'var(--hr)'));
+    const mid = m => X(m) + bw / 2, Xm = t => mid(t);
+    const vmax = Math.max(10, ...det.map(x => x[1])), hrs = det.map(x => x[2]).filter(v => v);
+    const vr = plotRow(wrap, 'Speed (km/h)', '0 – ' + Math.round(vmax), 56);
+    el('path', lineAttrs(linePath(det.map(x => [x[0], x[1]]), Xm, 56, 0, vmax * 1.05, 60), 'var(--text)'), vr.svg);
+    if (hrs.length) {
+      const lo = Math.min(...hrs), hi = Math.max(...hrs), z = r.hr_zones || [];
+      const hr = plotRow(wrap, 'Heart rate (bpm) · ' + lo + '–' + hi + ', not from 0', z.length ? 'zones from Settings' : '', 76);
+      if (z.length) zoneBands(hr.svg, hr.gut, z, lo - 1, hi + 1, 76);
+      el('path', lineAttrs(linePath(det.map(x => [x[0], x[2]]), Xm, 76, lo - 1, hi + 1, 60), 'var(--hr)'), hr.svg);
+    }
   } else {
     const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Uploaded before speed and heart rate were kept: send the file again to see them.'; wrap.appendChild(p);
   }
   const ax = document.createElement('div'); ax.className = 'axis';
   [t0, t0 + span / 2, t1].forEach(t => { const s = document.createElement('span'); s.textContent = hhmm(t); ax.appendChild(s); });
   wrap.appendChild(ax);
-  const cursor = document.createElement('div'); cursor.id = 'cursor'; wrap.appendChild(cursor);
-  const out = document.createElement('div'); out.id = 'readout'; out.className = 'hint'; out.textContent = 'Point at the charts to read a minute.'; box.appendChild(out);
+  const cursor = document.createElement('div'); cursor.className = 'cursor'; wrap.appendChild(cursor);
+  const out = document.createElement('div'); out.className = 'hint readout'; out.textContent = 'Point at the charts to read a minute.'; box.appendChild(out);
   const byMin = new Map(det.map(x => [x[0], x]));
   wrap.onpointermove = e => {
-    const rc = wrap.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - rc.left) / rc.width));
-    const m = t0 + Math.min(span - 60, Math.floor(f * span / 60) * 60), x = byMin.get(m);
-    cursor.style.display = 'block'; cursor.style.left = ((m - t0 + 30) / span * 100) + '%';
+    const f = plotFrac(wrap, e), m = t0 + Math.min(span - 60, Math.floor(f * span / 60) * 60), x = byMin.get(m);
+    cursor.style.display = 'block'; cursor.style.left = 'calc((100% - ' + GUT + 'px) * ' + ((m - t0 + 30) / span) + ')';
     out.textContent = hhmm(m) + ' · ' + (steps.get(m) || 0) + ' steps' + (x ? ' · ' + x[1] + ' km/h' + (x[2] ? ' · ' + x[2] + ' bpm' : '') : ' · not recording');
   };
   wrap.onpointerleave = () => { cursor.style.display = 'none'; };
+  loadDeep(r);
+}
+
+// ---------- everything in the file: every point of every channel ----------
+let deep = null;   // {r, d, x0, x1}: the ride, its points and the zoomed range (seconds since the first point)
+async function loadDeep(r) {
+  const box = $('deep'); box.classList.remove('hidden'); box.textContent = '';
+  if (!r.has_points) {
+    const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'All data from the file: uploaded before files were kept. Send the file again to see every point.'; box.appendChild(p);
+    deep = null; return;
+  }
+  try {
+    const d = await api('/api/ride/points?id=' + r.id);
+    const T = d.cols.t;
+    deep = { r, d, x0: 0, x1: T[T.length - 1] || 1 };
+    drawDeep();
+  } catch (e) { if (e.message !== 'token') box.textContent = 'Cannot load the points: ' + e.message; }
+}
+
+function zoneTimes(d, zones) {
+  const T = d.cols.t, H = d.cols.hr, out = [0, 0, 0, 0, 0, 0];
+  if (!H) return null;
+  const inPause = t => d.pauses.some(([a, b]) => t >= a && t < b);
+  for (let i = 1; i < T.length; i++) {
+    const dt = T[i] - T[i - 1], h = H[i - 1];
+    if (h == null || dt <= 0 || dt > 30 || inPause(T[i - 1])) continue;
+    let z = 0; while (z < 5 && h >= zones[z]) z++;
+    out[z] += dt;
+  }
+  return out;
+}
+
+function drawDeep() {
+  const { r, d, x0, x1 } = deep, box = $('deep'), C = d.cols, T = C.t, sm = d.summary, t0 = d.t0;
+  box.textContent = '';
+  const head = document.createElement('div'); head.style.cssText = 'display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap';
+  const h = document.createElement('b'); h.style.fontSize = '17px'; h.textContent = 'All data from the file';
+  const n = document.createElement('span'); n.className = 'hint'; n.style.margin = '0';
+  n.textContent = T.length.toLocaleString() + ' points, about every ' + Math.max(1, Math.round((T[T.length - 1] || 0) / Math.max(1, T.length - 1))) + ' s';
+  head.append(h, n); box.appendChild(head);
+
+  const facts = [['Elapsed', dur(sm.elapsed_s)], ['Moving', dur(sm.timer_s || sm.moving_s)], ['Average speed', (sm.dist_m / 1000 / ((sm.timer_s || sm.moving_s) / 3600)).toFixed(1) + ' km/h'],
+    ['Max speed', sm.max_kmh != null ? sm.max_kmh + ' km/h' : null], ['Calories', sm.calories ? sm.calories + ' kcal' : null],
+    ['Climb', sm.ascent_m != null ? '↑' + sm.ascent_m + ' m ↓' + sm.descent_m + ' m' : null],
+    ['Temperature', sm.tmp_min != null ? (sm.tmp_min === sm.tmp_max ? sm.tmp_min : sm.tmp_min + '–' + sm.tmp_max) + ' °C' : null],
+    ['Pauses', d.pauses.length ? d.pauses.length + ' · ' + dur(d.pauses.reduce((a, [p, q]) => a + q - p, 0)) : 'none']].filter(x => x[1] != null);
+  const fg = document.createElement('div'); fg.className = 'facts';
+  facts.forEach(([k, v]) => { const c = document.createElement('div'), s = document.createElement('span'), b = document.createElement('b'); s.textContent = k; b.textContent = v; c.append(s, b); fg.appendChild(c); });
+  box.appendChild(fg);
+
+  const zt = zoneTimes(d, r.hr_zones || []);
+  if (zt && zt.some(x => x)) {
+    const tot = zt.reduce((a, b) => a + b, 0), zb = document.createElement('div'); zb.className = 'zones';
+    const cap = document.createElement('span'); cap.className = 'hint'; cap.style.margin = '0'; cap.textContent = 'Time in heart-rate zones (zones from your resting and maximum heart rate in Settings)';
+    const bar = document.createElement('div'); bar.className = 'zbar';
+    const lab = document.createElement('div'); lab.className = 'zlab';
+    zt.forEach((v, i) => {
+      if (!v) return;
+      const s = document.createElement('i'); s.style.width = (v / tot * 100) + '%'; s.style.background = 'var(--zb' + i + ')'; s.title = (i ? 'Zone ' + i : 'Under zone 1') + ': ' + dur(v); bar.appendChild(s);
+      const l = document.createElement('span'); l.textContent = (i ? 'Z' + i : 'under Z1') + ' ' + dur(v); lab.appendChild(l);
+    });
+    zb.append(cap, bar, lab); box.appendChild(zb);
+  }
+
+  const wrap = document.createElement('div'); wrap.className = 'charts deepc'; box.appendChild(wrap);
+  const out = document.createElement('div'); out.className = 'readout pill'; out.textContent = 'Point at the charts to read every value; drag across a part to zoom in, double-click to zoom out.';
+  wrap.appendChild(out);
+  const X = t => (t - x0) / (x1 - x0) * 600, vis = i => T[i] >= x0 - 60 && T[i] <= x1 + 60;
+  const idx = []; for (let i = 0; i < T.length; i++) if (vis(i)) idx.push(i);
+  const series = k => idx.map(i => [T[i], C[k][i]]);
+  const range = k => { const v = idx.map(i => C[k][i]).filter(x => x != null); return v.length ? [Math.min(...v), Math.max(...v)] : null; };
+  const pauseRects = (svg, H) => d.pauses.forEach(([a, b]) => { if (b > x0 && a < x1) el('rect', { x: X(Math.max(a, x0)), width: Math.max(.6, X(Math.min(b, x1)) - X(Math.max(a, x0))), y: 0, height: H, fill: 'var(--pause)' }, svg); });
+  const rows = [];
+  if (C.v) { const g = range('v'), hi = Math.max(10, g ? g[1] : 10); const p = plotRow(wrap, 'Speed (km/h)', '0 – ' + Math.round(hi), 70); pauseRects(p.svg, 70); el('path', lineAttrs(linePath(series('v'), X, 70, 0, hi * 1.05, 30), 'var(--text)', 1.3), p.svg); rows.push(p); }
+  if (C.hr) { const g = range('hr'); if (g) { const p = plotRow(wrap, 'Heart rate (bpm) · ' + g[0] + '–' + g[1] + ', not from 0', 'zones from Settings', 90); zoneBands(p.svg, p.gut, r.hr_zones || [], g[0] - 1, g[1] + 1, 90); pauseRects(p.svg, 90); el('path', lineAttrs(linePath(series('hr'), X, 90, g[0] - 1, g[1] + 1, 30), 'var(--hr)', 1.3), p.svg); rows.push(p); } }
+  if (C.alt) { const g = range('alt'); if (g) { const p = plotRow(wrap, 'Altitude (m) · ' + Math.round(g[0]) + '–' + Math.round(g[1]), sm.ascent_m != null ? '↑' + sm.ascent_m + ' ↓' + sm.descent_m + ' m' : '', 56); pauseRects(p.svg, 56); el('path', lineAttrs(linePath(series('alt'), X, 56, g[0] - .5, g[1] + .5, 30), 'var(--alt)', 1.3), p.svg); rows.push(p); } }
+  if (C.tmp) { const g = range('tmp'); if (g) { const p = plotRow(wrap, 'Temperature (°C) · ' + g[0] + '–' + g[1], '', 40); pauseRects(p.svg, 40); el('path', lineAttrs(linePath(series('tmp'), X, 40, g[0] - .5, g[1] + .5, 30), 'var(--tmp)', 1.3), p.svg); rows.push(p); } }
+  if (C.d) { const p = plotRow(wrap, 'Distance (km)', km(sm.dist_m), 40); el('path', lineAttrs(linePath(series('d'), X, 40, 0, Math.max(1, sm.dist_m), 30), 'var(--ride)', 1.3), p.svg); rows.push(p); }
+  const ax = document.createElement('div'); ax.className = 'axis';
+  [x0, (x0 + x1) / 2, x1].forEach(t => { const s = document.createElement('span'); s.textContent = hms(t0 + t); ax.appendChild(s); });
+  wrap.appendChild(ax);
+  if (x0 > 0 || x1 < T[T.length - 1]) {
+    const z = document.createElement('button'); z.textContent = 'Zoom out'; z.style.marginTop = '8px'; z.onclick = () => { deep.x0 = 0; deep.x1 = T[T.length - 1]; drawDeep(); }; box.appendChild(z);
+  }
+  const cursor = document.createElement('div'); cursor.className = 'cursor'; wrap.appendChild(cursor);
+  const selb = document.createElement('div'); selb.className = 'selband'; wrap.appendChild(selb);
+  const near = t => { let lo = 0, hi = T.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m; else hi = m; } return Math.abs(T[lo] - t) <= Math.abs(T[hi] - t) ? lo : hi; };
+  const tAt = f => x0 + f * (x1 - x0), pos = f => 'calc((100% - ' + GUT + 'px) * ' + f + ')';
+  let drag = null;
+  wrap.onpointerdown = e => { if (e.button === 0 && e.target.closest('svg')) { drag = plotFrac(wrap, e); wrap.setPointerCapture(e.pointerId); } };
+  wrap.onpointermove = e => {
+    const f = plotFrac(wrap, e), i = near(tAt(f)), v = k => C[k] && C[k][i] != null ? C[k][i] : null;
+    cursor.style.display = 'block'; cursor.style.left = pos((T[i] - x0) / (x1 - x0));
+    const paused = d.pauses.some(([a, b]) => T[i] >= a && T[i] < b);
+    out.textContent = [hms(t0 + T[i]), v('d') != null ? (v('d') / 1000).toFixed(2) + ' km' : null, v('v') != null ? v('v') + ' km/h' : null,
+      v('hr') != null ? v('hr') + ' bpm' : null, v('alt') != null ? Math.round(v('alt')) + ' m' : null, v('tmp') != null ? v('tmp') + ' °C' : null, paused ? 'paused' : null].filter(Boolean).join(' · ');
+    if (drag != null) { const a = Math.min(drag, f), b = Math.max(drag, f); selb.style.display = 'block'; selb.style.left = pos(a); selb.style.width = 'calc((100% - ' + GUT + 'px) * ' + (b - a) + ')'; }
+  };
+  wrap.onpointerup = e => {
+    if (drag == null) return;
+    const f = plotFrac(wrap, e), a = Math.min(drag, f), b = Math.max(drag, f); drag = null; selb.style.display = 'none';
+    const rc = wrap.querySelector('svg').getBoundingClientRect();
+    if ((b - a) * rc.width >= 8 && (b - a) * (x1 - x0) >= 20) { deep.x0 = tAt(a); deep.x1 = tAt(b); drawDeep(); }
+  };
+  wrap.onpointerleave = () => { if (drag == null) cursor.style.display = 'none'; };
+  wrap.ondblclick = () => { deep.x0 = 0; deep.x1 = T[T.length - 1]; drawDeep(); };
 }
 
 async function load() {
@@ -189,7 +346,7 @@ async function load() {
   rides = j.rides;
   if (!rides.some(r => r.id === sel)) sel = rides.length ? rides[0].id : '';
   drawList();
-  if (sel) await pick(sel); else $('detail').innerHTML = '<p class="hint">No rides yet. Upload one on the left.</p>';
+  if (sel) await pick(sel); else { $('detail').innerHTML = '<p class="hint">No rides yet. Upload one on the left.</p>'; $('deep').classList.add('hidden'); }
 }
 
 $('file').onchange = async () => {
