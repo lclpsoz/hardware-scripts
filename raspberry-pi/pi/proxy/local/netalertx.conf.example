@@ -1,0 +1,6 @@
+# Copy to local/netalertx.conf on the Pi and put the laptop's LAN address in.
+# NetAlertX runs on the laptop; netalertx.lan in nginx.conf forwards to it.
+# The real file is not committed (see ../.gitignore).
+upstream netalertx_laptop {
+    server LAPTOP_IP:20211;
+}
