@@ -151,13 +151,19 @@ NOTIF_DEFAULTS = {
     # The main phone sends samples but its counter has not moved for main_flat_h while the watch or street phone walked:
     # its step keeper was restarted (rk in the plan) and the counter still did not move.
     "main_flat": {"title": "Main phone counts no steps", "msg": "The main phone counted no steps for {hours} h while the watch or street phone counted {other}. Its step keeper was restarted and it still counts nothing: check Termux on it.", "prio": 3, "repeat_s": 3600},
+    # The main phone's readings show its step keeper alive but without one block of termux-sensor output for an hour (kb=0):
+    # the listener is deaf, and the phone's own restart (after 30 min of that) did not help.
+    "keeper_deaf": {"title": "Main phone step keeper deaf", "msg": "The main phone's step keeper has heard nothing from the step counter for {hours} h, and restarting it did not help. Open Termux on the main phone, or restart the phone.", "prio": 3, "repeat_s": 3600},
     # Gadgetbridge's watchdog opened the app and asked it to connect to the watch, and the watch data stayed old: the link
     # is down in a way the phone cannot fix (Bluetooth off on the main phone, or the watch out of reach). repeat_s = min gap.
     "watch_link": {"title": "Watch not syncing", "msg": "The watch's newest data is {hours} h old and Gadgetbridge could not reconnect to it. Check that Bluetooth is on on the main phone, or tap Connect in Gadgetbridge.", "prio": 3, "repeat_s": 10800},
+    # The watchdog opened Gadgetbridge twice or more in 6 h and its export was still not rewritten: the app itself is stuck
+    # (the connect step only runs once the export works, so watch_link never comes for this).
+    "watch_export": {"title": "Gadgetbridge stuck", "msg": "Gadgetbridge on the main phone stopped saving the watch data ({hours} h old), and opening it {tries} times did not help. Open it on the main phone and check that it runs.", "prio": 3, "repeat_s": 10800},
     "silent": {"title": "Main phone silent", "msg": "No step data from the main phone for {gap} min; reminders paused. It is out of the house, off, or Termux stopped.", "prio": 3, "repeat_s": 1800},
 }
 TAGS = {"level1": "walking", "level2": "warning", "level3": "rotating_light", "level4": "rotating_light",
-        "moved": "tada", "snoozed": "zzz", "snooze_end": "alarm_clock", "giveup": "hourglass_flowing_sand", "silent": "warning", "battery": "battery", "street_silent": "warning", "main_flat": "warning", "watch_link": "warning"}
+        "moved": "tada", "snoozed": "zzz", "snooze_end": "alarm_clock", "giveup": "hourglass_flowing_sand", "silent": "warning", "battery": "battery", "street_silent": "warning", "main_flat": "warning", "keeper_deaf": "warning", "watch_link": "warning", "watch_export": "warning"}
 DEFAULTS = {
     "enabled": True,
     "levels_min": [float(x) for x in E("LEVELS_MIN", "50,60,70,80").split(",")],
@@ -245,7 +251,8 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "away_log": [],                                   # [[start, end], ...] of past away periods (a walk in one resets the timer to its end)
      "main_seen": time.time(), "main_away": False, "main_away_since": 0.0,
      "main_up": 0.0, "flat_ref": 0.0, "flat_n": 0, "keeper_rk": 0,     # main counter last rose; main_flat_eval's window start, count, restart id
-     "batt_told": 0.0, "street_silent_told": 0.0, "watch_link_told": 0.0, "home_since": time.time(), "main_ip": "",
+     "kb_zero_since": 0.0, "kb_last_t": 0.0, "kb_ok_t": 0.0, "keeper_deaf_told": 0.0,   # keeper_blocks: first and last deaf reading, last hearing one
+     "batt_told": 0.0, "street_silent_told": 0.0, "watch_link_told": 0.0, "watch_export_told": 0.0, "home_since": time.time(), "main_ip": "",
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
      "goal_t": 0.0, "quiet_seen": 0.0, "stale_told": 0.0, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
 # Pause bank (reward.json): minutes earned by walking beyond the goal (runs) and outside (outings), spent as a real pause.
@@ -292,7 +299,8 @@ def read_json(name):
         return None
 
 
-TOLD_KEYS = ("stale_told", "street_silent_told", "watch_link_told", "batt_told", "flat_ref", "flat_n", "main_up")   # alarm gaps survive a restart
+TOLD_KEYS = ("stale_told", "street_silent_told", "watch_link_told", "batt_told", "flat_ref", "flat_n", "main_up",
+             "keeper_deaf_told", "kb_zero_since", "kb_last_t", "kb_ok_t", "watch_export_told")   # alarm gaps survive a restart
 
 
 def save_state():
@@ -806,20 +814,23 @@ def action_buttons(mins):
 
 
 # Messages about the street phone itself (battery, silent) go to their own topic: TOPIC + "-phone".
-PHONE_ICONS = {"silent": "steps-main", "main_flat": "steps-main", "street_silent": "steps-street",   # one icon per device
-               "battery": "steps-street-battery", "watch_link": "steps-watch"}
-PHONE_TYPES = ("battery", "silent", "street_silent", "main_flat", "watch_link")
+PHONE_ICONS = {"silent": "steps-main", "main_flat": "steps-main", "keeper_deaf": "steps-main", "street_silent": "steps-street",   # one icon per device
+               "battery": "steps-street-battery", "watch_link": "steps-watch", "watch_export": "steps-watch"}
+PHONE_TYPES = ("battery", "silent", "street_silent", "main_flat", "keeper_deaf", "watch_link", "watch_export")
 # Icon beside each notification (PNG files served by the proxy, sources in pi/ntfy/icons/).
 ICON_BASE = E("NTFY_ICON_BASE", "http://ntfy.lan/icons").rstrip("/")
 ICON_GOOD = ("moved", "snoozed", "snooze_end")
 
 
-def notify(msg, prio=3, title="Move!", tags="walking", mins=None, topic_suffix="", icon="steps-remind"):
-    """Send to ntfy. mins is given for reminders: they get the buttons."""
+def notify(msg, prio=3, title="Move!", tags="walking", mins=None, topic_suffix="", icon="steps-remind", cache=True):
+    """Send to ntfy. mins is given for reminders: they get the buttons. cache=False: ntfy delivers it only to apps
+    connected right now and keeps no copy for later (see uncached)."""
     if not TOPIC:
         log("NO TOPIC, would send:", prio, title, "|", msg)
         return
     h = {"Priority": str(prio), "Title": title, "Tags": tags, "Icon": f"{ICON_BASE}/{icon}.png"}
+    if not cache:
+        h["Cache"] = "no"
     if mins is not None:
         h["Actions"] = action_buttons(mins)
     try:
@@ -827,6 +838,14 @@ def notify(msg, prio=3, title="Move!", tags="walking", mins=None, topic_suffix="
         urllib.request.urlopen(req, timeout=5).read()
     except Exception as e:  # ntfy down: log and carry on
         log("ntfy failed:", e)
+
+
+def uncached(typ, n):
+    """Alerts that repeat while their cause lasts go out without ntfy's cache: a phone out of reach got the whole backlog
+    at once when it was back (12-05, 3.5 h out: 13 "MOVE NOW", 2 "Still sitting" and 6 "silent" together). A phone that
+    is home gets them at once anyway (the app keeps a connection, instant delivery). "silent" is useful only then: it
+    goes to the phone that is silent. Sitting levels sent once (repeat 0) keep the cache."""
+    return typ in ("silent", "giveup") or (typ.startswith("level") and n.get("repeat_s", 0) > 0)
 
 
 class _Fmt(dict):
@@ -847,7 +866,8 @@ def send(typ, **ctx):
         msg, title = n["msg"], n["title"]
     notify(msg, n["prio"], title, TAGS.get(typ, "walking"), mins if typ.startswith("level") else None,
            "-phone" if typ in PHONE_TYPES else "",
-           PHONE_ICONS.get(typ, "steps-phone") if typ in PHONE_TYPES else "steps-good" if typ in ICON_GOOD else "steps-remind")
+           PHONE_ICONS.get(typ, "steps-phone") if typ in PHONE_TYPES else "steps-good" if typ in ICON_GOOD else "steps-remind",
+           cache=not uncached(typ, n))
 
 
 def alarm_label(lvl):
@@ -1046,6 +1066,9 @@ def probe_phone():
     return tried, None
 
 
+MAIN_PING_AFTER_S = 300   # ping the main phone only when nothing came from it for this long (presence_loop)
+
+
 def presence_loop():
     time.sleep(10)
     while True:
@@ -1067,9 +1090,13 @@ def presence_loop():
                         compact_pings()
                     if rtt is not None:
                         mark_home(t, ip)
+                # The main phone answers too (Wi-Fi on, even while its loop sleeps). Only after MAIN_PING_AFTER_S without a
+                # request from it (its held requests come every 45 s or less and mark it seen), and not in quiet hours
+                # (main_away_eval does not look then): every ping wakes it (dumpsys wifi counts ICMP wake-ups).
                 with lock:
-                    mip = S["main_ip"]
-                if mip and ping_once(mip) is not None:        # the main phone answers too (Wi-Fi on, even while its loop sleeps)
+                    tn = time.time()
+                    mip = S["main_ip"] if tn - S["main_seen"] > MAIN_PING_AFTER_S and not in_quiet(tn) else ""
+                if mip and ping_once(mip) is not None:
                     S["main_seen"] = time.time()
         except Exception as e:
             log("presence error:", e)
@@ -1118,7 +1145,27 @@ def main_battery_samples(rows, t):
     good = clean_battery_rows(rows, battery_main[-1][0] if battery_main else 0, t)
     for g in good:
         save_battery(g, t, battery_main, "battery_main.jsonl", KEEP_BATT_MAIN_H)
+        keeper_blocks(g)
     return len(good)
+
+
+def keeper_blocks(r):
+    """The step keeper's heartbeat in a main phone reading (from 2026-12-06): kb = blocks of termux-sensor output since
+    the last reading (one every 2 s of awake time, also before the first step), kp = keeper alive. kb=0 with kp=1 means
+    the listener sent nothing for a whole reading: deaf. Keeps the first and last deaf reading and the last hearing one
+    (keeper_deaf_eval, main_flat_eval). Readings without kb (an older phone script) change nothing. Caller holds the lock."""
+    d = xstate(r)
+    if d.get("kp") == "0":                       # no keeper (night, or switched off): nothing to judge
+        S["kb_zero_since"] = 0.0
+        return
+    kb = d.get("kb")
+    if kb is None or not kb.isdigit():
+        return
+    if kb == "0":
+        S["kb_zero_since"] = S["kb_zero_since"] or float(r[0])
+        S["kb_last_t"] = float(r[0])
+    else:
+        S["kb_zero_since"], S["kb_ok_t"] = 0.0, float(r[0])
 
 
 def clean_battery_rows(rows, last, t):
@@ -1413,6 +1460,8 @@ def add_watch(rows, through, t, syncs=None, study=None):
                      -1: "-> connect step skipped, no watch address"}.get(h[4] if len(h) > 4 else 0, ""))
                 if len(h) > 4 and h[4] == 1:
                     watch_link_warn(t)
+                elif len(h) > 3 and h[2] == 0 and h[3] >= 1:       # export still dead on the second try or later
+                    watch_export_warn(t, h[3] + 1)
             if st_:
                 rec.append(st_)
     watch_ups.append(rec)
@@ -1733,8 +1782,11 @@ def next_report_s(t):
     if RW["run"]:
         n = min(n, SET["walk_upload_s"])                        # a run is on: watch the steps closely
     first = (alarm_levels() or [0])[0]
-    # the alarm can only sound when the phone reports: ask for fresh reports from 2 min before the first alarm level
-    if (first and SET["phone_alarm"] and SET["enabled"] and not snoozed and not in_quiet(t) and not S["quiet_phase"]
+    # the alarm can only sound when the phone reports: ask for fresh reports from 2 min before the first alarm level.
+    # Not while away: the alarm never rings then (alarm_active), and the timer frozen near a level kept the phone left at
+    # home in fast mode for the whole outing (12-06 09:30-10:10: wake-lock all along, about 140 mAh). On the return the
+    # plan changes and the held request answers at once.
+    if (first and SET["phone_alarm"] and SET["enabled"] and not snoozed and not S["away"] and not in_quiet(t) and not S["quiet_phase"]
             and (S["level_sent"] >= first - 1 or sitting_min(t) >= SET["levels_min"][first - 1] - 2)):
         n = min(n, 20)
     return n
@@ -1953,7 +2005,7 @@ def main_away_eval(t):
         if S["main_away"]:
             S["main_away"] = False
         return False
-    gone = t - S["main_seen"] > limit
+    gone = t - max(S["main_seen"], S["quiet_seen"]) > limit      # after quiet hours it gets the full time again
     if gone and not S["main_away"]:
         S["main_away"], S["main_away_since"] = True, S["main_seen"]
         log("main phone away: nothing heard since", time.strftime("%H:%M:%S", time.localtime(S["main_seen"])),
@@ -1966,13 +2018,25 @@ def main_away_eval(t):
 
 def watch_link_warn(t):
     """The watchdog's connect step failed (data still old): only a person can fix it (2026-12-06: Bluetooth was left off
-    for 3 h). Not in quiet hours; at most once every repeat_s. Caller holds the lock."""
-    if not SET["enabled"] or in_quiet(t) or t - S["watch_link_told"] < SET["notif"]["watch_link"]["repeat_s"]:
+    for 3 h). Not while away: the watch is then most likely on your wrist, out of the home phone's reach. Not in quiet
+    hours; at most once every repeat_s. Caller holds the lock."""
+    if not SET["enabled"] or S["away"] or in_quiet(t) or t - S["watch_link_told"] < SET["notif"]["watch_link"]["repeat_s"]:
         return
     S["watch_link_told"] = t
     hours = round((t - S["watch"]["through"]) / 3600, 1) if S["watch"]["through"] else "?"
     send("watch_link", hours=hours)
     log("watch link down (connect step failed), data", hours, "h old: warned")
+
+
+def watch_export_warn(t, tries):
+    """The watchdog opened Gadgetbridge again (try `tries` in 6 h) and its export was still not rewritten: the app is
+    stuck in a way the phone cannot fix. Not in quiet hours; at most once every repeat_s. Caller holds the lock."""
+    if not SET["enabled"] or in_quiet(t) or t - S["watch_export_told"] < SET["notif"]["watch_export"]["repeat_s"]:
+        return
+    S["watch_export_told"] = t
+    hours = round((t - S["watch"]["through"]) / 3600, 1) if S["watch"]["through"] else "?"
+    send("watch_export", hours=hours, tries=tries)
+    log("gadgetbridge export still dead after", tries, "tries, data", hours, "h old: warned")
 
 
 def street_silent_eval(t):
@@ -1991,11 +2055,31 @@ def street_silent_eval(t):
     log("street phone home but silent for", round((t - ref) / 3600, 1), "h: warned")
 
 
+KEEPER_DEAF_S = 3000   # deaf readings spanning this long (6 readings 10 min apart, about an hour of silence) send keeper_deaf
+
+
+def keeper_deaf_eval(t):
+    """The main phone's readings show its step keeper alive but without one block of termux-sensor output for about an
+    hour (keeper_blocks). The phone restarts a keeper that heard nothing for 30 min by itself, so that did not help.
+    Judged on the readings' own times (no readings, for a phone away or off, prove nothing). Day hours only, at most
+    every repeat_s. Caller holds the lock."""
+    z = S["kb_zero_since"]
+    if not z or not SET["step_keeper"] or not SET["enabled"] or in_quiet(t) or S["kb_last_t"] - z < KEEPER_DEAF_S:
+        return
+    if t - S["keeper_deaf_told"] < SET["notif"]["keeper_deaf"]["repeat_s"]:
+        return
+    S["keeper_deaf_told"] = t
+    send("keeper_deaf", hours=round((S["kb_last_t"] - z) / 3600 + 1 / 6, 1))
+    log("main phone step keeper deaf since about", time.strftime("%H:%M", time.localtime(z - 600)), ": warned")
+
+
 def main_flat_eval(t):
     """The main phone keeps sending samples, but its counter has not risen for main_flat_h while the watch or the street
     phone counted main_flat_steps: its step keeper (main-loop.sh) is probably not listening any more. Ask the phone for
     a restart (plan key rk), and notify when it happens twice in a row (the restart did not help). The phone left on a
-    desk while you walk with the watch looks the same, so the first time is silent. Day hours only. Caller holds the lock."""
+    desk while you walk with the watch looks the same, so the first time is silent, and there is no alert while the
+    phone's readings show its keeper hearing termux-sensor (kb > 0 within the hour, see keeper_blocks): then the counter
+    is flat because the phone was not carried. Day hours only. Caller holds the lock."""
     lim = SET["main_flat_h"] * 3600
     if not lim or not SET["step_keeper"] or not SET["enabled"] or in_quiet(t) or S["main_away"]:
         return
@@ -2009,9 +2093,10 @@ def main_flat_eval(t):
         return
     S["flat_ref"], S["flat_n"], S["keeper_rk"] = t, S["flat_n"] + 1, int(t)
     since = max(S["main_up"], S["quiet_seen"], S["started"])
+    hears = t - S["kb_ok_t"] < 3600
     log("main phone counter flat for", round((t - since) / 3600, 1), "h while the others counted", other,
-        "- asked for a step keeper restart (time", S["flat_n"], ")")
-    if S["flat_n"] >= 2:
+        "- asked for a step keeper restart (time", S["flat_n"], ")" + (": its keeper hears, no alert" if hears else ""))
+    if S["flat_n"] >= 2 and not hears:
         send("main_flat", hours=round((t - since) / 3600, 1), other=other)
 
 
@@ -2020,6 +2105,7 @@ def tick():
     with lock:
         street_silent_eval(t)
         main_flat_eval(t)
+        keeper_deaf_eval(t)
         if S["pause_start"] and t >= S["pause_until"]:
             end_pause(t, refund=False)
             log("pause from the bank over, sitting", round(sitting_min(t), 1), "min")

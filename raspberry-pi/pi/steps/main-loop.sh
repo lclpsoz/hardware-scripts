@@ -59,9 +59,9 @@ if [ "$1" = steps ]; then        # what the phone counts now (the keeper's file,
   ts() { printf '%(%m-%d %H:%M:%S)T' "${1:--1}"; }
   echo "== $(ts) (phone time)"
   if pgrep -f 'termux-sensor -s Step Counter -d [0-9]+$' > /dev/null; then echo "step keeper: running"; else echo "step keeper: NOT running (bash ~/main-loop.sh sync starts the loop if it is down)"; fi
-  if read -r v c 2>/dev/null < ~/.main-loop.steps; then
-    m=$(stat -c %Y ~/.main-loop.steps 2>/dev/null || echo "$EPOCHSECONDS")
-    echo "step counter: $v at $(ts "$m") ($(( EPOCHSECONDS - m )) s ago; counts from the phone's last restart; $c changes since the keeper started)"
+  if read -r v c b m 2>/dev/null < ~/.main-loop.steps && [[ $v =~ ^[0-9]+$ ]]; then
+    [[ $m =~ ^[1-9][0-9]*$ ]] || m=$(stat -c %Y ~/.main-loop.steps 2>/dev/null || echo "$EPOCHSECONDS")
+    echo "step counter: $v, last change at $(ts "$m") ($(( EPOCHSECONDS - m )) s ago; counts from the phone's last restart; ${c:-?} changes and ${b:-?} sensor blocks since the keeper started)"
   else echo "step counter: no value yet (none comes until the first step after the keeper started)"; fi
   if r=$(curl -fsS -m 8 --connect-timeout 4 -H "X-Token: $TOKEN" "$PI/status" 2>&1); then
     a=; [[ $r =~ \"last_sample_age_s\":\ *([0-9]+) ]] && a=${BASH_REMATCH[1]}
@@ -202,22 +202,37 @@ last_samp=0; last_batt=0; last_up=0
 # Nothing else may call termux-sensor while it runs: Termux:API has one listener for all calls, and a second call
 # replaces the keeper's sensor (SensorAPI.java, clearSensorValues).
 KP=~/.main-loop.steps; LASTN=~/.main-loop.lastn; KD=2000; KPID=0; KPSTART=0; KPOFF=0; keep=1; rk=0; rk_done=-1; KFAST=0; KR=0; KC0=-1
-keeper_reader() { # events from termux-sensor on stdin (every KD ms of awake time): "value changes" to $KP when the value
-  local l f=0 v=-1 c=0   # changes (builtins only; awk would wait for a full buffer on a pipe and see nothing)
+KB0=-1; KBL=0; KBT=0; KDEAF=1800   # blocks: count at the last reading, at the last deaf check and when it last moved
+keeper_reader() { # termux-sensor on stdin: Termux:API writes the whole readout every KD ms of awake time, a block that
+  # starts with a line "{" ("{}" before the first value), also when the value is the same. After each block $KP gets
+  # "value changes blocks time-of-last-change" (builtins only; awk would wait for a full buffer on a pipe and see
+  # nothing). The block count shows the listener is alive: the deaf keepers of 12-06 got no output at all.
+  local l f=0 v=-1 c=0 b=0 tv=0
+  read -r v _ _ tv 2>/dev/null < "$KP"; [[ $v =~ ^[0-9]+$ ]] || v=-1; [[ $tv =~ ^[0-9]+$ ]] || tv=0
   while read -r l; do
-    if [[ $l == *'"values"'* ]]; then f=1
+    if [ "$l" = '{' ] || [ "$l" = '{}' ]; then
+      b=$(( b + 1 )); printf '%s %s %s %s\n' "$v" "$c" "$b" "$tv" > "$KP"
+    elif [[ $l == *'"values"'* ]]; then f=1
     elif [ "$f" = 1 ] && [[ $l =~ ([0-9]+) ]]; then
       f=0; [ "${BASH_REMATCH[1]}" = "$v" ] && continue
-      v=${BASH_REMATCH[1]}; c=$(( c + 1 )); printf '%s %s\n' "$v" "$c" > "$KP"
+      v=${BASH_REMATCH[1]}; c=$(( c + 1 )); tv=$EPOCHSECONDS; printf '%s %s %s %s\n' "$v" "$c" "$b" "$tv" > "$KP"
     fi
   done
+}
+keeper_deaf() {   # 0 = alive but deaf: no block from termux-sensor for KDEAF s. A working keeper gets one every KD ms of
+  # awake time, and the loop alone keeps the phone awake for some of every held request; the deaf keepers of 12-06 were
+  # found by the Pi's flat-counter check only 3-6 h later
+  local b=
+  read -r _ _ b _ 2>/dev/null < "$KP"
+  if [[ $b =~ ^[0-9]+$ ]] && [ "$b" != "$KBL" ]; then KBL=$b; KBT=$EPOCHSECONDS; return 1; fi
+  [ $(( EPOCHSECONDS - KBT )) -ge "$KDEAF" ]
 }
 keeper_kill() {   # also any keeper left by a killed loop. Then Termux's own cleanup: killing the client does not end the
   # stream inside Termux:API, and while that old stream exists a new keeper gets no output at all (SensorAPI.java makes a
   # new writer only when none exists; seen 12-06 14:17 and 14:24: step events arrived, the keeper heard nothing)
   pkill -f 'termux-sensor -s Step Counter -d [0-9]+$' 2>/dev/null; pkill -f 'termux-api Sensor.*Step Counter' 2>/dev/null
   timeout -k 1 8 termux-sensor -c > /dev/null 2>&1 < /dev/null
-  [ "$KPID" -gt 0 ] && kill "$KPID" 2>/dev/null; KPID=0; KC0=-1   # $KP stays: the counter only goes up (until a phone
+  [ "$KPID" -gt 0 ] && kill "$KPID" 2>/dev/null; KPID=0; KC0=-1; KB0=-1   # $KP stays: the counter only goes up (until a phone
   # restart), so its last value is right until the new keeper hears a step (a sync right after a reinstall sent an older one)
 }
 keeper_alive() { [ "$KPID" -gt 0 ] && kill -0 "$KPID" 2>/dev/null; }
@@ -227,19 +242,41 @@ keeper_ctl() {
     rk_done=$rk
   fi
   if [ "$keep" = 1 ] && [ "$EPOCHSECONDS" -ge "$KPOFF" ]; then
-    keeper_alive && return
-    if [ "$KPID" -gt 0 ]; then
+    if keeper_alive; then
+      keeper_deaf || return
+      log "step keeper deaf: no output from termux-sensor for $(( (EPOCHSECONDS - KBT) / 60 )) min, restarting it"; KR=$(( KR + 1 ))
+    elif [ "$KPID" -gt 0 ]; then
       KR=$(( KR + 1 ))
       if [ $(( EPOCHSECONDS - KPSTART )) -lt 120 ]; then KFAST=$(( KFAST + 1 )); else KFAST=0; fi
       log "step keeper died after $(( EPOCHSECONDS - KPSTART )) s"
       if [ "$KFAST" -ge 3 ]; then KFAST=0; KPOFF=$(( EPOCHSECONDS + 3600 )); keeper_kill; log "step keeper died 3 times within 2 min of starting: single reads for an hour"; return; fi
     fi
     keeper_kill
+    local v= tv=      # the new keeper's counts start at 0, so the readings never take the old one's for its own
+    read -r v _ _ tv 2>/dev/null < "$KP" && [[ $v =~ ^[0-9]+$ ]] && printf '%s 0 0 %s\n' "$v" "${tv:-0}" > "$KP"
     ( termux-sensor -s "Step Counter" -d "$KD" 2>/dev/null < /dev/null | keeper_reader ) > /dev/null 2>&1 &
-    KPID=$!; KPSTART=$EPOCHSECONDS; log "step keeper started (pid $KPID)"
+    KPID=$!; KPSTART=$EPOCHSECONDS; KBL=0; KBT=$EPOCHSECONDS; log "step keeper started (pid $KPID)"
   elif keeper_alive || [ "$KPID" -gt 0 ]; then
+    # its newest value goes to the Pi first (a file read and one upload): the night plan has no sample or upload, so the
+    # evening's last steps waited in $KP for the morning and went into the 07:00 minute (a gap over an hour)
+    keeper_alive && { job 0 sample; last_samp=$EPOCHSECONDS; job 2 upload; last_up=$EPOCHSECONDS; }
+    [ "$keep" = 1 ] && [ "$EPOCHSECONDS" -ge "$KPOFF" ] && keeper_alive && return   # that upload's plan wants it after all (a walk)
     keeper_kill; log "step keeper stopped (plan keep=$keep)"
   fi
+}
+KNV=-1; KNT=0; KNQ=0   # keeper_note: the value it saw last, when, and the time of the last row it (or sample) queued
+keeper_note() {   # after each held request (the phone is awake for it anyway): queue the keeper's value when it changed,
+  # and the value seen before it, so the Pi places the steps within about a minute instead of spreading them evenly over
+  # the 20 min between samples (12-06: a walk carried with the watch merged to 1535, phone 1069, watch 1025). No wake-up
+  # or sensor call of its own, and nothing is queued while the count stands still.
+  local n
+  keeper_alive || { KNV=-1; return; }
+  { read -r n _ 2>/dev/null < "$KP" && [[ $n =~ ^[0-9]+$ ]]; } || return
+  if [ "$KNV" -ge 0 ] && [ "$n" != "$KNV" ]; then
+    [ "$KNQ" != "$KNT" ] && echo "$KNT $KNV" >> "$Q"         # the steps began after this one
+    echo "$EPOCHSECONDS $n" >> "$Q"; echo "$n" > "$LASTN"; KNQ=$EPOCHSECONDS
+  fi
+  KNV=$n; KNT=$EPOCHSECONDS
 }
 
 apply_plan() {    # $1 = a reply of the Pi that holds a plan (it has "sig"); returns 1 if it does not
@@ -282,6 +319,7 @@ sample() {
   if keeper_alive; then
     { read -r n _ 2>/dev/null < "$KP" && [[ $n =~ ^[0-9]+$ ]]; } || { read -r n 2>/dev/null < "$LASTN" && [[ $n =~ ^[0-9]+$ ]]; } || return
     echo "$EPOCHSECONDS $n" >> "$Q"; echo "$n" > "$LASTN"
+    KNV=$n; KNT=$EPOCHSECONDS; KNQ=$EPOCHSECONDS             # keeper_note goes on from this row
     return
   fi
   a=${EPOCHREALTIME//[.,]/}
@@ -324,18 +362,22 @@ batt() {          # one reading, tagged with the experiment label in force ($lab
   # No accelerometer read here (the `mv` motion check of 2026-12-06 was removed the same day): Termux:API's sensor service is shared
   # and keeps state across calls, and the accelerometer's events showed up in a step-counter test run alongside the loop.
   # the keeper for the battery comparison: kp alive (1/0), kr restarts since the last reading, ke value changes since the
-  # last reading (step events that reached it), ka seconds since its last value change (- = no value yet)
-  local kp=0 ke=0 ka=- kv kc
+  # last reading (step events that reached it), ka seconds since its last value change (- = no value yet), kb blocks
+  # from termux-sensor since the last reading (one every KD ms of awake time; 0 for a whole reading = deaf, the Pi warns)
+  local kp=0 ke=0 kb=- ka=- kv kc kn kt
   if keeper_alive; then
     kp=1
-    if read -r kv kc 2>/dev/null < "$KP" && [[ $kc =~ ^[0-9]+$ ]]; then
+    if read -r kv kc kn kt 2>/dev/null < "$KP" && [[ $kc =~ ^[0-9]+$ ]]; then
       [ "$KC0" -ge 0 ] && [ "$kc" -ge "$KC0" ] && ke=$(( kc - KC0 )); [ "$KC0" -lt 0 ] && ke=$kc; KC0=$kc
-      ka=$(( EPOCHSECONDS - $(stat -c %Y "$KP" 2>/dev/null || echo "$EPOCHSECONDS") ))
+      if [[ $kn =~ ^[0-9]+$ ]]; then
+        kb=0; [ "$KB0" -ge 0 ] && [ "$kn" -ge "$KB0" ] && kb=$(( kn - KB0 )); [ "$KB0" -lt 0 ] && kb=$kn; KB0=$kn
+      fi
+      [[ $kt =~ ^[0-9]+$ ]] && [ "$kt" -gt 0 ] && ka=$(( EPOCHSECONDS - kt ))
     fi
   fi
   local cj="${CJ[*]}" tm="${TM[*]}"
   [ "$have_lock" = 1 ] && [ "$lock_since" -gt 0 ] && { LH=$(( LH + EPOCHSECONDS - lock_since )); lock_since=$EPOCHSECONDS; }
-  x="v:${v:--};ca:${ca:--};cc:${cc:--};cy:${cy:--};cs:${cs:--};cn:${cn:--};lb:${label:--};lk:${have_lock:--};sl:$sl;nw:$nw;cj:${cj// /,};tm:${tm// /,};lo:$LO;ap:$AP;na:$NA;lh:$LH;gm:$GM;ul:$ul;kp:$kp;kr:$KR;ke:$ke;ka:$ka"
+  x="v:${v:--};ca:${ca:--};cc:${cc:--};cy:${cy:--};cs:${cs:--};cn:${cn:--};lb:${label:--};lk:${have_lock:--};sl:$sl;nw:$nw;cj:${cj// /,};tm:${tm// /,};lo:$LO;ap:$AP;na:$NA;lh:$LH;gm:$GM;ul:$ul;kp:$kp;kr:$KR;ke:$ke;ka:$ka;kb:$kb"
   echo "$EPOCHSECONDS $pct $pl ${tmp:--} ${cur:--} ${st:0:1} - $ms $x" >> "$BQ"
   sl=0; nw=0; CJ=(0 0 0 0 0 0); TM=(0 0 0 0); NA=0; LH=0; KR=0
 }
@@ -562,6 +604,7 @@ wait_for() {      # $1 = seconds until the next job
     # waits out its whole timeout, so a Walk press or an unlocked phone changed nothing for up to 20 min (2026-12-02).
     # Suspended time does not count for curl or sleep, so short holds cost nothing while the phone sleeps.
     while :; do
+      keeper_note                                      # after each held request (and nap): the count, if it moved
       left=$(( t0 + d - EPOCHSECONDS )); [ "$left" -le 0 ] && return
       [ -e "$FLUSHF" ] && return                       # `kick` found old samples waiting
       # the step keeper died (Android stopped the Termux:API app: Google's backup did at 13:43 on 12-06, while charging):
