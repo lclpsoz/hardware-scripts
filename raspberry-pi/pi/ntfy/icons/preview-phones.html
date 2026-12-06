@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone Alert Icons</title>
+<style>
+/* Layout: one row per device context, three options each, shown large and inside a mock notification; then the whole topic as it would look. Look reused from preview.html. */
+:root{
+  --bg:#f3f5f7; --card:#ffffff; --fg:#1b2430; --muted:#5b6776; --line:#d9dfe6; --accent:#0b6bcb; --pick:#e6f0fb;
+  --notif:#3b3a3f; --notif-fg:#f4f4f6; --notif-mute:#c5c5cc;
+  --font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12171d; --card:#1b222b; --fg:#e8edf2; --muted:#9aa6b4; --line:#2c3642; --accent:#6db3ff; --pick:#22364d;
+  --notif:#3b3a3f; --notif-fg:#f4f4f6; --notif-mute:#c5c5cc; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12171d; --card:#1b222b; --fg:#e8edf2; --muted:#9aa6b4; --line:#2c3642; --accent:#6db3ff; --pick:#22364d;
+  --notif:#3b3a3f; --notif-fg:#f4f4f6; --notif-mute:#c5c5cc; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font);margin:0;line-height:1.45;
+  padding-block:28px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:1040px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+h1{font-size:1.6rem;margin:0 0 4px;text-wrap:balance}
+h2{font-size:1.05rem;margin:0}
+p{margin:0;color:var(--muted);max-width:68ch}
+.intro{display:flex;flex-direction:column;gap:8px}
+.ctx{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.ctx header{display:flex;flex-direction:column;gap:2px}
+.ctx header span{color:var(--muted);font-size:.88rem}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.opt{all:unset;box-sizing:border-box;cursor:pointer;border:2px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.opt:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.opt[aria-pressed="true"]{border-color:var(--accent);background:var(--pick)}
+.opt .top{display:flex;align-items:center;gap:12px}
+.opt .name{font-size:.9rem;font-weight:600}
+.opt .name small{display:block;font-weight:400;color:var(--muted);font-size:.8rem}
+.big{width:72px;height:72px;flex:none}
+.notif{background:var(--notif);color:var(--notif-fg);border-radius:20px;padding:10px 12px;display:flex;align-items:center;gap:10px;min-width:0}
+.notif .app{width:36px;height:36px;border-radius:9px;background:#2f8f7a;flex:none;display:grid;place-items:center}
+.notif .app svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.notif .txt{flex:1;min-width:0}
+.notif .t{font-size:.86rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notif .b{font-size:.8rem;color:var(--notif-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.notif .ic{width:40px;height:40px;flex:none}
+.out{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+textarea{width:100%;min-height:200px;font:.82rem/1.5 var(--mono);background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px;resize:vertical}
+button.copy{align-self:flex-start;font:inherit;font-weight:600;padding:8px 14px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) button.copy{color:#07121f}}
+:root[data-theme="dark"] button.copy{color:#07121f}
+.list{background:#1f1e22;border-radius:22px;padding:12px;display:flex;flex-direction:column;gap:8px;max-width:520px}
+.list .hd{color:#f4f4f6;font-weight:600;padding:4px 6px 2px;display:flex;justify-content:space-between;align-items:baseline}
+.list .hd small{color:#c5c5cc;font-weight:400}
+.notif .b.w{white-space:normal}
+</style>
+</head>
+<body>
+<main>
+  <div class="intro">
+    <h1>Which device is this alert about?</h1>
+    <p>Today every phone alert has the same pink battery icon, and "Steps: phone silent" does not say which phone. Each row is one device, with three icons; tap one to choose it. Option A is my suggestion. The main phone row now has eleven options in your chosen purple; some follow the Lucide icon set's smartphone variants. The titles shown are the new ones: every alert now names the main phone, the street phone or the watch.</p>
+    <p>Pink (#ad1457) is the colour of the current steps icons; options marked "current" reuse it. The last box shows the whole topic together, so you can check that the three devices look different at a glance.</p>
+  </div>
+  <div id="rows" style="display:flex;flex-direction:column;gap:22px"></div>
+  <section class="ctx">
+    <header><h2>All together</h2><span>The phone topic with your current picks, newest first. The name at the top is the topic's display name on your phone.</span></header>
+    <div class="list" id="all"></div>
+  </section>
+  <section class="out">
+    <h2>Your choices</h2>
+    <p>Copy this and paste it back to me when you are done.</p>
+    <textarea id="summary" readonly aria-label="Chosen icons"></textarea>
+    <button class="copy" id="copy" type="button">Copy choices</button>
+  </section>
+</main>
+
+<script>
+{
+const G = {
+  phone:'<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+  phoneHome:'<rect x="2.5" y="3" width="9" height="18" rx="2"/><path d="M6 17.5h2M13.8 13.6l4.2-3.6 4.2 3.6M15.2 12.5V20h5.6v-7.5"/>',
+  phonePin:'<rect x="2.5" y="3" width="9" height="18" rx="2"/><path d="M6 17.5h2M18 21s-4-4-4-7a4 4 0 0 1 8 0c0 3-4 7-4 7z"/><circle cx="18" cy="14" r="1.2"/>',
+  battery:'<rect x="2" y="8" width="17" height="9" rx="2"/><path d="M21 11v3M5 11v3"/>',
+  watch:'<rect x="6.5" y="6" width="11" height="12" rx="3"/><path d="M9 6l.8-3h4.4L15 6M9 18l.8 3h4.4L15 18M12 9.5V12l1.6 1.6"/>',
+  inHouse:'<path d="M3 11L12 3.5 21 11"/><path d="M5 9.5V21h14V9.5"/><rect x="9.5" y="11" width="5" height="8.5" rx="1"/><path d="M11.5 17.5h1"/>',
+  houseSide:'<rect x="2.5" y="3" width="9" height="18" rx="2"/><path d="M6 17.5h2M13.5 14.5L18 10.5l4.5 4M14.8 13.3V21h6.4v-7.7M17 21v-3h2v3"/>',
+  dock:'<rect x="8" y="2" width="8" height="14" rx="1.8"/><path d="M11 13h2M6 16.5h12l-1.5 4.5h-9z"/>',
+  plug:'<rect x="2.5" y="3" width="9" height="18" rx="2"/><path d="M6 17.5h2M16 9v3M20 9v3M14.5 12h7v2.5a3.5 3.5 0 0 1-7 0zM18 18v3"/>',
+  wifiPh:'<rect x="2.5" y="7" width="9" height="14" rx="2"/><path d="M6 17.5h2M14 7a6 6 0 0 1 7 0M15.5 10a3 3 0 0 1 4 0M17.5 13h.01"/>',
+  user:'<rect x="2.5" y="3" width="9" height="18" rx="2"/><path d="M6 17.5h2"/><circle cx="18" cy="11" r="2.5"/><path d="M14 20a4 4 0 0 1 8 0"/>',
+  star:'<rect x="2.5" y="3" width="9" height="18" rx="2"/><path d="M6 17.5h2M18 8l1.2 2.6 2.8.3-2.1 1.9.6 2.8-2.5-1.5-2.5 1.5.6-2.8-2.1-1.9 2.8-.3z"/>',
+  bell:'<rect x="2.5" y="3" width="9" height="18" rx="2"/><path d="M6 17.5h2M15 15c.8-.8 1-2 1-4a2.5 2.5 0 0 1 5 0c0 2 .2 3.2 1 4zM17.3 17.5a1.3 1.3 0 0 0 2.4 0"/>',
+  desk:'<rect x="2" y="4" width="13" height="10" rx="1.5"/><path d="M6 18h5M8.5 14v4"/><rect x="16" y="9" width="6" height="11" rx="1.3"/><path d="M18.5 17.5h1"/>',
+  bt:'<path d="M7 7.5l10 9-5 4.5V3l5 4.5-10 9"/>'
+};
+const PINK='#ad1457', ORANGE='#c2410c', INDIGO='#3949ab', PURPLE='#6a1b9a';
+const CONTEXTS = [
+ {id:'steps-main', name:'Main phone', sub:'Main phone silent (no data from it or the watch), Main phone counts no steps', title:'Main phone silent', body:'No step data from the main phone for 52 min; reminders paused. It is out of the house, off, or Termux stopped.', opts:[
+   {g:'inHouse',c:PURPLE,l:'Phone inside a house'},{g:'houseSide',c:PURPLE,l:'Phone with a clearer house (door, flat walls)'},{g:'phoneHome',c:PURPLE,l:'Phone with house, your first pick'},
+   {g:'dock',c:PURPLE,l:'Phone on its charging stand (it stays on the desk)'},{g:'plug',c:PURPLE,l:'Phone with plug (like Lucide smartphone-charging)'},{g:'wifiPh',c:PURPLE,l:'Phone with home Wi-Fi'},
+   {g:'user',c:PURPLE,l:'Phone with person: my own phone (like Lucide smartphone-user)'},{g:'star',c:PURPLE,l:'Phone with star: the main one'},{g:'bell',c:PURPLE,l:'Phone with bell: the one that gets alerts'},
+   {g:'desk',c:PURPLE,l:'Monitor and phone: the desk (like Lucide monitor-smartphone)'},{g:'phone',c:PURPLE,l:'Plain phone, purple'}]},
+ {id:'steps-street', name:'Street phone', sub:'Street phone sent no data', title:'Street phone sent no data', body:'Street phone is home but has sent nothing for 2 h (battery was 48%). Open Termux once to wake its job.', opts:[
+   {g:'phonePin',c:ORANGE,l:'Phone with map pin, orange: the phone that goes out'},{g:'phone',c:ORANGE,l:'Plain phone, orange'},{g:'phonePin',c:PINK,l:'Phone with map pin, pink (current colour)'}]},
+ {id:'steps-street-battery', name:'Street phone battery', sub:'Charge the street phone', title:'Charge the street phone', body:'Street phone battery is at 18%. Plug it in.', opts:[
+   {g:'battery',c:ORANGE,l:'Battery, street orange'},{g:'phonePin',c:ORANGE,sameAs:'steps-street',l:'Same icon as the street phone'},{g:'battery',c:PINK,l:'Battery, pink (current icon)'}]},
+ {id:'steps-watch', name:'Watch', sub:'Watch not syncing (new: the watchdog could not reconnect it)', title:'Watch not syncing', body:'The watch’s newest data is 2.8 h old and Gadgetbridge could not reconnect to it. Check that Bluetooth is on on the main phone.', opts:[
+   {g:'watch',c:INDIGO,l:'Watch, indigo'},{g:'bt',c:INDIGO,l:'Bluetooth sign, indigo: what to check'},{g:'watch',c:PINK,l:'Watch, pink (current colour)'}]}
+];
+const LIST = [['steps-watch','14:01'],['steps-main','13:35'],['steps-street-battery','12:10'],['steps-street','09:40']];
+function iconSvg(o, cls){
+  return '<svg class="'+cls+'" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="22" fill="'+o.c+'"/>'+
+    '<g transform="translate(20 20) scale(2.5)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+G[o.g]+'</g></svg>';
+}
+const APP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM7.5 9l3 2.5-3 2.5M12.5 15h4"/></svg>';
+const CHOSEN = {}, rows = document.getElementById('rows');
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ctx = id => CONTEXTS.find(c => c.id === id);
+function pick(id){ const c = ctx(id), o = c.opts[CHOSEN[id]]; return o.sameAs ? ctx(o.sameAs).opts[CHOSEN[o.sameAs]] : o; }
+function notif(c, o, wrap){
+  return '<div class="notif"><span class="app">'+APP+'</span><span class="txt"><div class="t">'+esc(c.title)+'</div><div class="b'+(wrap?' w':'')+'">'+esc(c.body)+'</div></span>'+iconSvg(o,'ic')+'</div>';
+}
+const START = {'steps-main':0};
+CONTEXTS.forEach(c => {
+  CHOSEN[c.id] = 0;
+  const sec = document.createElement('section'); sec.className = 'ctx';
+  sec.innerHTML = '<header><h2>'+esc(c.name)+'</h2><span>'+esc(c.sub)+'</span></header><div class="opts">' + c.opts.map((o,i) =>
+    '<button type="button" class="opt" data-ctx="'+c.id+'" data-i="'+i+'" aria-pressed="'+(i===0)+'">'+
+    '<div class="top">'+iconSvg(o,'big')+'<div class="name">Option '+'ABCDEFGHIJK'[i]+(i===0?' (suggested)':'')+'<small>'+esc(o.l)+'</small></div></div>'+
+    notif(c,o,false)+'</button>').join('') + '</div>';
+  rows.appendChild(sec);
+});
+function render(){
+  document.getElementById('all').innerHTML = '<div class="hd">Phones <small>ntfy topic</small></div>' +
+    LIST.map(([id]) => notif(ctx(id), pick(id), true)).join('');
+  document.getElementById('summary').value = CONTEXTS.map(c => {
+    const o = c.opts[CHOSEN[c.id]]; return c.id+': option '+'ABCDEFGHIJK'[CHOSEN[c.id]]+' ('+o.l+')';
+  }).join('\n');
+  // keep the "same icon as the street phone" option showing the street pick
+  document.querySelectorAll('.opt[data-ctx="steps-street-battery"][data-i="1"] svg.big, .opt[data-ctx="steps-street-battery"][data-i="1"] svg.ic').forEach(s => { s.outerHTML = iconSvg(pick('steps-street'), s.getAttribute('class')); });
+}
+rows.addEventListener('click', e => {
+  const b = e.target.closest('.opt'); if (!b) return;
+  CHOSEN[b.dataset.ctx] = +b.dataset.i;
+  b.parentNode.querySelectorAll('.opt').forEach(x => x.setAttribute('aria-pressed', x === b));
+  render();
+});
+document.getElementById('copy').addEventListener('click', () => {
+  const t = document.getElementById('summary');
+  try { navigator.clipboard.writeText(t.value).catch(() => t.select()); } catch (e) { t.select(); }
+});
+render();
+}
+</script>
+</body>
+</html>

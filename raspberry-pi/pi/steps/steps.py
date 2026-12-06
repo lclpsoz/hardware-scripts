@@ -151,10 +151,13 @@ NOTIF_DEFAULTS = {
     # The main phone sends samples but its counter has not moved for main_flat_h while the watch or street phone walked:
     # its step keeper was restarted (rk in the plan) and the counter still did not move.
     "main_flat": {"title": "Main phone counts no steps", "msg": "The main phone counted no steps for {hours} h while the watch or street phone counted {other}. Its step keeper was restarted and it still counts nothing: check Termux on it.", "prio": 3, "repeat_s": 3600},
-    "silent": {"title": "Steps: phone silent", "msg": "No step data from the main phone for {gap} min; reminders paused. It is out of the house, off, or Termux stopped.", "prio": 3, "repeat_s": 1800},
+    # Gadgetbridge's watchdog opened the app and asked it to connect to the watch, and the watch data stayed old: the link
+    # is down in a way the phone cannot fix (Bluetooth off on the main phone, or the watch out of reach). repeat_s = min gap.
+    "watch_link": {"title": "Watch not syncing", "msg": "The watch's newest data is {hours} h old and Gadgetbridge could not reconnect to it. Check that Bluetooth is on on the main phone, or tap Connect in Gadgetbridge.", "prio": 3, "repeat_s": 10800},
+    "silent": {"title": "Main phone silent", "msg": "No step data from the main phone for {gap} min; reminders paused. It is out of the house, off, or Termux stopped.", "prio": 3, "repeat_s": 1800},
 }
 TAGS = {"level1": "walking", "level2": "warning", "level3": "rotating_light", "level4": "rotating_light",
-        "moved": "tada", "snoozed": "zzz", "snooze_end": "alarm_clock", "giveup": "hourglass_flowing_sand", "silent": "warning", "battery": "battery", "street_silent": "warning", "main_flat": "warning"}
+        "moved": "tada", "snoozed": "zzz", "snooze_end": "alarm_clock", "giveup": "hourglass_flowing_sand", "silent": "warning", "battery": "battery", "street_silent": "warning", "main_flat": "warning", "watch_link": "warning"}
 DEFAULTS = {
     "enabled": True,
     "levels_min": [float(x) for x in E("LEVELS_MIN", "50,60,70,80").split(",")],
@@ -242,7 +245,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "away_log": [],                                   # [[start, end], ...] of past away periods (a walk in one resets the timer to its end)
      "main_seen": time.time(), "main_away": False, "main_away_since": 0.0,
      "main_up": 0.0, "flat_ref": 0.0, "flat_n": 0, "keeper_rk": 0,     # main counter last rose; main_flat_eval's window start, count, restart id
-     "batt_told": 0.0, "street_silent_told": 0.0, "home_since": time.time(), "main_ip": "",
+     "batt_told": 0.0, "street_silent_told": 0.0, "watch_link_told": 0.0, "home_since": time.time(), "main_ip": "",
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
      "goal_t": 0.0, "quiet_seen": 0.0, "stale_told": 0.0, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
 # Pause bank (reward.json): minutes earned by walking beyond the goal (runs) and outside (outings), spent as a real pause.
@@ -289,6 +292,9 @@ def read_json(name):
         return None
 
 
+TOLD_KEYS = ("stale_told", "street_silent_told", "watch_link_told", "batt_told", "flat_ref", "flat_n", "main_up")   # alarm gaps survive a restart
+
+
 def save_state():
     """Snooze and the time of the last movement, so a restart does not reset the sitting timer."""
     write_json("state.json", {"snooze_until": S["snooze_until"], "snooze_kind": S["snooze_kind"],
@@ -296,7 +302,8 @@ def save_state():
                               "last_move": S["last_move"], "saved_at": time.time(),
                               "away": S["away"], "away_start": S["away_start"], "last_home": S["last_home"],
                               "phone_ip": S["phone_ip"], "away_log": S["away_log"], "main_ip": S["main_ip"],
-                              "pause_start": S["pause_start"], "pause_until": S["pause_until"], "pause_free": S["pause_free"]})
+                              "pause_start": S["pause_start"], "pause_until": S["pause_until"], "pause_free": S["pause_free"],
+                              **{k: S[k] for k in TOLD_KEYS}})
 
 
 def save_settings():
@@ -445,6 +452,9 @@ def load():
     S["snooze_until"] = float(d.get("snooze_until", 0))
     S["snooze_kind"] = d.get("snooze_kind", "")
     S["snooze_start"] = float(d.get("snooze_start", 0))
+    for k in TOLD_KEYS:                  # a restart must not repeat an alarm sent minutes before
+        if isinstance(d.get(k), (int, float)) and 0 <= d[k] <= time.time():
+            S[k] = type(S[k])(d[k])
     S["away_log"] = [[float(a), float(b)] for a, b in (d.get("away_log") or []) if isinstance(a, (int, float)) and isinstance(b, (int, float))][-20:]
     wj = read_json("watch.json")
     if isinstance(wj, dict):
@@ -747,8 +757,9 @@ def validate(d):
                             base[typ][k] = x
                 if "repeat_s" in v and "repeat_s" in base[typ]:
                     r = int(v["repeat_s"])
-                    if not 0 <= r <= 3600:
-                        raise ValueError(f"{typ} repeat must be 0-3600 s (0 = once)")
+                    hi = 3600 if typ.startswith("level") else 86400     # device alerts repeat every few hours
+                    if not 0 <= r <= hi:
+                        raise ValueError(f"{typ} repeat must be 0-{hi} s (0 = once)")
                     base[typ]["repeat_s"] = r
             out["notif"] = base
         except (TypeError, ValueError) as e:
@@ -795,7 +806,9 @@ def action_buttons(mins):
 
 
 # Messages about the street phone itself (battery, silent) go to their own topic: TOPIC + "-phone".
-PHONE_TYPES = ("battery", "silent", "street_silent", "main_flat")
+PHONE_ICONS = {"silent": "steps-main", "main_flat": "steps-main", "street_silent": "steps-street",   # one icon per device
+               "battery": "steps-street-battery", "watch_link": "steps-watch"}
+PHONE_TYPES = ("battery", "silent", "street_silent", "main_flat", "watch_link")
 # Icon beside each notification (PNG files served by the proxy, sources in pi/ntfy/icons/).
 ICON_BASE = E("NTFY_ICON_BASE", "http://ntfy.lan/icons").rstrip("/")
 ICON_GOOD = ("moved", "snoozed", "snooze_end")
@@ -834,7 +847,7 @@ def send(typ, **ctx):
         msg, title = n["msg"], n["title"]
     notify(msg, n["prio"], title, TAGS.get(typ, "walking"), mins if typ.startswith("level") else None,
            "-phone" if typ in PHONE_TYPES else "",
-           "steps-phone" if typ in PHONE_TYPES else "steps-good" if typ in ICON_GOOD else "steps-remind")
+           PHONE_ICONS.get(typ, "steps-phone") if typ in PHONE_TYPES else "steps-good" if typ in ICON_GOOD else "steps-remind")
 
 
 def alarm_label(lvl):
@@ -1398,6 +1411,8 @@ def add_watch(rows, through, t, syncs=None, study=None):
                     "back" if h[2] else "still not rewritten", "(attempt", h[3] + 1, "in 6 h)",
                     {0: "", 1: "-> asked it to connect, data still old", 2: "-> asked it to connect, data fresh again",
                      -1: "-> connect step skipped, no watch address"}.get(h[4] if len(h) > 4 else 0, ""))
+                if len(h) > 4 and h[4] == 1:
+                    watch_link_warn(t)
             if st_:
                 rec.append(st_)
     watch_ups.append(rec)
@@ -1949,6 +1964,17 @@ def main_away_eval(t):
     return S["main_away"]
 
 
+def watch_link_warn(t):
+    """The watchdog's connect step failed (data still old): only a person can fix it (2026-12-06: Bluetooth was left off
+    for 3 h). Not in quiet hours; at most once every repeat_s. Caller holds the lock."""
+    if not SET["enabled"] or in_quiet(t) or t - S["watch_link_told"] < SET["notif"]["watch_link"]["repeat_s"]:
+        return
+    S["watch_link_told"] = t
+    hours = round((t - S["watch"]["through"]) / 3600, 1) if S["watch"]["through"] else "?"
+    send("watch_link", hours=hours)
+    log("watch link down (connect step failed), data", hours, "h old: warned")
+
+
 def street_silent_eval(t):
     """The street phone answers the Pi's pings (home, Wi-Fi on) yet nothing has arrived from it for street_silent_min:
     its job is being held back (Doze) or Termux was killed. The wait counts from the later of its last upload and its
@@ -2336,8 +2362,11 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(b)
+        try:
+            self.end_headers()
+            self.wfile.write(b)
+        except (BrokenPipeError, ConnectionResetError):     # the client left first (a closed page tab via nginx): nothing to do
+            self.close_connection = True
 
     def phone_reply(self, nxt, mainloop=False):
         """The answer to the main phone's upload: when to upload next, and an alarm or a timer dismissal if due."""
