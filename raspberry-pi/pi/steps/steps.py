@@ -189,7 +189,9 @@ DEFAULTS = {
     "walk_upload_s": 30,                                # ... and the phones upload this often while it is active
     "walk_sync_s": 8,                                   # ... and the watch loop asks the watch for data this often
     "walk_wait_s": 120,                                 # after the press, Walk waits at least this long for a first step (the watch reports whole minutes, so its first step shows up late)
-    "walk_idle_s": 90,                                  # Walk ends after this long without a step (counted from the press until the first step)
+    "walk_idle_s": 180,                                 # Walk ends after this long without a step (counted from the press until the first step).
+                                                        # 180 from 2026-12-06 (was 90): the watch hands over a minute ~10 s after it ends, so one minute
+                                                        # with 0 steps mid-walk ended a 90-s Walk before the next minute could arrive
     "day_pause_steps": 10000,                           # "Pause for the day" is offered once today's steps reach this
     "reward_step_steps": 100,                           # after the goal, every this many more steps earn pause time ...
     "reward_step_s": 120,                               # ... and each must come within this long of the previous one
