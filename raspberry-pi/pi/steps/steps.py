@@ -148,10 +148,13 @@ NOTIF_DEFAULTS = {
     "battery": {"title": "Charge the street phone", "msg": "Street phone battery is at {battery}%. Plug it in.", "prio": 4, "repeat_s": 840},
     # Street phone answers the Pi's pings (it is home) but its job has sent nothing for street_silent_min (Doze holds it back).
     "street_silent": {"title": "Street phone sent no data", "msg": "Street phone is home but has sent nothing for {hours} h (battery was {battery}%). Open Termux once to wake its job.", "prio": 4, "repeat_s": 7200},
+    # The main phone sends samples but its counter has not moved for main_flat_h while the watch or street phone walked:
+    # its step keeper was restarted (rk in the plan) and the counter still did not move.
+    "main_flat": {"title": "Main phone counts no steps", "msg": "The main phone counted no steps for {hours} h while the watch or street phone counted {other}. Its step keeper was restarted and it still counts nothing: check Termux on it.", "prio": 3, "repeat_s": 3600},
     "silent": {"title": "Steps: phone silent", "msg": "No step data from the main phone for {gap} min; reminders paused. It is out of the house, off, or Termux stopped.", "prio": 3, "repeat_s": 1800},
 }
 TAGS = {"level1": "walking", "level2": "warning", "level3": "rotating_light", "level4": "rotating_light",
-        "moved": "tada", "snoozed": "zzz", "snooze_end": "alarm_clock", "giveup": "hourglass_flowing_sand", "silent": "warning", "battery": "battery", "street_silent": "warning"}
+        "moved": "tada", "snoozed": "zzz", "snooze_end": "alarm_clock", "giveup": "hourglass_flowing_sand", "silent": "warning", "battery": "battery", "street_silent": "warning", "main_flat": "warning"}
 DEFAULTS = {
     "enabled": True,
     "levels_min": [float(x) for x in E("LEVELS_MIN", "50,60,70,80").split(",")],
@@ -189,6 +192,8 @@ DEFAULTS = {
     "watch_every_s": 1200,                              # watch loop: sync and upload this often normally (20 min from 2026-12-01)
     "main_sample_s": 300,                               # main phone: read its step counter this often between uploads (each read is a
                                                         # Termux:API call; a Walk or an alarm near reads it at every upload)
+    "step_keeper": True,                                # main phone: one long-lived listener keeps its step sensor on (without it the counter
+                                                        # froze for hours between slow reads, 2026-12-06); off = one read per sample, as before
     "main_lock_idle": False,                            # main phone: hold the wake-lock at the normal pace too (else only when fast:
                                                         # a Walk, a run, just after one, or an alarm level coming near)
     "night_off": True,                                  # main phone in quiet hours: no step samples, uploads or watch syncs, no
@@ -213,6 +218,9 @@ DEFAULTS = {
     "presence_every_s": 60,                             # ping the phone this often
     "main_away_min": 15,                                # main phone: no request from it and no ping answer for this long while the street
                                                         # phone is home = it left the house on its own: pause the timer, no silent alarm (0 = off)
+    "main_flat_h": 3,                                   # main phone sends samples but its counter has not moved for this long (day hours)
+    "main_flat_steps": 800,                             # while the watch or street phone counted at least this many: restart its step keeper,
+                                                        # and notify if that happens twice in a row (0 h = off)
     "street_silent_min": 120,                           # street phone home (answers pings) but no upload for this long: notify (0 = off)
     "battery_warn_pct": 40,                             # street phone: warn at or below this battery % (when not charging)
     "presence_away_min": 8,                             # no ping reply for this long = away
@@ -233,6 +241,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "pause_start": 0.0, "pause_until": 0.0, "pause_free": False,           # pause bank spent: the sitting clock is frozen between these
      "away_log": [],                                   # [[start, end], ...] of past away periods (a walk in one resets the timer to its end)
      "main_seen": time.time(), "main_away": False, "main_away_since": 0.0,
+     "main_up": 0.0, "flat_ref": 0.0, "flat_n": 0, "keeper_rk": 0,     # main counter last rose; main_flat_eval's window start, count, restart id
      "batt_told": 0.0, "street_silent_told": 0.0, "home_since": time.time(), "main_ip": "",
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
      "goal_t": 0.0, "quiet_seen": 0.0, "stale_told": 0.0, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
@@ -600,7 +609,7 @@ def validate(d):
             except ValueError:
                 err.append(f"{key} must look like 07:30")
 
-    for key in ("enabled", "quiet_enabled", "phone_alarm", "presence_enabled", "exp_on", "main_lock_idle", "night_off"):
+    for key in ("enabled", "quiet_enabled", "phone_alarm", "presence_enabled", "exp_on", "main_lock_idle", "night_off", "step_keeper"):
         if key in d:
             out[key] = bool(d[key])
     num("move_steps", 10, 5000)
@@ -661,6 +670,8 @@ def validate(d):
         num(f"health_{k}_bad_min", 1, 2880)
     num("battery_warn_pct", 5, 90)
     num("street_silent_min", 0, 10080)
+    num("main_flat_h", 0, 24)
+    num("main_flat_steps", 100, 20000)
     num("main_away_min", 0, 720)
     if "presence_mac" in d:
         mac = str(d["presence_mac"]).strip().lower()
@@ -784,7 +795,7 @@ def action_buttons(mins):
 
 
 # Messages about the street phone itself (battery, silent) go to their own topic: TOPIC + "-phone".
-PHONE_TYPES = ("battery", "silent", "street_silent")
+PHONE_TYPES = ("battery", "silent", "street_silent", "main_flat")
 # Icon beside each notification (PNG files served by the proxy, sources in pi/ntfy/icons/).
 ICON_BASE = E("NTFY_ICON_BASE", "http://ntfy.lan/icons").rstrip("/")
 ICON_GOOD = ("moved", "snoozed", "snooze_end")
@@ -1490,22 +1501,23 @@ def main_plan(t):
     label (exp), and where the watch rows should start (since). `sig` changes whenever any of them does, so the
     phone's held GET /steps/plan?wait=N&sig=... returns at once when a Walk starts or the variant changes.
     A Walk, a run or an alarm level coming near (fast) always wins: it holds the wake-lock and reads the step counter at
-    every upload. Otherwise the slow day pace (label "day", no wake-lock unless main_lock_idle) or, in quiet hours with
+    every upload. Otherwise the slow day pace (label "day", or "keep" with step_keeper on; no wake-lock unless main_lock_idle) or, in quiet hours with
     night_off, nothing but a battery reading every night_batt_s (label "night"). Labels go into the battery readings."""
     nxt = next_report_s(t)
     wp = watch_plan(t)
     fast = bool(wp["walk"]) or nxt < SET["report_idle_s"]
     p = {"next_s": nxt, "sample_s": min(SET["main_sample_s"], nxt), "sync_s": wp["sync_s"], "wup_s": wp["next_s"],
          "batt_s": SET["main_batt_s"], "lock": 1 if fast or SET["main_lock_idle"] else 0, "poll_s": 0,
-         "exp": "" if fast else "day"}
+         "keep": 1 if SET["step_keeper"] else 0, "rk": S["keeper_rk"],
+         "exp": "" if fast else "keep" if SET["step_keeper"] else "day"}     # the battery label: "keep" days compare with the "day" ones before
     if not fast and night_off(t):
-        p.update(next_s=0, sample_s=0, sync_s=0, wup_s=0, batt_s=SET["night_batt_s"], lock=0, exp="night")
+        p.update(next_s=0, sample_s=0, sync_s=0, wup_s=0, batt_s=SET["night_batt_s"], lock=0, exp="night", keep=0)
     v = exp_variant(t)
     if v and not fast:
         name, e, _ = v
         p.update(next_s=e["up"], sample_s=e["sample"], sync_s=e["sync"], wup_s=e["sync"], batt_s=e["batt"],
                  lock=e["lock"], poll_s=e["poll"], exp=name)
-    p["sig"] = "_".join(str(p[k]) for k in ("next_s", "sample_s", "sync_s", "wup_s", "batt_s", "lock", "poll_s", "exp"))
+    p["sig"] = "_".join(str(p[k]) for k in ("next_s", "sample_s", "sync_s", "wup_s", "batt_s", "lock", "poll_s", "exp", "keep", "rk"))
     p["since"] = wp["since"]
     return p
 
@@ -1674,6 +1686,7 @@ def add_samples(rows, manual=False):
             if pn is not None and pt:
                 if spread(0, pt, pn, ts, n) or n > pn:
                     S["walk"]["last_step"] = max(S["walk"]["last_step"], float(ts))
+                    S["main_up"], S["flat_n"] = float(ts), 0
                 if n < pn:                          # phone rebooted: counter restarted
                     samples.clear()
             samples.append((ts, n))
@@ -1943,10 +1956,35 @@ def street_silent_eval(t):
     log("street phone home but silent for", round((t - ref) / 3600, 1), "h: warned")
 
 
+def main_flat_eval(t):
+    """The main phone keeps sending samples, but its counter has not risen for main_flat_h while the watch or the street
+    phone counted main_flat_steps: its step keeper (main-loop.sh) is probably not listening any more. Ask the phone for
+    a restart (plan key rk), and notify when it happens twice in a row (the restart did not help). The phone left on a
+    desk while you walk with the watch looks the same, so the first time is silent. Day hours only. Caller holds the lock."""
+    lim = SET["main_flat_h"] * 3600
+    if not lim or not SET["step_keeper"] or not SET["enabled"] or in_quiet(t) or S["main_away"]:
+        return
+    if not S["last_sample"] or t - S["last_sample"] > 1800:     # not sending at all: the "silent" alarm covers that
+        return
+    ref = max(S["main_up"], S["flat_ref"], S["quiet_seen"], S["started"])
+    if t - ref < lim:
+        return
+    other = sum(max(v[1], v[2]) for m, v in list(mins.items()) if ref <= m < t)
+    if other < SET["main_flat_steps"]:
+        return
+    S["flat_ref"], S["flat_n"], S["keeper_rk"] = t, S["flat_n"] + 1, int(t)
+    since = max(S["main_up"], S["quiet_seen"], S["started"])
+    log("main phone counter flat for", round((t - since) / 3600, 1), "h while the others counted", other,
+        "- asked for a step keeper restart (time", S["flat_n"], ")")
+    if S["flat_n"] >= 2:
+        send("main_flat", hours=round((t - since) / 3600, 1), other=other)
+
+
 def tick():
     t = time.time()
     with lock:
         street_silent_eval(t)
+        main_flat_eval(t)
         if S["pause_start"] and t >= S["pause_until"]:
             end_pause(t, refund=False)
             log("pause from the bank over, sitting", round(sitting_min(t), 1), "min")
@@ -2057,7 +2095,9 @@ def presence_state(t):
             "away_for_min": round((t - S["away_start"]) / 60, 1) if S["away"] else 0,
             "last_ping": lp, "ok_1h": sum(x[1] for x in recent), "n_1h": len(recent),
             "main": {"away": S["main_away"], "seen_age_s": round(t - S["main_seen"]), "away_min": SET["main_away_min"],
-                     "away_since": S["main_away_since"] if S["main_away"] else 0},
+                     "away_since": S["main_away_since"] if S["main_away"] else 0,
+                     "counter_up_age_s": round(t - S["main_up"]) if S["main_up"] else None, "flat_restarts": S["flat_n"],
+                     "keeper_rk": S["keeper_rk"]},
             "street": {"upload_age_s": round(t - S["street"]["uploaded_at"]) if S["street"]["uploaded_at"] else None,
                        "counter": S["street"]["last_n"], "battery": S["street"]["battery"], "plugged": S["street"]["plugged"], "steps_today": day(t).get("src", [0, 0, 0])[1]}}
 
