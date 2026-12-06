@@ -112,6 +112,7 @@ The owner asked for less battery use. Only Walk mode needs fresh data, and they 
 - In quiet hours the "phone silent" alert and the Connections block expect the silence. The alert also waits `stale_min` (now 45) after quiet hours end before it can fire, so the morning's first upload has time to come.
 - New fields in each battery reading: `na` (Termux:API calls since the last reading), `lh` (seconds the wake-lock was held) and `gm` (Gadgetbridge's export has the watch's address, 1/0). `/api/exp` reports per label `api_calls_per_h` and `lock_pct`, and compares `day` against `night`.
 - The watchdog's connect step: when opening Gadgetbridge brings its export back but the watch data is still more than 20 min old, the loop sends Gadgetbridge's `BLUETOOTH_CONNECT` broadcast. The watch's address is read at run time from the export's `DEVICE` table and is never stored or sent. This needs Gadgetbridge's "Bluetooth Intent API" switch on (done 2026-12-01). The watchdog now acts after 2 old tries instead of 6, because tries are 20 min apart.
+- **Watch not syncing (from 2026-12-06)**: when the connect step reports "data still old", the Pi sends `watch_link` to the phone topic, at most once every 3 h and not in quiet hours. The phone cannot fix that by itself: on 2026-12-06 Bluetooth was left off on the main phone and the watch data stayed at 11:50 for almost 3 h. The watch keeps its own history, so the steps arrive at the next sync once the link is back. Only the live reminders miss them meanwhile.
 
 ### The main phone out of reach (from 2026-12-06)
 

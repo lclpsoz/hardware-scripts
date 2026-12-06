@@ -33,7 +33,10 @@ Every message carries an `Icon` header, so the phone shows a coloured icon at th
 | --- | --- |
 | `steps-remind` (pink stairs) | sitting reminders |
 | `steps-good` (green stairs) | moved, snoozed, snooze ended |
-| `steps-phone` (pink battery) | street phone battery, phone silent |
+| `steps-main` (purple phone with star) | main phone silent, main phone counts no steps |
+| `steps-street` (orange phone with map pin) | street phone sent no data |
+| `steps-street-battery` (orange battery) | charge the street phone |
+| `steps-watch` (indigo watch) | watch not syncing |
 | `power` (orange bolt) | undervoltage, flight recorder |
 | `health` (purple chip) | memory, CPU temperature, SD card, reboot |
 | `services` (purple server) | a service stopped answering, alerts watchdog |
@@ -44,7 +47,7 @@ Every message carries an `Icon` header, so the phone shows a coloured icon at th
 | `backup` (blue disk stack) | backup results and age |
 | `resolved` (green check) | every "Resolved: ..." message |
 
-- **Sources:** SVG files in [pi/ntfy/icons/](pi/ntfy/icons/), plus [preview.html](pi/ntfy/icons/preview.html), the page used to choose them (tap options, copy the choices). New icon: add an SVG there (100x100, the glyph in a rounded square), run `bash pi/ntfy/icons/render.sh` (ImageMagick) and copy the PNGs to `~/proxy/www/ntfy-icons/` on the Pi.
+- **Sources:** SVG files in [pi/ntfy/icons/](pi/ntfy/icons/), plus [preview.html](pi/ntfy/icons/preview.html), the page used to choose them (tap options, copy the choices), and [preview-phones.html](pi/ntfy/icons/preview-phones.html) for the per-device phone icons (2026-12-06). New icon: add an SVG there (100x100, the glyph in a rounded square), run `bash pi/ntfy/icons/render.sh` (ImageMagick) and copy the PNGs to `~/proxy/www/ntfy-icons/` on the Pi.
 - **Served at** `http://ntfy.lan/icons/<name>.png` by the proxy; ntfy only accepts PNG or JPEG, and the phone downloads the file itself, so icons show only on the home network (the text still arrives elsewhere).
 - **Where it is set:** `ICON_BY_KEY` and `icon_for()` in [pi/alerts/alerts.py](pi/alerts/alerts.py), `notify` in [pi/steps/steps.py](pi/steps/steps.py), the sixth argument of `notify` in [laptop/lib/common.sh](laptop/lib/common.sh), and NetAlertX's `NTFY_CUSTOM_HEADERS` setting.
 
