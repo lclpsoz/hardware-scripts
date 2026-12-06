@@ -653,7 +653,13 @@ while :; do
   set_lock
   keeper_ctl
   if [ "$sync_s" -gt 0 ]; then                                             # the watch first, on time
-    [ "$wpace" != "$sync_s" ] && { wpace=$sync_s; plan_watch; }            # a Walk started or ended: plan anew
+    if [ "$wpace" != "$sync_s" ]; then                                    # a Walk started or ended: plan anew, but when the
+      # pace slows (a Walk ended) the try already planned for the minute in progress still runs: the walk's last minute
+      # comes at once, and steps in it start the Walk again. On 12-06 the Walk ended at 17:04:02 and the try due at
+      # 17:04:01 (60 steps) was dropped for the next 20-min slot.
+      if [ -n "$wpace" ] && [ "$sync_s" -gt "$wpace" ] && [ $(( wnext - EPOCHSECONDS )) -le 65 ]; then wpace=$sync_s
+      else wpace=$sync_s; plan_watch; fi
+    fi
     [ "$EPOCHSECONDS" -ge "$wnext" ] && watch_try
   else wpace=; fi
   due "$last_samp" "$sample_s" && { job 0 sample; last_samp=$now; }
