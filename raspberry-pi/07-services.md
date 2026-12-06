@@ -37,6 +37,10 @@ browser ── http://beszel.lan ──► DNS: Pi-hole local record → 192.168
 - Names only work on devices that use Pi-hole for DNS. A VPN, a work DNS setting or mobile data won't resolve them; use the IP and port from the table instead.
 - `router.lan` resolves, but some ISP routers reject unknown host names, so the links page opens the router by IP.
 
+## Laptop address for netalertx.lan
+
+The proxy forwards `netalertx.lan` to NetAlertX on the laptop, but the laptop's address is not kept in this public repo. `nginx.conf` includes `/etc/nginx/local/netalertx.conf`, which exists only on the Pi in `~/proxy/local/` (template: [pi/proxy/local/netalertx.conf.example](pi/proxy/local/netalertx.conf.example)). Create it before deploying a new `nginx.conf` or `docker-compose.yml`, or the proxy fails its config test.
+
 ## Add a service
 
 1. Add a `server { server_name new.lan; location / { proxy_pass http://127.0.0.1:PORT; } }` block to [pi/proxy/nginx.conf](pi/proxy/nginx.conf), and a card to [pi/proxy/www/index.html](pi/proxy/www/index.html).
