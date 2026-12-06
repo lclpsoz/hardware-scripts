@@ -148,7 +148,7 @@ NOTIF_DEFAULTS = {
     "battery": {"title": "Charge the street phone", "msg": "Street phone battery is at {battery}%. Plug it in.", "prio": 4, "repeat_s": 840},
     # Street phone answers the Pi's pings (it is home) but its job has sent nothing for street_silent_min (Doze holds it back).
     "street_silent": {"title": "Street phone sent no data", "msg": "Street phone is home but has sent nothing for {hours} h (battery was {battery}%). Open Termux once to wake its job.", "prio": 4, "repeat_s": 7200},
-    "silent": {"title": "Steps: phone silent", "msg": "No step data from the phone for {gap} min; reminders paused. Check Termux on the main phone.", "prio": 3, "repeat_s": 1800},
+    "silent": {"title": "Steps: phone silent", "msg": "No step data from the main phone for {gap} min; reminders paused. It is out of the house, off, or Termux stopped.", "prio": 3, "repeat_s": 1800},
 }
 TAGS = {"level1": "walking", "level2": "warning", "level3": "rotating_light", "level4": "rotating_light",
         "moved": "tada", "snoozed": "zzz", "snooze_end": "alarm_clock", "giveup": "hourglass_flowing_sand", "silent": "warning", "battery": "battery", "street_silent": "warning"}
@@ -211,6 +211,8 @@ DEFAULTS = {
     "presence_mac": E("PRESENCE_MAC", "").lower(),      # the street phone's Wi-Fi address (its IP changes); empty = presence check off
     "presence_ip": E("PRESENCE_IP", ""),                # optional extra address to try first
     "presence_every_s": 60,                             # ping the phone this often
+    "main_away_min": 15,                                # main phone: no request from it and no ping answer for this long while the street
+                                                        # phone is home = it left the house on its own: pause the timer, no silent alarm (0 = off)
     "street_silent_min": 120,                           # street phone home (answers pings) but no upload for this long: notify (0 = off)
     "battery_warn_pct": 40,                             # street phone: warn at or below this battery % (when not charging)
     "presence_away_min": 8,                             # no ping reply for this long = away
@@ -230,6 +232,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "walk": {"start": 0.0, "last_step": 0.0},        # Walk button: fast mode runs while steps keep coming
      "pause_start": 0.0, "pause_until": 0.0, "pause_free": False,           # pause bank spent: the sitting clock is frozen between these
      "away_log": [],                                   # [[start, end], ...] of past away periods (a walk in one resets the timer to its end)
+     "main_seen": time.time(), "main_away": False, "main_away_since": 0.0,
      "batt_told": 0.0, "street_silent_told": 0.0, "home_since": time.time(), "main_ip": "",
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
      "goal_t": 0.0, "quiet_seen": 0.0, "stale_told": 0.0, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
@@ -658,6 +661,7 @@ def validate(d):
         num(f"health_{k}_bad_min", 1, 2880)
     num("battery_warn_pct", 5, 90)
     num("street_silent_min", 0, 10080)
+    num("main_away_min", 0, 720)
     if "presence_mac" in d:
         mac = str(d["presence_mac"]).strip().lower()
         if re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
@@ -1039,6 +1043,10 @@ def presence_loop():
                         compact_pings()
                     if rtt is not None:
                         mark_home(t, ip)
+                with lock:
+                    mip = S["main_ip"]
+                if mip and ping_once(mip) is not None:        # the main phone answers too (Wi-Fi on, even while its loop sleeps)
+                    S["main_seen"] = time.time()
         except Exception as e:
             log("presence error:", e)
         time.sleep(every)
@@ -1891,6 +1899,34 @@ def reward_state(t):
     return out
 
 
+def note_main(ip):
+    """A request came from the main phone (its loop, wherever its address is now): it is on the home network."""
+    S["main_ip"] = ip
+    S["main_seen"] = time.time()
+
+
+def main_away_eval(t):
+    """The main phone has not been heard for main_away_min (no request, no ping answer) while the street phone is home:
+    you took the main phone out alone (12-05: three and a half hours in shops, sitting-timer alarms kept ringing for a
+    person who was walking). Returns True while it is away; tick then holds the sitting timer (the "phone silent" alarm
+    still follows at stale_min: an away phone and a dead one look the same). Not in quiet hours (the phone is suspended then), and not while the street phone is away
+    (that already pauses the timer). Caller holds the lock."""
+    limit = SET["main_away_min"] * 60
+    if not limit or not S["main_ip"] or not presence_on() or S["away"] or not SET["enabled"] or in_quiet(t):
+        if S["main_away"]:
+            S["main_away"] = False
+        return False
+    gone = t - S["main_seen"] > limit
+    if gone and not S["main_away"]:
+        S["main_away"], S["main_away_since"] = True, S["main_seen"]
+        log("main phone away: nothing heard since", time.strftime("%H:%M:%S", time.localtime(S["main_seen"])),
+            "- sitting timer held")
+    elif not gone and S["main_away"]:
+        S["main_away"] = False
+        log("main phone back after", round((t - S["main_away_since"]) / 60), "min")
+    return S["main_away"]
+
+
 def street_silent_eval(t):
     """The street phone answers the Pi's pings (home, Wi-Fi on) yet nothing has arrived from it for street_silent_min:
     its job is being held back (Doze) or Termux was killed. The wait counts from the later of its last upload and its
@@ -1943,10 +1979,12 @@ def tick():
             S["last_move"] = t
             S["level_sent"] = 0
             return
-        if data_age_ref() and t - max(data_age_ref(), S["quiet_seen"]) > SET["stale_min"] * 60:
+        gone = main_away_eval(t)          # silent for main_away_min while the street phone is home: out alone, or off (a dead battery)
+        stale = bool(data_age_ref() and t - max(data_age_ref(), S["quiet_seen"]) > SET["stale_min"] * 60)
+        if gone or stale:
             S["last_move"] = t
             S["level_sent"] = 0
-            if t - S["stale_told"] >= SET["notif"]["silent"]["repeat_s"]:       # again every repeat_s (30 min) until data returns
+            if stale and t - S["stale_told"] >= SET["notif"]["silent"]["repeat_s"]:     # the alarm still comes: away and dead look the same       # again every repeat_s (30 min) until data returns
                 S["stale_told"] = t
                 send("silent", gap=round((t - data_age_ref()) / 60))
             return
@@ -2018,6 +2056,8 @@ def presence_state(t):
             "seen_age_s": round(t - S["last_home"]), "away_since": S["away_start"] if S["away"] else 0,
             "away_for_min": round((t - S["away_start"]) / 60, 1) if S["away"] else 0,
             "last_ping": lp, "ok_1h": sum(x[1] for x in recent), "n_1h": len(recent),
+            "main": {"away": S["main_away"], "seen_age_s": round(t - S["main_seen"]), "away_min": SET["main_away_min"],
+                     "away_since": S["main_away_since"] if S["main_away"] else 0},
             "street": {"upload_age_s": round(t - S["street"]["uploaded_at"]) if S["street"]["uploaded_at"] else None,
                        "counter": S["street"]["last_n"], "battery": S["street"]["battery"], "plugged": S["street"]["plugged"], "steps_today": day(t).get("src", [0, 0, 0])[1]}}
 
@@ -2326,7 +2366,7 @@ class H(BaseHTTPRequestHandler):
                 if not isinstance(rows, list) or len(rows) > 2000:
                     return self.reply(400, {"error": "samples must be a list of up to 2000 [time, counter]"})
                 if dev == "main":                  # the main phone's queue; the reply is the same as for /steps
-                    S["main_ip"] = self.client_address[0]  # for its Pi-hole queries (use_loop); the address can change
+                    note_main(self.client_address[0])      # for its Pi-hole queries (use_loop) and presence; the address can change
                     bs = body.get("battery_samples")       # main-loop.sh only
                     if isinstance(bs, list) and len(bs) <= 700:
                         with lock:
@@ -2344,7 +2384,7 @@ class H(BaseHTTPRequestHandler):
                 return self.reply(200, {"ok": True, "credited": total, "reset": did})
             if u.path == "/steps/plan":              # cheap check between uploads: has the pace changed (a Walk)?
                 if "sig" in q:
-                    S["main_ip"] = self.client_address[0]
+                    note_main(self.client_address[0])
                 if "sig" not in q:                   # steps-loop.sh: answer at once
                     with lock:
                         nxt = next_report_s(time.time())
@@ -2365,6 +2405,7 @@ class H(BaseHTTPRequestHandler):
                     rows = body["rows"]
                     if not isinstance(rows, list) or len(rows) > 3000:
                         return self.reply(400, {"error": "rows must be a list of up to 3000 [time, steps]"})
+                    note_main(self.client_address[0])
                     with lock:
                         kept, added = add_watch(rows, body.get("through", 0), time.time(), body.get("syncs"),
                                                 {k: body.get(k) for k in ("sms", "snap", "db", "att", "heal")})

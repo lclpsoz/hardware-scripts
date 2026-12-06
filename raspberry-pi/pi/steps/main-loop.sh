@@ -16,6 +16,12 @@
 # wake-lock. Each battery reading carries the pace's label (day, night, an experiment variant), so /api/exp compares
 # the drain. See raspberry-pi/12-sedentary-reminders.md, "Main phone battery".
 #
+# Away from the Pi (from 2026-12-06): samples and readings queue (about 10 days); after 2 minutes without an answer the
+# wake-lock is let go and the retries back off (5 s up to 2 min). When the Pi answers again ("back in reach", also in
+# quiet hours) or the scheduler job below finds old samples waiting, everything is sent at once and the watch is synced.
+# A Termux job (installed below, ids 41 and 42, every 15 min, one of them on Wi-Fi only) runs `main-loop.sh kick`: it
+# starts the loop if it is not running (a dead battery, a killed Termux) and asks a running one to flush old samples.
+#
 # Install (stops the two old loops and moves their Termux:Boot entries to ~/.termux/boot-old):
 #   curl -fsS http://192.168.0.250:8097/main.sh -o ~/main-loop.sh && bash ~/main-loop.sh install
 # Back to the old loops: bash ~/main-loop.sh undo
@@ -28,6 +34,8 @@ LOG=~/main-loop.log
 Q=~/.steps-main-queue
 BQ=~/.main-batt-queue
 TMPF=${TMPDIR:-/data/data/com.termux/files/usr/tmp}/main-loop.$$
+FLUSHF=~/.main-loop.flush        # `kick` creates it to ask the running loop to send its queues now
+KICKS=~/main-loop-kick.sh        # what the scheduler jobs run
 LK=~/.main-loop.lock            # a folder: mkdir is atomic, so two copies starting together cannot both run
 stop_all() {     # every running copy of this loop, and Termux:API calls left hanging by one (a stuck spoken alarm was seen)
   pkill -f 'bash .*main-loop\.sh$'; pkill -f 'termux-tts-speak'; pkill -f 'libexec/termux-api'; rm -rf "$LK" ~/.main-loop.pid
@@ -51,15 +59,37 @@ if [ "$1" = install ]; then
   sleep 1
   termux-wake-unlock   # a lock left from before (one unlock always releases Termux's lock); the loop takes its own when needed
   nohup bash ~/main-loop.sh >/dev/null 2>&1 &
-  echo "main-loop started; it starts on boot too. Watch it: tail -f ~/main-loop.log"
+  # the street phone's trick: Android's job scheduler starts a small script every 15 min (id 41, any network) and soon
+  # after the phone joins Wi-Fi (id 42). Only these two ids are touched.
+  printf '#!/data/data/com.termux/files/usr/bin/bash\nexec bash ~/main-loop.sh kick\n' > "$KICKS"; chmod +x "$KICKS"
+  termux-job-scheduler --cancel --job-id 41 >/dev/null 2>&1; termux-job-scheduler --cancel --job-id 42 >/dev/null 2>&1
+  termux-job-scheduler --job-id 41 --script "$KICKS" --period-ms 900000 --network any --persisted true
+  termux-job-scheduler --job-id 42 --script "$KICKS" --period-ms 900000 --network unmetered --persisted true
+  echo "main-loop started; it starts on boot too, and Android's job scheduler restarts it if it dies. Watch it: tail -f ~/main-loop.log"
   exit 0
 fi
 if [ "$1" = undo ]; then
-  stop_all; rm -f ~/.termux/boot/main-loop
+  stop_all; rm -f ~/.termux/boot/main-loop "$KICKS"
+  termux-job-scheduler --cancel --job-id 41 >/dev/null 2>&1; termux-job-scheduler --cancel --job-id 42 >/dev/null 2>&1
   for f in ~/.termux/boot-old/*; do [ -f "$f" ] && mv "$f" ~/.termux/boot/ && echo "restored $(basename "$f")"; done
   termux-wake-lock
   for s in steps-loop.sh watch-loop.sh; do [ -f ~/"$s" ] && nohup bash ~/"$s" >/dev/null 2>&1 & done
   echo "old loops started again"
+  exit 0
+fi
+
+if [ "$1" = kick ]; then       # run by the scheduler jobs, never by hand
+  op=$(cat "$LK/pid" 2>/dev/null)
+  if [ -n "$op" ] && kill -0 "$op" 2>/dev/null && grep -q main-loop "/proc/$op/cmdline" 2>/dev/null; then
+    # running: ask for a flush when step samples have waited 25 min or more (a normal upload leaves none that old), so the
+    # night's empty queue and the slow day pace cost nothing
+    [ -s "$Q" ] && read -r qt _ < "$Q" && [[ $qt =~ ^[0-9]+$ ]] && [ $(( EPOCHSECONDS - qt )) -ge 1500 ] \
+      && curl -fsS -m 6 --connect-timeout 3 -H "X-Token: $TOKEN" "$PI/steps/plan?wait=0&sig=kick" > /dev/null 2>&1 && : > "$FLUSHF"
+    exit 0
+  fi
+  rm -rf "$LK"
+  log "kick: the loop was not running, starting it"
+  nohup bash ~/main-loop.sh >/dev/null 2>&1 &
   exit 0
 fi
 
@@ -85,6 +115,7 @@ defaults() {      # the slow day pace until the Pi says otherwise, and when it h
 defaults
 label=; have_lock=; sig=; since=0; plan_at=0; syncs=; sl=0; nw=0; fallback=1   # 1: the defaults are in force already
 gbdead=0; gbold=0; last_heal=0; HEALS=; healrec=     # Gadgetbridge watchdog (heal_gb)
+down=0; down_since=0; bo=5; flush=0; elock=0; AWAY_LOCK_S=${AWAY_LOCK_S:-120}     # the Pi out of reach: first failure, back-off, flush request
 # ---- day instrumentation, sent with each battery reading: na = Termux:API calls since the last reading (the Termux:API
 # app's CPU, about 92 % of what Android charges to Termux, grows with them), lh = seconds the wake-lock was held,
 # gm = the watch's address was found in Gadgetbridge's export (1/0, for the connect step; the address is never sent)
@@ -128,20 +159,31 @@ apply_plan() {    # $1 = a reply of the Pi that holds a plan (it has "sig"); ret
   local s=
   pt "$1" sig s || return 1
   sig=$s; plan_at=$EPOCHSECONDS; fallback=0
+  if [ "$down_since" -gt 0 ]; then       # the Pi answers again after being out of reach
+    [ $(( EPOCHSECONDS - down_since )) -ge "$AWAY_LOCK_S" ] && { flush=1; log "back in reach after $(( (EPOCHSECONDS - down_since) / 60 )) min ($down failures): sending everything now"; }
+    down=0; down_since=0
+  fi
+  bo=5
   pn "$1" next_s up_s; pn "$1" sample_s sample_s; pn "$1" sync_s sync_s
   pn "$1" batt_s batt_s; pn "$1" poll_s poll_s; pn "$1" lock want_lock; pn "$1" since since
   newlabel=; pt "$1" exp newlabel
   return 0
 }
 
+calc_lock() {      # the lock wanted, but not while the Pi has been out of reach for AWAY_LOCK_S (no fast mode away from home)
+  elock=$want_lock
+  [ "$down_since" -gt 0 ] && [ $(( EPOCHSECONDS - down_since )) -ge "$AWAY_LOCK_S" ] && elock=0
+}
+pi_fail() { down=$(( down + 1 )); [ "$down_since" = 0 ] && down_since=$EPOCHSECONDS; }
 set_lock() {
-  [ "$want_lock" = "$have_lock" ] && return
-  if [ "$want_lock" = 1 ]; then timeout -k 2 15 termux-wake-lock > /dev/null 2>&1 < /dev/null; lock_since=$EPOCHSECONDS
+  calc_lock
+  [ "$elock" = "$have_lock" ] && return
+  if [ "$elock" = 1 ]; then timeout -k 2 15 termux-wake-lock > /dev/null 2>&1 < /dev/null; lock_since=$EPOCHSECONDS
   else
     timeout -k 2 15 termux-wake-unlock > /dev/null 2>&1 < /dev/null
     [ "$lock_since" -gt 0 ] && LH=$(( LH + EPOCHSECONDS - lock_since )); lock_since=0
   fi
-  have_lock=$want_lock; log "wake-lock $([ "$want_lock" = 1 ] && echo held || echo released)"
+  have_lock=$elock; log "wake-lock $([ "$elock" = 1 ] && echo held || echo released)$([ "$elock" != "$want_lock" ] && echo ' (Pi out of reach)')"
 }
 
 # ---- jobs
@@ -181,10 +223,18 @@ batt() {          # one reading, tagged with the experiment label in force ($lab
   pn "$c" charge_counter cc; [ -n "$cc" ] && cc=$(( cc / 1000 ))             # uAh -> mAh
   [ -r $B/charge_counter ] && read -r cs 2>/dev/null < $B/charge_counter      # raw, free if this phone allows it
   [ -r $B/current_now ] && read -r cn 2>/dev/null < $B/current_now
-  ms=$(( (${EPOCHREALTIME//[.,]/} - t0) / 1000 ))
+  ms=$(( (${EPOCHREALTIME//[.,]/} - t0) / 1000 ))                          # the battery call only; the motion read below is extra
+  # Motion (mv, from 2026-12-06): the spread of 8 accelerometer readings x 100, about 0 for a phone lying still and
+  # tens or hundreds when it is carried. termux-sensor gives no timestamp for the step counter, so this is the check that
+  # tells a phone that was carried while the step counter stayed flat (the counter missed steps) from one that lay still.
+  local mv=-
+  tcall timeout -k 2 10 termux-sensor -s Accelerometer -n 8 > "$TMPF" 2>/dev/null < /dev/null; NA=$(( NA + 1 ))
+  mv=$(tr -d ' \n' < "$TMPF" 2>/dev/null | grep -o '"values":\[[^]]*\]' | sed 's/.*\[//; s/\]//' \
+       | awk -F, 'NF>=3 {m=sqrt($1*$1+$2*$2+$3*$3); n++; s+=m; q+=m*m} END {if (n>1) {v=q/n-(s/n)^2; if (v<0) v=0; printf "%d", sqrt(v)*100}}')
+  [ -n "$mv" ] || mv=-
   local cj="${CJ[*]}" tm="${TM[*]}"
   [ "$have_lock" = 1 ] && [ "$lock_since" -gt 0 ] && { LH=$(( LH + EPOCHSECONDS - lock_since )); lock_since=$EPOCHSECONDS; }
-  x="v:${v:--};ca:${ca:--};cc:${cc:--};cy:${cy:--};cs:${cs:--};cn:${cn:--};lb:${label:--};lk:${have_lock:--};sl:$sl;nw:$nw;cj:${cj// /,};tm:${tm// /,};lo:$LO;ap:$AP;na:$NA;lh:$LH;gm:$GM;ul:$ul"
+  x="v:${v:--};ca:${ca:--};cc:${cc:--};cy:${cy:--};cs:${cs:--};cn:${cn:--};lb:${label:--};lk:${have_lock:--};sl:$sl;nw:$nw;cj:${cj// /,};tm:${tm// /,};lo:$LO;ap:$AP;na:$NA;lh:$LH;gm:$GM;ul:$ul;mv:$mv"
   echo "$EPOCHSECONDS $pct $pl ${tmp:--} ${cur:--} ${st:0:1} - $ms $x" >> "$BQ"
   sl=0; nw=0; CJ=(0 0 0 0 0 0); TM=(0 0 0 0); NA=0; LH=0
 }
@@ -245,6 +295,7 @@ upload() {        # both queues in one request; the reply is the plan, and an al
       dismiss_timers "$pk"
     fi
   else
+    pi_fail
     log "Pi not reachable, $cnt samples and $bcnt battery readings kept: ${r:0:120}"
   fi
   # never let the queues grow without end while the Pi is away (about two days of samples, a week of readings)
@@ -353,6 +404,7 @@ send_watch() {    # the rows the Pi does not have, and the study fields
     log "watch: sent rows since $since (data through $through): ${r:0:160}"
     syncs=; sms=; nsync=0; att=; natt=0; healrec=
   else
+    pi_fail
     log "watch: Pi not reachable, rows kept in Gadgetbridge's database: ${r:0:120}"
   fi
 }
@@ -379,6 +431,13 @@ watch_try() {     # one aligned try: sync, give the data time to come, export, l
   fi
 }
 
+watch_flush() {   # after an absence (also in quiet hours): fetch what the watch holds and send what the Pi lacks
+  [ "$since" -gt 0 ] || return
+  job 3 sync_watch; sleep "$WSETTLE"
+  if job 4 export_read; then job 4 send_watch; else log "flush: no watch export, the next aligned sync will do"; fi
+  [ "$sync_s" -gt 0 ] && plan_watch
+}
+
 nap() {           # sleep; time beyond what was asked = the phone was suspended (sleep stops while it is)
   local a=$EPOCHSECONDS o
   sleep "$1"
@@ -403,6 +462,7 @@ wait_for() {      # $1 = seconds until the next job
     # Suspended time does not count for curl or sleep, so short holds cost nothing while the phone sleeps.
     while :; do
       left=$(( t0 + d - EPOCHSECONDS )); [ "$left" -le 0 ] && return
+      [ -e "$FLUSHF" ] && return                       # `kick` found old samples waiting
       h=$(( left < HOLD_MAX ? left : HOLD_MAX ))
       if [ "$h" -lt 8 ]; then nap "$h"; continue; fi
       a=$EPOCHSECONDS
@@ -410,9 +470,13 @@ wait_for() {      # $1 = seconds until the next job
              "$PI/steps/plan?wait=$h&sig=$sig" 2>/dev/null); then
         tt=${r##*$'\n'}; r=${r%$'\n'*}; tt=${tt%[.,]*}
         if [[ $tt =~ ^[0-9]+$ ]]; then gone=$(( EPOCHSECONDS - a - tt )); [ "$gone" -gt 1 ] && sl=$(( sl + gone )); fi
-        apply_plan "$r" && [ "$sig" != "$old" ] && return
+        apply_plan "$r" && { [ "$sig" != "$old" ] || [ "$flush" = 1 ]; } && return
       else
-        nap 5                                           # Pi away or the connection broke: do not spin
+        # Pi away or the connection broke: do not spin. Back off 5, 10, 20 ... 120 s (a walk through the shops used to
+        # cost about 12 wake-ups a minute); the first answer resets it (apply_plan)
+        pi_fail
+        h=$bo; [ "$h" -gt "$left" ] && h=$left
+        nap "$h"; bo=$(( bo * 2 > 120 ? 120 : bo * 2 ))
       fi
     done
   else
@@ -446,8 +510,11 @@ while :; do
   due "$last_samp" "$sample_s" && { job 0 sample; last_samp=$now; }
   due "$last_batt" "$batt_s" && { job 1 batt; last_batt=$now; }
   due "$last_up" "$up_s" && { job 2 upload; last_up=$now; }
+  [ -e "$FLUSHF" ] && { rm -f "$FLUSHF"; flush=1; log "flush asked by the scheduler job: old samples are waiting"; }
+  if [ "$flush" = 1 ]; then flush=0; job 2 upload; last_up=$EPOCHSECONDS; watch_flush; fi
   # an upload brought a new experiment hour or wake-lock: apply it now (nothing else is due again yet)
-  { [ "$newlabel" != "$label" ] || [ "$want_lock" != "$have_lock" ]; } && continue
+  calc_lock
+  { [ "$newlabel" != "$label" ] || [ "$elock" != "$have_lock" ]; } && continue
   next=900
   for p in "$last_samp:$sample_s" "$last_batt:$batt_s" "$last_up:$up_s"; do
     i=${p#*:}; [ "$i" -gt 0 ] || continue
