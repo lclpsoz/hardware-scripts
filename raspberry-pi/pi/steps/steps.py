@@ -33,7 +33,9 @@ Endpoints (token in header X-Token or ?t=):
   GET  /api/exp?days=14       main phone battery experiment: drain per variant (see EXP_VARIANTS_ALL)
   POST /api/ride              a cycling activity file (FIT, TCX or GPX) as the raw body, up to 4 MB: converted to steps per minute
                               (distance, time and heart rate, see ride.py) and added as the "ride" source; the same ride sent
-                              again replaces its earlier steps. GET /api/rides lists them, POST /api/ride/delete?id=... removes one
+                              again replaces its earlier steps. GET /api/rides lists them, GET /api/ride?id=... gives one whole
+                              (per-minute steps, speed and heart rate), POST /api/ride/delete?id=... removes one. The page: /rides.
+                              /settings: the main page in settings mode
   POST /walk                  the Walk button: snooze for at least walk_snooze_min (it grows while you keep walking) and run fast mode until walk_idle_s without a step (but at least walk_wait_s after the press)
   POST /snooze?min=15         mute reminders for one of the snooze lengths offered right now
   GET  /resume                cancel the snooze (the timer was never paused)
@@ -78,6 +80,7 @@ PORT = int(E("STEPS_PORT", "8097"))
 PUBLIC = E("STEPS_PUBLIC_URL", "http://192.168.0.250:8097")  # used by the snooze buttons
 DATA = E("DATA_DIR", "/data")
 UI_FILE = E("UI_FILE", "/app/ui.html")
+RIDES_FILE = E("RIDES_FILE", "/app/rides.html")
 ICON_DIR = E("ICON_DIR", "/app/icons")
 MANIFEST = {"name": "Steps reminders", "short_name": "Steps", "start_url": "/", "scope": "/", "display": "standalone",
             "background_color": "#ad1457", "theme_color": "#ad1457",
@@ -1523,12 +1526,16 @@ def add_ride(raw, t):
     once more. Like every source, a minute counts the larger of the sources. scan_walk then resets the sitting timer
     to the end of the ride if it ended after the last movement. Caller holds the lock. Returns the ride record
     (with `replaced`: True if it was sent before, and `added`: how much the merged series grew) or raises
-    ridelib.RideError."""
+    ridelib.RideError, also when it overlaps another ride (the ride source holds one value per minute)."""
     r = ridelib.from_bytes(raw, SET)
     if r["end"] > t + 3600:
         raise ridelib.RideError("the ride ends in the future")
     if r["start"] < t - RIDE_MAX_AGE_D * 86400:
         raise ridelib.RideError(f"the ride is older than {RIDE_MAX_AGE_D} days")
+    clash = next((x for x in rides if x["id"] != r["id"] and x["start"] < r["end"] and r["start"] < x["end"]), None)
+    if clash:                       # the same ride in another format (a GPX of a FIT) or a second device: one value per minute, so refuse
+        raise ridelib.RideError("it overlaps the ride of " + time.strftime("%d %b %H:%M", time.localtime(clash["start"])) +
+                                f" ({clash['dist_m'] / 1000:.1f} km) already uploaded; delete that one first to use this file instead")
     old = next((x for x in rides if x["id"] == r["id"]), None)
     if old:
         ride_forget(old)
@@ -1542,6 +1549,12 @@ def add_ride(raw, t):
     flush_stats()
     log(f"ride {r['id']}:", r["sport"], f"{r['dist_m'] / 1000:.1f} km,", r["steps"], "steps,", r["added"], "added to the merged series" + (" (replaced the earlier upload)" if old else ""))
     return r
+
+
+def last_ride():
+    """The ride that ended last (by its own time, not the upload), for the page's rides shortcut."""
+    r = max(rides, key=lambda x: x["end"], default=None)
+    return {"end": r["end"], "dist_m": r["dist_m"], "steps": r["steps"]} if r else None
 
 
 def del_ride(rid):
@@ -2507,6 +2520,7 @@ def state(t):
         "data_age_s": round(t - max(data_age_ref(), S["street"]["uploaded_at"])) if max(data_age_ref(), S["street"]["uploaded_at"]) else None,
         "last_step_age_s": None if last_step_t(t) is None else round(t - last_step_t(t)),
         "phone_step_age_s": phone_step_age(t), "watch_tl_s": TL_S,
+        "last_ride": last_ride(),
         **dict(zip(("watch_age_s", "watch_last_block", "watch_blocks", "watch_lag_s"), watch_timeline(t))),
         **window_info(t)}
 
@@ -2570,9 +2584,9 @@ class H(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(u.query)
         if u.path == "/health":
             return self.reply(200, {"ok": True})
-        if u.path in ("/", "/ui"):
+        if u.path in ("/", "/ui", "/rides", "/settings"):     # /settings is the same page in settings mode
             try:
-                with open(UI_FILE, "rb") as f:
+                with open(RIDES_FILE if u.path == "/rides" else UI_FILE, "rb") as f:
                     return self.reply(200, f.read(), "text/html; charset=utf-8")
             except OSError:
                 return self.reply(404, {"error": "no ui"})
@@ -2772,10 +2786,14 @@ class H(BaseHTTPRequestHandler):
                         r = add_ride(raw, time.time())
                     except ridelib.RideError as e:
                         return self.reply(400, {"error": str(e)})
-                return self.reply(200, {k: v for k, v in r.items() if k != "mins"})
+                return self.reply(200, {k: v for k, v in r.items() if k not in ("mins", "detail")})
+            if u.path == "/api/ride" and self.command == "GET":     # one ride whole: minutes and per-minute speed and heart rate
+                with lock:
+                    rec = next((x for x in rides if x["id"] == (q.get("id") or [""])[0]), None)
+                    return self.reply(200, rec) if rec else self.reply(404, {"error": "no such ride"})
             if u.path == "/api/rides":
                 with lock:
-                    return self.reply(200, {"now": int(time.time()), "rides": [{k: v for k, v in x.items() if k != "mins"} for x in reversed(rides)]})
+                    return self.reply(200, {"now": int(time.time()), "rides": [{k: v for k, v in x.items() if k not in ("mins", "detail")} for x in reversed(rides)]})
             if u.path == "/api/ride/delete" and self.command == "POST":
                 with lock:
                     ok = del_ride((q.get("id") or [""])[0])

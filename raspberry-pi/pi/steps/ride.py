@@ -201,7 +201,8 @@ def parse(b):
 def convert(pts, cfg=None, total_m=None):
     """pts as returned by parse; total_m is the distance the file's summary states, used to rescale when the points
     carry no distance of their own (only speeds, which some exporters scale wrongly). Returns the ride: start, end, moving_s, dist_m, avg_hr, max_hr, steps and
-    mins = [[minute start, steps], ...], or raises RideError."""
+    mins = [[minute start, steps], ...] (minutes with steps) and detail = [[minute start, km/h, heart rate or None], ...]
+    (every minute with recording, stops included), or raises RideError."""
     c = dict(DEFAULTS, **(cfg or {}))
     pts = sorted({p[0]: p for p in pts if p[0] > 0}.values())
     if len(pts) < 2:
@@ -247,9 +248,10 @@ def convert(pts, cfg=None, total_m=None):
                     hrs[m] = hrs.get(m, 0.0) + h * ov
                     hrw[m] = hrw.get(m, 0.0) + ov
             m += 60
-    out, total = [], 0
+    out, detail, total = [], [], 0
     for m in sorted(sec):
         kmh = dist[m] / sec[m] * 3.6
+        detail.append([m, round(kmh, 1), round(hrs[m] / hrw[m]) if hrw.get(m) else None])
         if kmh < c["ride_stop_kmh"]:
             continue
         idx = [min(kmh / c["ride_ref_kmh"], 1.5)]
@@ -266,7 +268,8 @@ def convert(pts, cfg=None, total_m=None):
     return {"id": hashlib.sha1(f"{int(start)}|{int(end)}|{round(total_d)}".encode()).hexdigest()[:12],
             "start": int(start), "end": int(end), "moving_s": int(moving), "dist_m": round(total_d),
             "avg_hr": round(sum(hr_all) / len(hr_all)) if hr_all else None,
-            "max_hr": round(max(hr_all)) if hr_all else None, "steps": total, "mins": out}
+            "max_hr": round(max(hr_all)) if hr_all else None, "steps": total, "mins": out,
+            "detail": detail}
 
 
 def from_bytes(b, cfg=None):

@@ -14,6 +14,7 @@ services:
     volumes:
       - ./steps.py:/app/steps.py:ro
       - ./ui.html:/app/ui.html:ro
+      - ./rides.html:/app/rides.html:ro   # the cycling rides page, steps.lan/rides
       - ./ride.py:/app/ride.py:ro       # cycling file (FIT/TCX/GPX) to steps converter
       - ./icons:/app/icons:ro
       - ./steps-loop.sh:/app/phone.sh:ro
