@@ -33,10 +33,10 @@ Every message carries an `Icon` header, so the phone shows a coloured icon at th
 | --- | --- |
 | `steps-remind` (pink stairs) | sitting reminders |
 | `steps-good` (green stairs) | moved, snoozed, snooze ended |
-| `steps-main` (purple phone with star) | main phone silent, main phone counts no steps |
+| `steps-main` (purple phone with star) | main phone silent, main phone counts no steps, main phone step keeper deaf |
 | `steps-street` (orange phone with map pin) | street phone sent no data |
 | `steps-street-battery` (orange battery) | charge the street phone |
-| `steps-watch` (indigo watch) | watch not syncing |
+| `steps-watch` (indigo watch) | watch not syncing, Gadgetbridge stuck |
 | `power` (orange bolt) | undervoltage, flight recorder |
 | `health` (purple chip) | memory, CPU temperature, SD card, reboot |
 | `services` (purple server) | a service stopped answering, alerts watchdog |

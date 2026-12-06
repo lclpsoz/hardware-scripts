@@ -673,7 +673,7 @@ const MODES = { watching: 'watching', away: 'away · paused', snoozed: 'reminder
 const NOTIF_META = [
   ['level1', 'Level 1 · light', true], ['level2', 'Level 2 · mid', true], ['level3', 'Level 3 · high', true], ['level4', 'Level 4 · constant', true],
   ['giveup', 'Quiet reminder after the loud phase', 'repeat'], ['moved', 'Moved enough (timer reset)', false], ['snoozed', 'Snoozed (confirmation)', false],
-  ['snooze_end', 'Snooze ended', false], ['silent', 'Phone silent', false], ['street_silent', 'Street phone home but silent', 'repeat'], ['main_flat', 'Main phone counts no steps', 'repeat'], ['watch_link', 'Watch not syncing', 'repeat'], ['battery', 'Street phone battery low', 'repeat']];
+  ['snooze_end', 'Snooze ended', false], ['silent', 'Phone silent', false], ['street_silent', 'Street phone home but silent', 'repeat'], ['main_flat', 'Main phone counts no steps', 'repeat'], ['keeper_deaf', 'Main phone step keeper deaf', 'repeat'], ['watch_link', 'Watch not syncing', 'repeat'], ['watch_export', 'Gadgetbridge stuck', 'repeat'], ['battery', 'Street phone battery low', 'repeat']];
 const PRIOS = [[1, '1 · min (hidden)'], [2, '2 · low (silent)'], [3, '3 · default (sound)'], [4, '4 · high (+ vibration)'], [5, '5 · max (loudest)']];
 function field(label, input, cls) { const l = document.createElement('label'); l.className = 'f' + (cls ? ' ' + cls : ''); l.appendChild(document.createTextNode(label)); l.appendChild(input); return l; }
 function inp(type, id, attrs) { const i = document.createElement('input'); i.type = type; i.id = id; Object.entries(attrs || {}).forEach(([k, v]) => i.setAttribute(k, v)); return i; }
