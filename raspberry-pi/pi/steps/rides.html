@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cycling rides</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%2300897b'/%3E%3Cg%20transform='translate(4%204)'%20fill='none'%20stroke='white'%20stroke-width='2.2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Ccircle%20cx='18.5'%20cy='17.5'%20r='3.5'/%3E%3Ccircle%20cx='5.5'%20cy='17.5'%20r='3.5'/%3E%3Ccircle%20cx='15'%20cy='5'%20r='1'/%3E%3Cpath%20d='M12%2017.5V14l-3-3%204-3%202%203h2'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #f6f6f4; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e2dc;
+    --accent: #c2185b; --ok: #2e7d32; --bad: #c62828; --ride: #00897b; --ridebg: #e0f2f1; --hr: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151514; --card: #1f1f1d; --text: #ecece8; --muted: #a3a39c; --line: #33332f;
+            --accent: #f06292; --ok: #66bb6a; --bad: #ef5350; --ride: #4db6ac; --ridebg: #1a3330; --hr: #ef5350; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 22px 16px 40px; }
+  a { color: var(--accent); }
+  .hd { display: flex; align-items: baseline; gap: 14px; margin: 0 0 14px; }
+  .hd a { text-decoration: none; font-size: 14px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 15px; margin: 26px 0 8px; color: var(--muted); font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 6px 0; }
+  button, .btn { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
+  .btn.primary { display: inline-block; background: var(--accent); border-color: var(--accent); color: #fff; text-align: center; }
+  button:focus-visible, .btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .split { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+  .list { flex: 1 1 260px; display: flex; flex-direction: column; gap: 8px; }
+  .detail { flex: 999 1 520px; min-width: 0; }
+  .upl input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  #upMsg { min-height: 1.2em; }
+  #upMsg.err { color: var(--bad); }
+  .ride { display: flex; flex-direction: column; text-align: left; padding: 8px 10px; border: 2px solid transparent; border-radius: 8px; background: transparent; }
+  .ride:hover { background: var(--bg); }
+  .ride.sel { border-color: var(--ride); background: var(--ridebg); }
+  .ride b { font-size: 15px; }
+  .ride span { font-size: 13px; color: var(--muted); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+  .stats div { display: flex; flex-direction: column; }
+  .stats span { font-size: 12px; color: var(--muted); }
+  .stats b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stats b.ride-c { color: var(--ride); }
+  .charts { position: relative; }
+  .ch { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin: 8px 0 2px; }
+  .charts svg { display: block; width: 100%; }
+  .axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  #cursor { position: absolute; top: 0; bottom: 18px; width: 1px; background: var(--text); opacity: .5; pointer-events: none; display: none; }
+  #readout { min-height: 1.4em; font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 8px; }
+  .form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px 14px; margin-top: 10px; }
+  label.f { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+  input[type=number] { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="hd"><a href="/">← Steps</a><h1>Cycling rides</h1></div>
+  <div class="card hidden" id="noTok">This page uses the token saved by the steps page. <a href="/">Open the steps page</a> and enter it there first.</div>
+
+  <div id="app" class="hidden">
+    <div class="split">
+      <div class="card list">
+        <label class="btn primary upl">+ Upload ride<input type="file" id="file" accept=".fit,.tcx,.gpx"></label>
+        <div class="hint" id="upMsg">A .fit file is best; .tcx and .gpx work too. Steps go to the minutes you rode.</div>
+        <div id="rides"></div>
+      </div>
+      <div class="card detail" id="detail"><p class="hint">No rides yet. Upload one on the left.</p></div>
+    </div>
+
+    <p class="hint" style="margin-top:18px">How rides become steps, and your heart-rate numbers: <a href="/settings#cycling">Settings → Cycling</a>.</p>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let token = ''; try { token = localStorage.getItem('stepsToken') || ''; } catch (e) {}
+let rides = [], sel = new URLSearchParams(location.search).get('id') || '', cur = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { cache: 'no-store', ...opts, headers: { 'X-Token': token, ...(opts.headers || {}) } });
+  if (r.status === 403) { $('app').classList.add('hidden'); $('noTok').classList.remove('hidden'); throw new Error('token'); }
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || (j.errors || []).join('; ') || r.status);
+  return j;
+}
+const hhmm = t => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+const dayName = t => new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const km = m => (m / 1000).toFixed(1);
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function drawList() {
+  const box = $('rides'); box.textContent = '';
+  if (!rides.length) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'No rides uploaded yet.'; box.appendChild(p); return; }
+  rides.forEach(r => {
+    const b = document.createElement('button'); b.className = 'ride' + (r.id === sel ? ' sel' : '');
+    b.setAttribute('aria-pressed', r.id === sel);
+    const t = document.createElement('b'); t.textContent = dayName(r.start) + ' ' + hhmm(r.start);
+    const s = document.createElement('span'); s.textContent = km(r.dist_m) + ' km · ' + Math.round(r.moving_s / 60) + ' min · ' + r.steps.toLocaleString() + ' steps';
+    b.append(t, s); b.onclick = () => pick(r.id); box.appendChild(b);
+  });
+}
+
+async function pick(id) {
+  sel = id; drawList();
+  history.replaceState(null, '', '/rides?id=' + id);
+  try { cur = await api('/api/ride?id=' + id); drawDetail(cur); } catch (e) { if (e.message !== 'token') $('detail').textContent = 'Cannot load the ride: ' + e.message; }
+}
+
+function chart(parent, label, right, h, draw) {
+  const head = document.createElement('div'); head.className = 'ch';
+  const a = document.createElement('span'); a.textContent = label; const b = document.createElement('span'); b.textContent = right;
+  head.append(a, b); parent.appendChild(head);
+  const svg = el('svg', { viewBox: '0 0 600 ' + h, preserveAspectRatio: 'none', height: h, role: 'img', 'aria-label': label }, parent);
+  el('line', { x1: 0, x2: 600, y1: h - .5, y2: h - .5, stroke: 'var(--line)', 'vector-effect': 'non-scaling-stroke' }, svg);
+  draw(svg);
+}
+
+function drawDetail(r) {
+  const box = $('detail'); box.textContent = '';
+  const t0 = Math.floor(r.start / 60) * 60, t1 = Math.max(Math.ceil(r.end / 60) * 60, t0 + 60), span = t1 - t0;
+  const X = t => (t - t0) / span * 600, bw = 60 / span * 600;
+  const title = document.createElement('div'); title.style.cssText = 'display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:baseline';
+  const h = document.createElement('b'); h.style.fontSize = '17px'; h.textContent = dayName(r.start) + ' · ' + hhmm(r.start) + '–' + hhmm(r.end) + ' · ' + r.sport;
+  const del = document.createElement('button'); del.textContent = 'Delete ride';
+  del.onclick = async () => {
+    if (!confirm('Delete this ride and its ' + r.steps.toLocaleString() + ' steps?')) return;
+    try { await api('/api/ride/delete?id=' + r.id, { method: 'POST' }); sel = ''; history.replaceState(null, '', '/rides'); load(); } catch (e) { alert(e.message); }
+  };
+  title.append(h, del); box.appendChild(title);
+  const st = document.createElement('div'); st.className = 'stats';
+  const mv = r.moving_s / 60;
+  [['Distance', km(r.dist_m) + ' km'], ['Moving', Math.round(mv) + ' min'], ['Average speed', (r.dist_m / 1000 / (mv / 60 || 1)).toFixed(1) + ' km/h'],
+   ['Heart rate', r.avg_hr ? r.avg_hr + ' / ' + r.max_hr : '–'], ['Steps', r.steps.toLocaleString(), 'ride-c']].forEach(([k, v, c]) => {
+    const d = document.createElement('div'), s = document.createElement('span'), b = document.createElement('b');
+    s.textContent = k; b.textContent = v; if (c) b.className = c; d.append(s, b); st.appendChild(d);
+  });
+  box.appendChild(st);
+
+  const wrap = document.createElement('div'); wrap.className = 'charts'; box.appendChild(wrap);
+  const steps = new Map(r.mins.map(([m, n]) => [m, n])), det = r.detail || [];
+  const smax = Math.max(60, ...r.mins.map(x => x[1]));
+  chart(wrap, 'Steps a minute', 'up to ' + smax, 70, svg => {
+    r.mins.forEach(([m, n]) => el('rect', { x: X(m) + .4, y: 70 - n / smax * 66, width: Math.max(.8, bw - .8), height: n / smax * 66, fill: 'var(--ride)', rx: .8 }, svg));
+  });
+  if (det.length) {
+    const line = (svg, key, H, max, color) => {
+      let d = '', pen = false, prev = null;
+      det.forEach(x => {
+        const v = x[key];
+        if (v == null || (prev != null && x[0] - prev > 60)) pen = false;
+        if (v != null) { d += (pen ? 'L' : 'M') + (X(x[0]) + bw / 2).toFixed(1) + ' ' + (H - 2 - v / max * (H - 6)).toFixed(1); pen = true; }
+        prev = x[0];
+      });
+      el('path', { d, fill: 'none', stroke: color, 'stroke-width': 1.8, 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke' }, svg);
+    };
+    const vmax = Math.max(10, ...det.map(x => x[1])), hrs = det.map(x => x[2]).filter(v => v), hmax = hrs.length ? Math.max(...hrs) : 0;
+    chart(wrap, 'Speed (km/h)', 'up to ' + Math.round(vmax), 56, svg => line(svg, 1, 56, vmax * 1.05, 'var(--text)'));
+    if (hmax) chart(wrap, 'Heart rate (bpm)', 'up to ' + hmax, 56, svg => line(svg, 2, 56, hmax * 1.05, 'var(--hr)'));
+  } else {
+    const p = document.createElement('p'); p.className = 'hint'; p.textContent = 'Uploaded before speed and heart rate were kept: send the file again to see them.'; wrap.appendChild(p);
+  }
+  const ax = document.createElement('div'); ax.className = 'axis';
+  [t0, t0 + span / 2, t1].forEach(t => { const s = document.createElement('span'); s.textContent = hhmm(t); ax.appendChild(s); });
+  wrap.appendChild(ax);
+  const cursor = document.createElement('div'); cursor.id = 'cursor'; wrap.appendChild(cursor);
+  const out = document.createElement('div'); out.id = 'readout'; out.className = 'hint'; out.textContent = 'Point at the charts to read a minute.'; box.appendChild(out);
+  const byMin = new Map(det.map(x => [x[0], x]));
+  wrap.onpointermove = e => {
+    const rc = wrap.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - rc.left) / rc.width));
+    const m = t0 + Math.min(span - 60, Math.floor(f * span / 60) * 60), x = byMin.get(m);
+    cursor.style.display = 'block'; cursor.style.left = ((m - t0 + 30) / span * 100) + '%';
+    out.textContent = hhmm(m) + ' · ' + (steps.get(m) || 0) + ' steps' + (x ? ' · ' + x[1] + ' km/h' + (x[2] ? ' · ' + x[2] + ' bpm' : '') : ' · not recording');
+  };
+  wrap.onpointerleave = () => { cursor.style.display = 'none'; };
+}
+
+async function load() {
+  const j = await api('/api/rides');
+  rides = j.rides;
+  if (!rides.some(r => r.id === sel)) sel = rides.length ? rides[0].id : '';
+  drawList();
+  if (sel) await pick(sel); else $('detail').innerHTML = '<p class="hint">No rides yet. Upload one on the left.</p>';
+}
+
+$('file').onchange = async () => {
+  const f = $('file').files[0], out = $('upMsg');
+  if (!f) return;
+  out.className = 'hint'; out.textContent = 'Uploading ' + f.name + '…';
+  try {
+    const r = await fetch('/api/ride', { method: 'POST', cache: 'no-store', headers: { 'X-Token': token, 'Content-Type': 'application/octet-stream' }, body: f });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 403) { $('app').classList.add('hidden'); $('noTok').classList.remove('hidden'); return; }
+    if (!r.ok) throw new Error((j.error || r.status) + (r.status === 413 ? ' (limit 4 MB)' : ''));
+    out.textContent = (j.replaced ? 'Replaced: ' : 'Added: ') + j.steps.toLocaleString() + ' steps for ' + km(j.dist_m) + ' km on ' + dayName(j.start) + (j.added < j.steps ? ' (' + j.added.toLocaleString() + ' new; the watch or a phone already counted the rest)' : '') + '.';
+    sel = j.id; await load();
+  } catch (e) { out.className = 'hint err'; out.textContent = 'Not added: ' + e.message; }
+  $('file').value = '';
+};
+if (!token) $('noTok').classList.remove('hidden');
+else { $('app').classList.remove('hidden'); load().catch(e => { if (e.message !== 'token') $('detail').textContent = 'Cannot reach the service: ' + e.message; }); }
+</script>
+</body>
+</html>

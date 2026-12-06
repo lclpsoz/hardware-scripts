@@ -11,13 +11,13 @@
 <style>
   :root {
     --bg: #f6f6f4; --card: #ffffff; --text: #1d1d1b; --muted: #6b6b66;
-    --line: #e2e2dc; --accent: #c2185b; --ok: #2e7d32; --bad: #c62828; --warn: #ef6c00; --wait: #9e9e99; --away: #3949ab; --awaybg: #e8eaf6;
+    --line: #e2e2dc; --accent: #c2185b; --ok: #2e7d32; --bad: #c62828; --warn: #ef6c00; --ride: #00897b; --dtrack: #cfcfc9; --wait: #9e9e99; --away: #3949ab; --awaybg: #e8eaf6;
     --lv: #7a5af0; --lv2: #5b3fd0; --lvbase: #2a1f5c;
     --wm: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 10'%3E%3Cpath d='M0 10V5Q10 0 20 5T40 5V10Z'/%3E%3C/svg%3E");
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #151514; --card: #1f1f1d; --text: #ecece8; --muted: #a3a39c;
-            --line: #33332f; --accent: #f06292; --ok: #66bb6a; --bad: #ef5350; --warn: #ffa726; --wait: #77776f; --away: #9fa8da; --awaybg: #232640; --lv: #8e74ff; --lv2: #6a4fe0; --lvbase: #251c52; }
+            --line: #33332f; --accent: #f06292; --ok: #66bb6a; --bad: #ef5350; --warn: #ffa726; --ride: #4db6ac; --dtrack: #3a3a36; --wait: #77776f; --away: #9fa8da; --awaybg: #232640; --lv: #8e74ff; --lv2: #6a4fe0; --lvbase: #251c52; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -72,7 +72,23 @@
   td, th { padding: 6px 4px; border-top: 1px solid var(--line); }
   td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   .mini { height: 8px; background: var(--accent); border-radius: 4px; min-width: 1px; }
-  #msg { min-height: 1.4em; font-size: 14px; margin-top: 8px; }
+  #msg { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 50; max-width: min(560px, 92vw); font-size: 14px;
+         background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+  #msg:empty { display: none; }
+  /* steps.lan/settings is this same page in settings mode (html.pg-settings): only the settings, one section at a time */
+  .pg-main #settingsPage { display: none; }
+  .pg-settings #app > :not(#settingsPage):not(#msg) { display: none !important; }
+  #settingsPage { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; margin-top: 10px; }
+  .setnav { flex: 0 0 190px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 12px; }
+  .setnav button { text-align: left; border: 0; background: transparent; padding: 9px 12px; border-radius: 8px; color: var(--text); }
+  .setnav button:hover { background: var(--card); }
+  .setnav button.on { background: var(--card); box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
+  .setpanel { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  .setsec:not(.on) { display: none; }
+  .setsec h3 { margin: 0 0 10px; font-size: 17px; }
+  .setsec a { color: var(--accent); }
+  .savebar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; z-index: 5; }
+  @media (max-width: 720px) { .setnav { flex-basis: 100%; flex-direction: row; flex-wrap: wrap; position: static; } }
   #msg.err { color: var(--bad); } #msg.ok { color: var(--ok); }
   .hint { color: var(--muted); font-size: 13px; margin-top: 6px; }
   svg text { fill: var(--muted); font-size: 11px; }
@@ -201,7 +217,7 @@
   #heroCard .hero { gap: 0 20px; }
   /* compact top: bell dot with options popover, (i) details, sitting card 2/3 + today tiles 1/3 */
   main { position: relative; padding-top: 14px; }
-  .hd { display: flex; align-items: center; gap: 8px; padding-right: 76px; margin: 0 0 8px; min-height: 28px; }
+  .hd { display: flex; align-items: center; gap: 8px; padding-right: 150px; margin: 0 0 8px; min-height: 28px; }
   .hd h1 { font-size: 20px; margin: 0; line-height: 1.2; }
   .info { position: relative; display: inline-grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 50%; border: 1px solid var(--muted); color: var(--muted); font: italic 11px Georgia, serif; background: transparent; padding: 0; cursor: help; }
   .info:hover, .info:focus-visible { color: var(--text); border-color: var(--text); outline: none; }
@@ -219,6 +235,15 @@
   .awk.auto.on svg { stroke: #fff; }
   .awk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   #awkVid { position: fixed; right: 0; bottom: 0; width: 2px; height: 2px; opacity: .02; pointer-events: none; }
+  .ridebtn { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 2px var(--muted); }
+  .ridebtn svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+  .ridebtn .rin { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; }
+  /* drain: in the 24 h after a ride ENDED the ring is a clock that empties (--p = share of the day left) */
+  .ridebtn.drain { box-shadow: none; background: conic-gradient(var(--ride) 0 calc(var(--p) * 1%), var(--dtrack) 0); }
+  .ridebtn.drain .rin { background: var(--bg); }
+  .ridebtn.drain svg { stroke: var(--ride); }
+  .pg-settings .gearbtn { background: var(--muted); box-shadow: none; } .pg-settings .gearbtn svg { stroke: var(--bg); }
+  .ridebtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .ndot { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--ok); padding: 0; display: grid; place-items: center; cursor: pointer; box-shadow: 0 0 0 1px var(--line); }
   .ndot svg { width: 15px; height: 15px; stroke: #fff; fill: none; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
   .ndot.mid { background: var(--warn); }
@@ -407,7 +432,7 @@
 <video id="awkVid" muted playsinline loop aria-hidden="true"></video>
 <main>
   <div class="hd"><h1>Steps reminders</h1><span class="info" tabindex="0" aria-label="About this page">i<span class="tip">Nudges you to walk when the phone step counter stays flat · <a href="http://home.lan/">all services</a></span></span></div>
-  <div class="nwrap"><button class="awk auto" id="awk" aria-label="Keep this computer awake"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button><button class="ndot" id="ndot" aria-label="Desktop notifications" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>
+  <div class="nwrap"><a class="ridebtn gearbtn" href="/settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></a><a class="ridebtn" id="rideBtn" href="/rides" aria-label="Cycling rides" title="Cycling rides"><span class="rin"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg></span></a><button class="awk auto" id="awk" aria-label="Keep this computer awake"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button><button class="ndot" id="ndot" aria-label="Desktop notifications" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>
       <div class="card" id="deskCard">
       <div class="row" style="justify-content:space-between;margin:0">
         <label class="check"><input type="checkbox" id="dk_on"> <b>Desktop notifications</b></label>
@@ -441,6 +466,7 @@
   </div>
 
   <div id="app" class="hidden">
+    <div id="msg" role="status"></div>
     <div class="banner hidden" id="welcome"><div class="ic">🏠</div><div><b id="welTitle"></b><div class="hint" id="welText" style="margin:2px 0 0"></div></div><button id="welOk">OK</button></div>
     <div class="topgrid">
     <div class="card" id="heroCard">
@@ -498,7 +524,7 @@
     <h2>All steps: phone, street phone and watch</h2>
     <div class="card">
       <svg id="rep" viewBox="0 0 480 160" width="100%" role="img" aria-label="Cumulative steps from all sources over time"></svg>
-      <div class="legend"><span><i class="sw" style="background:var(--text)"></i>counted (larger source per minute)</span><span><i class="sw" style="background:var(--accent)"></i>main phone</span><span><i class="sw" style="background:var(--away)"></i>street phone</span><span><i class="sw" style="background:var(--ok)"></i>watch</span><span><i class="sw" style="background:var(--warn)"></i>cycling ride</span><span><i class="sw" style="background:var(--bad);opacity:.3"></i>no source reporting</span></div>
+      <div class="legend"><span><i class="sw" style="background:var(--text)"></i>counted (larger source per minute)</span><span><i class="sw" style="background:var(--accent)"></i>main phone</span><span><i class="sw" style="background:var(--away)"></i>street phone</span><span><i class="sw" style="background:var(--ok)"></i>watch</span><span><i class="sw" style="background:var(--ride)"></i>cycling ride</span><span><i class="sw" style="background:var(--bad);opacity:.3"></i>no source reporting</span></div>
       <div class="hint" id="repNote"></div>
       <div class="srcbox" id="watchCard">
       <div class="row" style="gap:10px"><span id="wPill" class="pill off">watch</span><span class="hint" id="wLine" style="margin:0"></span></div>
@@ -531,38 +557,16 @@
     <h2>Steps per hour today</h2>
     <div class="card"><svg id="hours" viewBox="0 0 480 110" width="100%" role="img" aria-label="Steps per hour today"></svg></div>
 
-    <h2>Cycling rides</h2>
-    <div class="card" id="rideCard">
-      <p class="hint" style="margin-top:0">Upload a ride exported from your bike computer or app (<b>.fit</b> is best, <b>.tcx</b> and <b>.gpx</b> work too). It becomes steps for the minutes you rode, from the distance, the time and the heart rate, and counts as movement for the sitting timer. Sending the same ride again replaces its steps, so you can change the numbers below and send it once more.</p>
-      <div class="row" style="gap:10px">
-        <input type="file" id="rideFile" accept=".fit,.tcx,.gpx">
-        <button class="primary" id="rideUp">Upload ride</button>
-        <span class="hint" id="rideMsg" style="margin:0"></span>
-      </div>
-      <div class="scroll" style="margin-top:12px"><table>
-        <thead><tr><th>Ride</th><th class="n">km</th><th class="n">min</th><th class="n">Heart rate</th><th class="n">Steps</th><th class="bt"></th></tr></thead>
-        <tbody id="rideList"></tbody>
-      </table></div>
-      <p class="hint" style="margin-top:14px"><b>How it counts.</b> Each minute of riding is worth <i>steps a minute</i> when you ride at the reference speed and heart effort, more when harder, less when easier, and nothing when you stop or the recording pauses. The speed and the heart rate (as a share of your reserve between resting and maximum) each give an index, and the minute uses their average (speed alone if the file has no heart rate).</p>
-      <div class="form">
-        <label class="f">Reference speed (km/h)<input type="number" id="r_ride_ref_kmh" min="5" max="60" step="0.5"></label>
-        <label class="f">Reference heart effort (% of reserve)<input type="number" id="r_ride_ref_hr_pct" min="20" max="100"></label>
-        <label class="f">Steps a minute at the reference<input type="number" id="r_ride_spm" min="20" max="250"></label>
-        <label class="f">Most steps in one minute<input type="number" id="r_ride_max_spm" min="20" max="300"></label>
-        <label class="f">Resting heart rate (bpm)<input type="number" id="r_hr_rest" min="30" max="100"></label>
-        <label class="f">Maximum heart rate (bpm)<input type="number" id="r_hr_max" min="120" max="230"></label>
-      </div>
-      <div class="row" style="margin-top:10px"><button id="rideSave">Save these numbers</button><span class="hint" style="margin:0">They apply to rides uploaded from now on.</span></div>
-    </div>
-
     <h2>Last 14 days</h2>
     <div class="card scroll"><table>
       <thead><tr><th>Day</th><th class="n">Steps</th><th class="bt"></th><th class="n">Reminders</th><th class="n">Longest</th><th class="n">Snoozes</th></tr></thead>
       <tbody id="hist"></tbody>
     </table></div>
 
-    <h2>Settings</h2>
-    <div class="card">
+    <div id="settingsPage">
+      <nav class="setnav" aria-label="Settings sections"><button type="button" data-sec="reminders">Reminders</button><button type="button" data-sec="phones">Phones and presence</button><button type="button" data-sec="connections">Connections</button><button type="button" data-sec="walk">Walk</button><button type="button" data-sec="notifications">Notifications</button><button type="button" data-sec="cycling">Cycling</button><button type="button" data-sec="advanced">Advanced</button></nav>
+      <div class="setpanel">
+      <section class="card setsec" id="sec-reminders"><h3>Reminders</h3>
       <label class="check"><input type="checkbox" id="s_enabled"> Reminders on</label>
       <label class="check" id="followRow" style="margin-top:8px"><input type="checkbox" id="follow_on"> Follow my walking on this computer: scroll to "Steps in the window" while I walk, back to the top when I stop</label>
       <p class="hint" style="margin-top:12px">Minutes of sitting before each reminder:</p>
@@ -577,6 +581,16 @@
         <label class="f">…within (minutes)<input type="number" id="s_move_window_min" min="1" max="60"></label>
         <label class="f">Phone silent after (min)<input type="number" id="s_stale_min" min="5" max="240"></label>
       </div>
+      <div class="row" style="margin-top:14px">
+        <label class="check"><input type="checkbox" id="s_quiet_enabled"> Quiet hours</label>
+        <input type="text" id="s_quiet_start" maxlength="5" placeholder="22:00" inputmode="numeric" style="width:5em"> to
+        <input type="text" id="s_quiet_end" maxlength="5" placeholder="07:00" inputmode="numeric" style="width:5em">
+        <span class="hint">24-hour, Pi time (UTC-3)</span>
+      </div>
+      <p class="hint" style="margin-top:14px">Snooze buttons: minutes, and the sitting time under which each is offered (0 = always). A notification shows up to 3 snooze buttons (the longest offered at that moment); this page shows all of them.</p>
+      <div id="snzOpts"></div>
+      </section>
+      <section class="card setsec" id="sec-phones"><h3>Phones and presence</h3>
       <p class="hint" style="margin-top:14px"><b>Phone at home.</b> The Pi pings the phone (found by its Wi-Fi address, since the IP changes). If it neither answers nor reports for a while, you are away and the sitting timer is paused until it is back. Keep the phone's Wi-Fi on.</p>
       <div class="orow"><label class="check"><input type="checkbox" id="s_presence_enabled"> Pause the timer when the phone is not home</label></div>
       <div class="form" style="margin-top:8px">
@@ -591,6 +605,14 @@
         <label class="f">... when the watch or street phone counted at least (steps)<input type="number" id="s_main_flat_steps" min="100" max="20000"></label>
         <label class="f">Main phone out alone: pause the timer after (min, 0 = off)<input type="number" id="s_main_away_min" min="0" max="720"></label>
       </div>
+      <p class="hint" style="margin-top:14px">How often the main phone uploads its queued step samples (it samples every minute; the loop follows these, no change needed there):</p>
+      <div class="form">
+        <label class="f">Normally, upload every (s)<input type="number" id="s_report_idle_s" min="5" max="3600"></label>
+        <label class="f">While walking, every (s)<input type="number" id="s_report_walk_s" min="2" max="120"></label>
+        <label class="f">Walking means (steps/min)<input type="number" id="s_walk_spm" min="5" max="200"></label>
+      </div>
+      </section>
+      <section class="card setsec" id="sec-connections"><h3>Connections</h3>
       <p class="hint" style="margin-top:14px"><b>Connections block.</b> A device turns orange when its last data is older than the first number and red (pulsing) when older than the second, in minutes. Main phone: last step sample. Watch: newest minute it handed over. Street phone: last ping answer. During the night battery experiment the main phone and the watch get at least 65 / 130 min, because the experiment switches them off for an hour at a time.</p>
       <div class="form" style="margin-top:8px">
         <label class="f">Main phone orange after (min)<input type="number" id="s_health_main_late_min" min="1" max="1440"></label>
@@ -600,14 +622,8 @@
         <label class="f">Street phone orange after (min)<input type="number" id="s_health_street_late_min" min="1" max="1440"></label>
         <label class="f">Street phone red after (min)<input type="number" id="s_health_street_bad_min" min="1" max="2880"></label>
       </div>
-      <p class="hint" style="margin-top:14px">Snooze buttons: minutes, and the sitting time under which each is offered (0 = always). A notification shows up to 3 snooze buttons (the longest offered at that moment); this page shows all of them.</p>
-      <div id="snzOpts"></div>
-      <p class="hint" style="margin-top:14px">How often the main phone uploads its queued step samples (it samples every minute; the loop follows these, no change needed there):</p>
-      <div class="form">
-        <label class="f">Normally, upload every (s)<input type="number" id="s_report_idle_s" min="5" max="3600"></label>
-        <label class="f">While walking, every (s)<input type="number" id="s_report_walk_s" min="2" max="120"></label>
-        <label class="f">Walking means (steps/min)<input type="number" id="s_walk_spm" min="5" max="200"></label>
-      </div>
+      </section>
+      <section class="card setsec" id="sec-walk"><h3>Walk</h3>
       <p class="hint" style="margin-top:14px"><b>Walk button</b> (in the reminders and on this page): snoozes and watches your steps closely until you stop.</p>
       <div class="form">
         <label class="f">Walk mutes for at least (min)<input type="number" id="s_walk_snooze_min" min="1" max="60"></label>
@@ -619,13 +635,8 @@
         <label class="f">Watch loop, normally every (s)<input type="number" id="s_watch_every_s" min="30" max="3600"></label>
       </div>
       <p class="hint" id="repNow"></p>
-      <div class="row" style="margin-top:14px">
-        <label class="check"><input type="checkbox" id="s_quiet_enabled"> Quiet hours</label>
-        <input type="text" id="s_quiet_start" maxlength="5" placeholder="22:00" inputmode="numeric" style="width:5em"> to
-        <input type="text" id="s_quiet_end" maxlength="5" placeholder="07:00" inputmode="numeric" style="width:5em">
-        <span class="hint">24-hour, Pi time (UTC-3)</span>
-      </div>
-      <h2 style="margin-top:22px">Notifications</h2>
+      </section>
+      <section class="card setsec" id="sec-notifications"><h3>Notifications</h3>
       <p class="hint">Text, priority and repeat of each notification. You can use <code>{min}</code> (minutes sitting), <code>{snooze}</code>, <code>{steps}</code> and <code>{stale}</code>. Priority 1–2 is silent, 3 plays the app's default sound, 4 adds vibration, 5 is the loudest. Each level can have its own sound in Android's settings for the ntfy app. <b>Test</b> sends the <i>saved</i> version, so press Save first.</p>
       <label class="check" style="margin:8px 0"><input type="checkbox" id="s_phone_alarm"> Phone alarms on (master switch; each level has its own alarm below)</label>
       <p class="hint">A level's phone alarm is a 1-second timer in the phone's Clock app (or a spoken phrase) that rings on the alarm volume. Give a lower volume and a longer interval to the earlier levels so the last level is clearly the most intense. The timer needs "Display over other apps" for Termux in Android settings; labels can have emojis and <code>{min}</code> (minutes sitting) and <code>{time}</code>. <b>Test</b> on a level also triggers its alarm, at the phone's next report.</p>
@@ -639,17 +650,21 @@
       </div>
       <p class="hint">The timer volume is up to the Clock app: the Pi sets the phone's alarm volume, but some Clock apps (Samsung's, for example) play timers at a volume of their own, set inside the Clock app. Google's Clock (<code>com.google.android.deskclock</code>) follows the phone's alarm volume. Android has no global choice of timer app, so name it here.</p>
       <div id="notifs"></div>
-      <div class="row" style="margin-top:16px">
-        <button class="primary" id="save">Save</button>
-        <button id="defaults">Load defaults</button>
-        <button id="tokClear">Forget token</button>
+      </section>
+      <section class="card setsec" id="sec-cycling"><h3>Cycling</h3>
+      <p class="hint" style="margin-top:0">How an uploaded ride becomes steps. Each minute of riding is worth <i>steps a minute</i> at the reference speed and heart effort, more when harder, less when easier, and nothing when you stop or the recording pauses. Speed and heart rate (as a share of your reserve between resting and maximum) each give an index; the minute uses their average, or speed alone without heart rate. New numbers apply to rides uploaded after saving; send a ride again on the <a href="/rides">rides page</a> to recount it.</p>
+      <div class="form">
+        <label class="f">Reference speed (km/h)<input type="number" id="s_ride_ref_kmh" min="5" max="60" step="0.5"></label>
+        <label class="f">Reference heart effort (% of reserve)<input type="number" id="s_ride_ref_hr_pct" min="20" max="100"></label>
+        <label class="f">Steps a minute at the reference<input type="number" id="s_ride_spm" min="20" max="250"></label>
+        <label class="f">Most steps in one minute<input type="number" id="s_ride_max_spm" min="20" max="300"></label>
+        <label class="f">Resting heart rate (bpm)<input type="number" id="s_hr_rest" min="30" max="100"></label>
+        <label class="f">Maximum heart rate (bpm)<input type="number" id="s_hr_max" min="120" max="230"></label>
       </div>
-      <div id="msg"></div>
-      <p class="hint">Settings apply at once and survive restarts.</p>
-    </div>
-
-    <details class="card" style="margin-top:28px">
-      <summary style="cursor:pointer;font-weight:600">Debug tools (for testing)</summary>
+      </section>
+      <section class="card setsec" id="sec-advanced"><h3>Advanced</h3>
+      <div class="row"><button id="tokClear">Forget token</button><span class="hint" style="margin:0">Removes the token from this browser; the page asks for it again.</span></div>
+      <h3 style="margin-top:18px">Debug tools (for testing)</h3>
       <p class="hint">Both act on the real service, so reminders and notifications really fire.</p>
       <div class="row">
         <label class="f">Add steps<input type="number" id="dbgSteps" min="1" max="20000" value="250"></label>
@@ -664,7 +679,14 @@
       <div class="row" style="margin-top:14px"><button id="dbgDismissGo">Dismiss the Clock timers on the phone</button></div>
       <p class="hint">At the phone's next report (needs the Clock app package set above). Timers are also dismissed automatically when you walk enough, press a snooze, or before a new one starts.</p>
       <div id="dbgMsg" class="hint"></div>
-    </details>
+      </section>
+      <div class="card savebar">
+        <button class="primary" id="save">Save</button>
+        <button id="defaults">Load defaults</button>
+        <span class="hint" style="margin:0">Saves every section at once. Settings apply at once and survive restarts.</span>
+      </div>
+      </div>
+    </div>
 
     <h2>Street phone battery</h2>
     <div class="card">
@@ -678,8 +700,22 @@
 const $ = id => document.getElementById(id);
 let token = ''; try { token = localStorage.getItem('stepsToken') || ''; } catch (e) {}
 let settings = null, defaults = null, formDirty = false, timer = null;
+const PAGE = location.pathname.replace(/\/+$/, '') === '/settings' ? 'settings' : 'main';
+document.documentElement.classList.add('pg-' + PAGE);
+function showSec(id) {
+  if (!document.getElementById('sec-' + id)) id = 'reminders';
+  document.querySelectorAll('.setsec').forEach(e => e.classList.toggle('on', e.id === 'sec-' + id));
+  document.querySelectorAll('.setnav button').forEach(b => { b.classList.toggle('on', b.dataset.sec === id); b.setAttribute('aria-current', b.dataset.sec === id ? 'true' : 'false'); });
+}
+document.querySelectorAll('.setnav button').forEach(b => b.onclick = () => { showSec(b.dataset.sec); history.replaceState(null, '', '#' + b.dataset.sec); });
+if (PAGE === 'settings') {
+  showSec(location.hash.slice(1));
+  const h = document.querySelector('.hd h1'); h.textContent = 'Settings';
+  const back = document.createElement('a'); back.href = '/'; back.textContent = '← Steps'; back.style.cssText = 'font-size:14px;text-decoration:none;color:var(--accent)';
+  h.before(back); document.title = 'Steps settings';
+}
 
-function msg(t, cls) { const m = $('msg'); m.textContent = t; m.className = cls || ''; }
+function msg(t, cls) { const m = $('msg'); m.textContent = t; m.className = cls || ''; clearTimeout(msg.t); if (cls !== 'err') msg.t = setTimeout(() => { m.textContent = ''; }, 6000); }
 async function api(path, opts = {}) {
   const r = await fetch(path, { cache: 'no-store', ...opts, headers: { 'X-Token': token, 'Content-Type': 'application/json' } });
   if (r.status === 403) { showLogin(); throw new Error('token'); }
@@ -732,6 +768,7 @@ function buildForms() {
     f.appendChild(b); row.appendChild(f); box.appendChild(row);
   });
 }
+const RIDE_KEYS = ['ride_ref_kmh', 'ride_ref_hr_pct', 'ride_spm', 'ride_max_spm', 'hr_rest', 'hr_max'];
 function fillForm(s) {
   $('s_enabled').checked = s.enabled;
   s.levels_min.forEach((v, i) => $('l' + i).value = v);
@@ -745,6 +782,7 @@ function fillForm(s) {
   ['walk_snooze_min', 'walk_upload_s', 'walk_sync_s', 'walk_idle_s', 'walk_wait_s', 'goal_celebrate_s', 'watch_every_s'].forEach(k => { $('s_' + k).value = s[k]; });
   $('s_report_idle_s').value = s.report_idle_s; $('s_report_walk_s').value = s.report_walk_s; $('s_walk_spm').value = s.walk_spm;
   $('s_quiet_enabled').checked = s.quiet_enabled; $('s_quiet_start').value = s.quiet_start; $('s_quiet_end').value = s.quiet_end;
+  RIDE_KEYS.forEach(k => { $('s_' + k).value = s[k]; });
   NOTIF_META.forEach(([key, , isLevel]) => {
     const n = s.notif[key];
     $('n_' + key + '_title').value = n.title; $('n_' + key + '_msg').value = n.msg; $('n_' + key + '_prio').value = n.prio;
@@ -780,6 +818,7 @@ function readForm() {
     walk_idle_s: Number($('s_walk_idle_s').value), walk_wait_s: Number($('s_walk_wait_s').value), goal_celebrate_s: Number($('s_goal_celebrate_s').value), watch_every_s: Number($('s_watch_every_s').value),
     report_idle_s: Number($('s_report_idle_s').value), report_walk_s: Number($('s_report_walk_s').value), walk_spm: Number($('s_walk_spm').value),
     quiet_enabled: $('s_quiet_enabled').checked, quiet_start: $('s_quiet_start').value, quiet_end: $('s_quiet_end').value,
+    ...Object.fromEntries(RIDE_KEYS.map(k => [k, Number($('s_' + k).value)])),
     notif
   };
 }
@@ -1192,7 +1231,7 @@ function renderWatch(st) {
     'Last upload ' + fmtAge(w.upload_age_s) + ' · newest minute in the database ' + fmtAge(w.through_age_s) + (w.stale ? ' · no upload for over an hour: check the watch loop and the watch\'s Bluetooth.' : '');
   const box = $('srcSplit'); box.textContent = '';
   const mx = Math.max(1, so.phone, so.street, so.watch, so.ride || 0, so.total);
-  [['Main phone', so.phone, 'var(--accent)'], ['Street phone', so.street, 'var(--away)'], ['Watch', so.watch, 'var(--ok)'], ['Cycling', so.ride || 0, 'var(--warn)'], ['Merged total', so.total, 'var(--text)']].forEach(([n, v, c]) => {
+  [['Main phone', so.phone, 'var(--accent)'], ['Street phone', so.street, 'var(--away)'], ['Watch', so.watch, 'var(--ok)'], ['Cycling', so.ride || 0, 'var(--ride)'], ['Merged total', so.total, 'var(--text)']].forEach(([n, v, c]) => {
     const r = document.createElement('div'); r.className = 'srow'; r.style.setProperty('--c', c);
     const a = document.createElement('span'); a.textContent = n;
     const b = document.createElement('div'); b.className = 'sbar'; const i = document.createElement('i'); i.style.width = (v / mx * 100) + '%'; b.appendChild(i);
@@ -1409,40 +1448,15 @@ function drawHealth(j) {
   }).join('');
   $('healthAxis').innerHTML = '<span>' + hhmm(j.t0) + ' yesterday</span><span>' + hhmm((j.t0 + j.t1) / 2) + '</span><span>now</span>';
 }
-const RIDE_KEYS = ['ride_ref_kmh', 'ride_ref_hr_pct', 'ride_spm', 'ride_max_spm', 'hr_rest', 'hr_max'];
-async function loadRides() {
-  const j = await api('/api/rides');
-  if (settings) RIDE_KEYS.forEach(k => { const i = $('r_' + k); if (document.activeElement !== i) i.value = settings[k]; });
-  const body = $('rideList'); body.textContent = '';
-  if (!j.rides.length) { const tr = body.insertRow(), td = tr.insertCell(); td.colSpan = 6; td.className = 'hint'; td.textContent = 'No rides uploaded yet.'; }
-  j.rides.forEach(r => {
-    const tr = body.insertRow(), d = new Date(r.start * 1000);
-    tr.insertCell().textContent = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' ' + hhmm(r.start) + ' · ' + r.sport;
-    [(r.dist_m / 1000).toFixed(1), Math.round(r.moving_s / 60), r.avg_hr ? r.avg_hr + ' avg · ' + r.max_hr + ' max' : '–', r.steps.toLocaleString()].forEach(v => { const c = tr.insertCell(); c.className = 'n'; c.textContent = v; });
-    const c = tr.insertCell(), b = document.createElement('button'); b.textContent = 'Delete'; b.title = 'Take this ride\'s steps out again';
-    b.onclick = async () => { if (!confirm('Delete this ride and its ' + r.steps + ' steps?')) return; try { await api('/api/ride/delete?id=' + r.id, { method: 'POST' }); loadRides(); refresh(); } catch (e) { msg(e.message, 'err'); } };
-    c.appendChild(b);
-  });
+// The rides shortcut: its colour fades with the time since the last ride ENDED (the ride's own time, not the upload)
+function rideBtn(lr) {
+  const b = $('rideBtn'), h = lr ? (Date.now() / 1000 - lr.end) / 3600 : Infinity, p = Math.max(0, 1 - h / 24) * 100;
+  b.classList.toggle('drain', p > 0); b.style.setProperty('--p', p.toFixed(1));
+  const ago = h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days';
+  b.title = lr ? 'Cycling rides · last ride ' + ago + ' ago · ' + (lr.dist_m / 1000).toFixed(1) + ' km · ' + lr.steps.toLocaleString() + ' steps' : 'Cycling rides';
 }
-$('rideUp').onclick = async () => {
-  const f = $('rideFile').files[0], out = $('rideMsg');
-  if (!f) { out.textContent = 'Choose a file first.'; return; }
-  out.textContent = 'Uploading…';
-  try {
-    const r = await fetch('/api/ride', { method: 'POST', cache: 'no-store', headers: { 'X-Token': token, 'Content-Type': 'application/octet-stream' }, body: f });
-    const j = await r.json();
-    if (r.status === 403) { showLogin(); return; }
-    out.textContent = r.ok ? (j.replaced ? 'Replaced: ' : 'Added: ') + j.steps.toLocaleString() + ' steps for ' + (j.dist_m / 1000).toFixed(1) + ' km in ' + Math.round(j.moving_s / 60) + ' min' + (j.added < j.steps ? ' (' + j.added.toLocaleString() + ' new, the watch or phone counted the rest)' : '') + '.' : 'Not added: ' + (j.error || r.status) + (r.status === 413 ? ' (limit 4 MB)' : '');
-    if (r.ok) { $('rideFile').value = ''; loadRides(); refresh(); }
-  } catch (e) { out.textContent = 'Not added: ' + e.message; }
-};
-$('rideSave').onclick = async () => {
-  const body = {}; RIDE_KEYS.forEach(k => { body[k] = Number($('r_' + k).value); });
-  try { const j = await api('/api/settings', { method: 'POST', body: JSON.stringify(body) }); settings = j.settings; $('rideMsg').textContent = 'Saved.'; }
-  catch (e) { $('rideMsg').textContent = 'Not saved: ' + e.message; }
-};
 async function refresh() {
-  try { render(await api('/api/state')); await loadSamples(); drawHealth(await api('/api/health')); await loadRides(); } catch (e) { if (e.message !== 'token') msg('Cannot reach the service: ' + e.message, 'err'); }
+  try { const d = await api('/api/state'); render(d); rideBtn(d.status.last_ride); if (PAGE === 'main') { await loadSamples(); drawHealth(await api('/api/health')); } } catch (e) { if (e.message !== 'token') msg('Cannot reach the service: ' + e.message, 'err'); }
 }
 function start() {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');

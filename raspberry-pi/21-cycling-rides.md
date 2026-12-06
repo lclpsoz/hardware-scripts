@@ -1,6 +1,6 @@
 # Cycling rides in the steps service
 
-The steps page (`steps.lan`) has a **Cycling rides** card: upload a ride file and the service turns it into steps for the minutes you rode. They count like any other source (a minute counts the larger of main phone, street phone, watch and ride), appear in the charts and the day totals, and reset the sitting timer to the end of the ride when it ended after your last movement.
+The rides page (`steps.lan/rides`, the bike circle in the top right of the steps page) takes a ride file and turns it into steps for the minutes you rode. The steps go to the ride's own time, not the upload time: a ride from days ago lands on that day. They count like any other source (a minute counts the larger of main phone, street phone, watch and ride), appear in the charts and the day totals, and reset the sitting timer to the end of the ride when it ended after your last movement.
 
 ## Files
 
@@ -16,11 +16,29 @@ Per minute of riding:
 - heart index = share of heart-rate reserve used, `(hr - rest) / (max - rest)`, / reference effort (60 %)
 - steps = steps-a-minute (110) x average of the two indices x moving seconds / 60, at most 150 a minute
 
-So riding at the reference effort is worth 110 steps a minute, harder more, easier less. A minute standing still (under 2.5 km/h) or a pause in the recording (a gap over 30 s with almost no movement) counts nothing. Without heart rate only the speed index is used. All six numbers are settings on the card (`ride_ref_kmh`, `ride_ref_hr_pct`, `ride_spm`, `ride_max_spm`, `hr_rest`, `hr_max`); the defaults for resting and maximum heart rate are generic, so set your own.
+So riding at the reference effort is worth 110 steps a minute, harder more, easier less. A minute standing still (under 2.5 km/h) or a pause in the recording (a gap over 30 s with almost no movement) counts nothing. Without heart rate only the speed index is used. All six numbers are in Settings → Cycling (`ride_ref_kmh`, `ride_ref_hr_pct`, `ride_spm`, `ride_max_spm`, `hr_rest`, `hr_max`); the defaults for resting and maximum heart rate are generic, so set your own.
 
 Some exporters write no per-record distance or a wrong speed scale. Then the file's own total distance is used and spread over the speeds, or over the time when the speeds are unusable.
 
 Example: a 16.07 km ride in 56 min at 17 km/h and 146 bpm average gives 6,829 steps (about 121 a minute).
+
+## The rides page
+
+Rides on the left (newest first, with Upload on top), the chosen ride on the right: distance, moving time, average speed, heart rate and steps, then steps a minute, speed and heart rate on one time axis (point at them to read a minute). The conversion numbers are in Settings → Cycling (`steps.lan/settings#cycling`). Rides uploaded before 2026-12-06 evening have no per-minute speed or heart rate stored; send the file again to see them.
+
+The bike circle on the steps page shows the time since the last ride **ended** as a draining ring: right after the ride the teal ring is full, and it empties like a clock over 24 hours; after that the circle is grey. Its tooltip says how long ago, the distance and the steps. The steps page keeps the cycling counters (the "Cycling" bar in today's sources, the ride in the chart tooltips).
+
+## Which file to upload
+
+For iGPSport rides, upload the **.fit**. Comparing the three exports of the 20 Nov ride:
+
+| File | Points | Heart rate | Distance | Steps |
+| --- | --- | --- | --- | --- |
+| .fit (21 KB) | 582 | yes | 16,071 m (from the bike computer) | 6,829 |
+| .tcx (218 KB) | the same 582 | yes | the same | 6,829, minute for minute |
+| .gpx (41 KB) | 291 | no | 16,007 m (from positions) | 6,507 |
+
+The TCX holds the same data in a file ten times larger, and it is recognised as the same ride (sending it replaces the FIT's steps with identical ones). The GPX has half the points and no heart rate, so it counts on speed alone. Uploading several files adds nothing: a ride that overlaps one already uploaded is refused (the ride source holds one value per minute); delete the old one first to use another file.
 
 ## Sending a ride twice
 
@@ -31,8 +49,9 @@ A ride is identified by its start, end and distance. Sending it again replaces i
 | Piece | What |
 | --- | --- |
 | `pi/steps/ride.py` | parser (FIT, TCX, GPX) and converter, stdlib only; `python3 -I ride.py file.fit` prints a summary |
-| `pi/steps/steps.py` | fourth source in `mins` (`[main, street, watch, ride]`), `POST /api/ride`, `GET /api/rides`, `POST /api/ride/delete?id=`, `rides.json`, six settings |
-| `pi/steps/ui.html` | the card, a "Cycling" bar in today's sources, ride in the chart tooltip |
+| `pi/steps/steps.py` | fourth source in `mins` (`[main, street, watch, ride]`), `POST /api/ride`, `GET /api/rides`, `GET /api/ride?id=` (with per-minute speed and heart rate), `POST /api/ride/delete?id=`, `rides.json`, `last_ride` in the state, six settings |
+| `pi/steps/rides.html` | the rides page, `/rides` |
+| `pi/steps/ui.html` | the bike circle, a "Cycling" bar in today's sources, ride in the chart tooltip |
 | `pi/proxy/nginx.conf` | `/api/ride` on steps.lan accepts 4 MB (the rest of steps.lan stays at 8k) |
 | `pi/steps/docker-compose.yml` | mounts `ride.py` |
 
