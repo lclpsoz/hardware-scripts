@@ -1668,6 +1668,9 @@ def add_sample(n, manual=False):
     return add_samples([[time.time(), n]], manual)
 
 
+RESTART_SPM = 200    # most steps per minute believed for a main phone counter that went down (a restart)
+
+
 def add_samples(rows, manual=False):
     """The main phone's counter samples [[time, counter], ...] (the loop samples every 60 s and uploads the queue
     every few minutes). The steps between samples go to the minutes they happened in. manual=True marks a report
@@ -1684,11 +1687,17 @@ def add_samples(rows, manual=False):
             append_report(reports[-1])
             pt, pn = S["last_sample"], S["steps"]
             if pn is not None and pt:
-                if spread(0, pt, pn, ts, n) or n > pn:
+                # A lower counter: the phone restarted and its counter began again at 0. From 2026-12-06 its new value counts
+                # (as for the street phone), if it is at most RESTART_SPM steps per minute since the last sample (a bad
+                # reading cannot add thousands). Before, nothing counted: fine when it sampled every minute, but with
+                # 20-min samples and the step keeper the steps from the restart to the first sample were lost (230 on 12-06).
+                fresh = n < pn and n <= RESTART_SPM * max(1.0, (ts - pt) / 60)
+                if spread(0, pt, pn, ts, n, restart_counts=fresh) or n > pn:
                     S["walk"]["last_step"] = max(S["walk"]["last_step"], float(ts))
                     S["main_up"], S["flat_n"] = float(ts), 0
                 if n < pn:                          # phone rebooted: counter restarted
                     samples.clear()
+                    log("main phone counter went down", pn, "->", n, "(restart):", "counted" if fresh else "not counted, too many for the time")
             samples.append((ts, n))
             while samples and samples[0][0] < ts - SET["move_window_s"]:
                 samples.popleft()
