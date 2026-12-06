@@ -498,7 +498,7 @@
     <h2>All steps: phone, street phone and watch</h2>
     <div class="card">
       <svg id="rep" viewBox="0 0 480 160" width="100%" role="img" aria-label="Cumulative steps from all sources over time"></svg>
-      <div class="legend"><span><i class="sw" style="background:var(--text)"></i>counted (larger source per minute)</span><span><i class="sw" style="background:var(--accent)"></i>main phone</span><span><i class="sw" style="background:var(--away)"></i>street phone</span><span><i class="sw" style="background:var(--ok)"></i>watch</span><span><i class="sw" style="background:var(--bad);opacity:.3"></i>no source reporting</span></div>
+      <div class="legend"><span><i class="sw" style="background:var(--text)"></i>counted (larger source per minute)</span><span><i class="sw" style="background:var(--accent)"></i>main phone</span><span><i class="sw" style="background:var(--away)"></i>street phone</span><span><i class="sw" style="background:var(--ok)"></i>watch</span><span><i class="sw" style="background:var(--warn)"></i>cycling ride</span><span><i class="sw" style="background:var(--bad);opacity:.3"></i>no source reporting</span></div>
       <div class="hint" id="repNote"></div>
       <div class="srcbox" id="watchCard">
       <div class="row" style="gap:10px"><span id="wPill" class="pill off">watch</span><span class="hint" id="wLine" style="margin:0"></span></div>
@@ -530,6 +530,30 @@
 
     <h2>Steps per hour today</h2>
     <div class="card"><svg id="hours" viewBox="0 0 480 110" width="100%" role="img" aria-label="Steps per hour today"></svg></div>
+
+    <h2>Cycling rides</h2>
+    <div class="card" id="rideCard">
+      <p class="hint" style="margin-top:0">Upload a ride exported from your bike computer or app (<b>.fit</b> is best, <b>.tcx</b> and <b>.gpx</b> work too). It becomes steps for the minutes you rode, from the distance, the time and the heart rate, and counts as movement for the sitting timer. Sending the same ride again replaces its steps, so you can change the numbers below and send it once more.</p>
+      <div class="row" style="gap:10px">
+        <input type="file" id="rideFile" accept=".fit,.tcx,.gpx">
+        <button class="primary" id="rideUp">Upload ride</button>
+        <span class="hint" id="rideMsg" style="margin:0"></span>
+      </div>
+      <div class="scroll" style="margin-top:12px"><table>
+        <thead><tr><th>Ride</th><th class="n">km</th><th class="n">min</th><th class="n">Heart rate</th><th class="n">Steps</th><th class="bt"></th></tr></thead>
+        <tbody id="rideList"></tbody>
+      </table></div>
+      <p class="hint" style="margin-top:14px"><b>How it counts.</b> Each minute of riding is worth <i>steps a minute</i> when you ride at the reference speed and heart effort, more when harder, less when easier, and nothing when you stop or the recording pauses. The speed and the heart rate (as a share of your reserve between resting and maximum) each give an index, and the minute uses their average (speed alone if the file has no heart rate).</p>
+      <div class="form">
+        <label class="f">Reference speed (km/h)<input type="number" id="r_ride_ref_kmh" min="5" max="60" step="0.5"></label>
+        <label class="f">Reference heart effort (% of reserve)<input type="number" id="r_ride_ref_hr_pct" min="20" max="100"></label>
+        <label class="f">Steps a minute at the reference<input type="number" id="r_ride_spm" min="20" max="250"></label>
+        <label class="f">Most steps in one minute<input type="number" id="r_ride_max_spm" min="20" max="300"></label>
+        <label class="f">Resting heart rate (bpm)<input type="number" id="r_hr_rest" min="30" max="100"></label>
+        <label class="f">Maximum heart rate (bpm)<input type="number" id="r_hr_max" min="120" max="230"></label>
+      </div>
+      <div class="row" style="margin-top:10px"><button id="rideSave">Save these numbers</button><span class="hint" style="margin:0">They apply to rides uploaded from now on.</span></div>
+    </div>
 
     <h2>Last 14 days</h2>
     <div class="card scroll"><table>
@@ -1167,8 +1191,8 @@ function renderWatch(st) {
   $('wLine').textContent = !w.seen ? 'The watch loop on the main phone has not uploaded yet (curl -fsS http://192.168.0.250:8097/watch.sh).' :
     'Last upload ' + fmtAge(w.upload_age_s) + ' · newest minute in the database ' + fmtAge(w.through_age_s) + (w.stale ? ' · no upload for over an hour: check the watch loop and the watch\'s Bluetooth.' : '');
   const box = $('srcSplit'); box.textContent = '';
-  const mx = Math.max(1, so.phone, so.street, so.watch, so.total);
-  [['Main phone', so.phone, 'var(--accent)'], ['Street phone', so.street, 'var(--away)'], ['Watch', so.watch, 'var(--ok)'], ['Merged total', so.total, 'var(--text)']].forEach(([n, v, c]) => {
+  const mx = Math.max(1, so.phone, so.street, so.watch, so.ride || 0, so.total);
+  [['Main phone', so.phone, 'var(--accent)'], ['Street phone', so.street, 'var(--away)'], ['Watch', so.watch, 'var(--ok)'], ['Cycling', so.ride || 0, 'var(--warn)'], ['Merged total', so.total, 'var(--text)']].forEach(([n, v, c]) => {
     const r = document.createElement('div'); r.className = 'srow'; r.style.setProperty('--c', c);
     const a = document.createElement('span'); a.textContent = n;
     const b = document.createElement('div'); b.className = 'sbar'; const i = document.createElement('i'); i.style.width = (v / mx * 100) + '%'; b.appendChild(i);
@@ -1300,12 +1324,12 @@ function drawReports(j, m) {
   };
   line(0, 'var(--accent)', 1.2, '3 2'); line(1, 'var(--away)', 1.2, '3 2'); line(2, 'var(--ok)', 1.2, '3 2'); line(3, 'var(--text)', 2);
   pts.forEach(p => {
-    const x = p[2], won = x[4] === x[3] ? 'watch' : x[4] === x[1] ? 'main phone' : 'street phone';
+    const x = p[2], won = x[5] && x[5] === x[4] ? 'ride' : x[4] === x[3] ? 'watch' : x[4] === x[1] ? 'main phone' : 'street phone';
     const c = el('circle', { cx: X(p[0]), cy: Y(p[1][3]), r: pts.length > 200 ? 1.4 : 2.4, fill: 'var(--text)' }, svg);
-    el('title', {}, c, hhmm(x[0]) + ' · counted ' + x[4] + ' (phone ' + x[1] + ', street ' + x[2] + ', watch ' + x[3] + '; larger: ' + won + ') · total since ' + hhmm(t0) + ': ' + p[1][3].toLocaleString());
+    el('title', {}, c, hhmm(x[0]) + ' · counted ' + x[4] + ' (phone ' + x[1] + ', street ' + x[2] + ', watch ' + x[3] + (x[5] ? ', ride ' + x[5] : '') + '; larger: ' + won + ') · total since ' + hhmm(t0) + ': ' + p[1][3].toLocaleString());
   });
   if (!pts.length) el('text', { x: 240, y: 80, 'text-anchor': 'middle' }, svg, 'no steps in this period');
-  const sum = cum[0] + cum[1] + cum[2];
+  const sum = cum[0] + cum[1] + cum[2] + rows.reduce((a, x) => a + (x[5] || 0), 0);
   $('repNote').textContent = cum[3].toLocaleString() + ' steps counted in ' + Math.round(m.hours) + ' h (main phone ' + cum[0].toLocaleString() + ', street phone ' + cum[1].toLocaleString() + ', watch ' + cum[2].toLocaleString() + (sum > cum[3] ? '; the sources overlap by ' + (sum - cum[3]).toLocaleString() + ', counted once' : '') + ')' + (longest ? ' · longest silence of all sources ' + Math.round(longest) + ' min' : '') + '.';
   const body = $('recent'); body.textContent = '';
   rows.slice(-8).reverse().forEach(x => {
@@ -1385,8 +1409,40 @@ function drawHealth(j) {
   }).join('');
   $('healthAxis').innerHTML = '<span>' + hhmm(j.t0) + ' yesterday</span><span>' + hhmm((j.t0 + j.t1) / 2) + '</span><span>now</span>';
 }
+const RIDE_KEYS = ['ride_ref_kmh', 'ride_ref_hr_pct', 'ride_spm', 'ride_max_spm', 'hr_rest', 'hr_max'];
+async function loadRides() {
+  const j = await api('/api/rides');
+  if (settings) RIDE_KEYS.forEach(k => { const i = $('r_' + k); if (document.activeElement !== i) i.value = settings[k]; });
+  const body = $('rideList'); body.textContent = '';
+  if (!j.rides.length) { const tr = body.insertRow(), td = tr.insertCell(); td.colSpan = 6; td.className = 'hint'; td.textContent = 'No rides uploaded yet.'; }
+  j.rides.forEach(r => {
+    const tr = body.insertRow(), d = new Date(r.start * 1000);
+    tr.insertCell().textContent = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ' ' + hhmm(r.start) + ' · ' + r.sport;
+    [(r.dist_m / 1000).toFixed(1), Math.round(r.moving_s / 60), r.avg_hr ? r.avg_hr + ' avg · ' + r.max_hr + ' max' : '–', r.steps.toLocaleString()].forEach(v => { const c = tr.insertCell(); c.className = 'n'; c.textContent = v; });
+    const c = tr.insertCell(), b = document.createElement('button'); b.textContent = 'Delete'; b.title = 'Take this ride\'s steps out again';
+    b.onclick = async () => { if (!confirm('Delete this ride and its ' + r.steps + ' steps?')) return; try { await api('/api/ride/delete?id=' + r.id, { method: 'POST' }); loadRides(); refresh(); } catch (e) { msg(e.message, 'err'); } };
+    c.appendChild(b);
+  });
+}
+$('rideUp').onclick = async () => {
+  const f = $('rideFile').files[0], out = $('rideMsg');
+  if (!f) { out.textContent = 'Choose a file first.'; return; }
+  out.textContent = 'Uploading…';
+  try {
+    const r = await fetch('/api/ride', { method: 'POST', cache: 'no-store', headers: { 'X-Token': token, 'Content-Type': 'application/octet-stream' }, body: f });
+    const j = await r.json();
+    if (r.status === 403) { showLogin(); return; }
+    out.textContent = r.ok ? (j.replaced ? 'Replaced: ' : 'Added: ') + j.steps.toLocaleString() + ' steps for ' + (j.dist_m / 1000).toFixed(1) + ' km in ' + Math.round(j.moving_s / 60) + ' min' + (j.added < j.steps ? ' (' + j.added.toLocaleString() + ' new, the watch or phone counted the rest)' : '') + '.' : 'Not added: ' + (j.error || r.status) + (r.status === 413 ? ' (limit 4 MB)' : '');
+    if (r.ok) { $('rideFile').value = ''; loadRides(); refresh(); }
+  } catch (e) { out.textContent = 'Not added: ' + e.message; }
+};
+$('rideSave').onclick = async () => {
+  const body = {}; RIDE_KEYS.forEach(k => { body[k] = Number($('r_' + k).value); });
+  try { const j = await api('/api/settings', { method: 'POST', body: JSON.stringify(body) }); settings = j.settings; $('rideMsg').textContent = 'Saved.'; }
+  catch (e) { $('rideMsg').textContent = 'Not saved: ' + e.message; }
+};
 async function refresh() {
-  try { render(await api('/api/state')); await loadSamples(); drawHealth(await api('/api/health')); } catch (e) { if (e.message !== 'token') msg('Cannot reach the service: ' + e.message, 'err'); }
+  try { render(await api('/api/state')); await loadSamples(); drawHealth(await api('/api/health')); await loadRides(); } catch (e) { if (e.message !== 'token') msg('Cannot reach the service: ' + e.message, 'err'); }
 }
 function start() {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');

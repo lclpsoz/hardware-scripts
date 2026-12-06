@@ -31,6 +31,9 @@ Endpoints (token in header X-Token or ?t=):
                               uploads send {"loop": "main", "samples": [...], "battery_samples": [...]} and get the plan
   GET  /main.sh               main-loop.sh, the one Termux loop for steps, watch and battery (no token)
   GET  /api/exp?days=14       main phone battery experiment: drain per variant (see EXP_VARIANTS_ALL)
+  POST /api/ride              a cycling activity file (FIT, TCX or GPX) as the raw body, up to 4 MB: converted to steps per minute
+                              (distance, time and heart rate, see ride.py) and added as the "ride" source; the same ride sent
+                              again replaces its earlier steps. GET /api/rides lists them, POST /api/ride/delete?id=... removes one
   POST /walk                  the Walk button: snooze for at least walk_snooze_min (it grows while you keep walking) and run fast mode until walk_idle_s without a step (but at least walk_wait_s after the press)
   POST /snooze?min=15         mute reminders for one of the snooze lengths offered right now
   GET  /resume                cancel the snooze (the timer was never paused)
@@ -54,6 +57,7 @@ import bisect
 import copy
 import hmac
 import re
+import ride as ridelib
 import json
 import os
 import signal
@@ -200,6 +204,12 @@ DEFAULTS = {
     "outing_base_per_h": 300,                           # outside: steps per hour of the outing that earn nothing
     "outing_min_min": 20,                               # outings shorter than this earn nothing
     "goal_celebrate_s": 60,                             # the "Goal reached!" celebration on the web page stays this long
+    "ride_ref_kmh": 16,                                 # cycling to steps: this average speed ...
+    "ride_ref_hr_pct": 60,                              # ... and this share of the heart-rate reserve count as the reference effort ...
+    "ride_spm": 110,                                    # ... worth this many steps a minute (harder or easier scales it)
+    "ride_max_spm": 150,                                # no minute of a ride counts more than this
+    "hr_rest": 60,                                      # resting and maximum heart rate (bpm) for the reserve
+    "hr_max": 185,
     "watch_every_s": 1200,                              # watch loop: sync and upload this often normally (20 min from 2026-12-01)
     "main_sample_s": 300,                               # main phone: read its step counter this often between uploads (each read is a
                                                         # Termux:API call; a Walk or an alarm near reads it at every upload)
@@ -262,7 +272,8 @@ RW = {"bank": 0.0, "cs": 0.0, "run": None, "last": None, "celebrate_t": 0.0, "lo
 samples = deque()
 stats = {}            # "YYYY-MM-DD" -> day record
 stats_dirty = False
-mins = {}             # minute (unix time, multiple of 60) -> [main phone, street phone, watch] steps in that minute; the merged value is the max
+mins = {}             # minute (unix time, multiple of 60) -> [main phone, street phone, watch, ride] steps in that minute; the merged value is the max
+rides = []            # uploaded cycling activities (rides.json), newest last: id, start, end, steps, and the minutes they were credited to
 mins_appended = 0
 watch_ups = deque()   # [unix time, newest watch minute] of every watch upload, last 24 h (tells when the watch data was alive)
 reports = deque()     # [unix time, counter value(, 1 if added by hand)] of every phone report, last 24 h
@@ -484,14 +495,17 @@ def load():
             os.replace(os.path.join(DATA, "watch_ups.jsonl.tmp"), os.path.join(DATA, "watch_ups.jsonl"))
     except OSError:
         pass
+    rj = read_json("rides.json")
+    if isinstance(rj, list):
+        rides[:] = [x for x in rj if isinstance(x, dict) and isinstance(x.get("mins"), list) and x.get("id")]
     cut_m = time.time() - KEEP_MIN_H * 3600
     try:
         with open(os.path.join(DATA, "minutes.jsonl")) as f:
             for line in f:
                 try:
                     m, i, v = json.loads(line)
-                    if m >= cut_m and i in (0, 1, 2) and v >= 0:
-                        mins.setdefault(int(m), [0, 0, 0])[i] = int(v)
+                    if m >= cut_m and i in (0, 1, 2, 3) and v >= 0:
+                        mins.setdefault(int(m), [0, 0, 0, 0])[i] = int(v)
                 except (ValueError, TypeError):
                     pass                  # a half-written last line after a power cut
     except OSError:
@@ -662,6 +676,12 @@ def validate(d):
     num("outing_base_per_h", 0, 5000)
     num("outing_min_min", 5, 600)
     num("watch_every_s", 30, 3600)
+    num("ride_ref_kmh", 5, 60, float)
+    num("ride_ref_hr_pct", 20, 100)
+    num("ride_spm", 20, 250)
+    num("ride_max_spm", 20, 300)
+    num("hr_rest", 30, 100)
+    num("hr_max", 120, 230)
     num("main_batt_s", 0, 3600)
     num("main_sample_s", 10, 3600)
     num("night_batt_s", 0, 3600)
@@ -783,7 +803,7 @@ def day(t=None):
     if k not in stats:
         stats[k] = {"steps": 0, "hourly": [0] * 24, "reminders": [0, 0, 0, 0],
                     "snoozes": {"meeting": 0, "nap": 0}, "moves": 0, "longest_min": 0.0,
-                    "src": [0, 0, 0]}
+                    "src": [0, 0, 0, 0]}
     return stats[k]
 
 
@@ -1309,7 +1329,7 @@ def put_minute(m, i, v, add=False):
     always equal the merged series, where a minute counts the larger of its sources, so a walk seen by the phone
     and the watch is counted once. Caller holds the lock. Returns how much the merged series changed."""
     global stats_dirty
-    row = mins.setdefault(m, [0, 0, 0])
+    row = mins.setdefault(m, [0, 0, 0, 0])
     old_total, old_i = max(row), row[i]
     row[i] = max(0, old_i + v) if add else max(0, v)
     if row[i] == old_i:
@@ -1317,7 +1337,8 @@ def put_minute(m, i, v, add=False):
     append_min(m, i, row[i])
     delta = max(row) - old_total
     rec = day(m)
-    src = rec.setdefault("src", [0, 0, 0])
+    src = rec.setdefault("src", [0, 0, 0, 0])
+    src.extend([0] * (4 - len(src)))                    # days saved before the ride source had three
     src[i] += row[i] - old_i
     if i == 1:
         rec["street"] = rec.get("street", 0) + row[i] - old_i
@@ -1476,6 +1497,64 @@ def add_watch(rows, through, t, syncs=None, study=None):
     log("watch:", kept, "rows,", added, "steps added to the merged series, data through",
         time.strftime("%H:%M", time.localtime(W["through"])))
     return kept, added
+
+
+RIDE_MAX_AGE_D = 60          # rides older than this are refused, and forgotten from the list after it
+RIDE_KEEP = 100
+
+
+def ride_forget(rec):
+    """Take a ride's steps out of the series. A minute already dropped from `mins` (older than KEEP_MIN_H) is taken
+    out of its day's totals directly, assuming the ride was the larger source there. Caller holds the lock."""
+    for m, n in rec["mins"]:
+        if m in mins:
+            put_minute(m, 3, 0)
+        else:
+            d = day(m)
+            d["steps"] = max(0, d["steps"] - n)
+            d["hourly"][time.localtime(m).tm_hour] = max(0, d["hourly"][time.localtime(m).tm_hour] - n)
+            d["src"].extend([0] * (4 - len(d["src"])))
+            d["src"][3] = max(0, d["src"][3] - n)
+
+
+def add_ride(raw, t):
+    """A cycling activity file (FIT, TCX or GPX, see ride.py) becomes the minutes of the "ride" source. The same ride
+    (same start, end and distance) sent again replaces its earlier steps, so settings can be tuned and the file sent
+    once more. Like every source, a minute counts the larger of the sources. scan_walk then resets the sitting timer
+    to the end of the ride if it ended after the last movement. Caller holds the lock. Returns the ride record
+    (with `replaced`: True if it was sent before, and `added`: how much the merged series grew) or raises
+    ridelib.RideError."""
+    r = ridelib.from_bytes(raw, SET)
+    if r["end"] > t + 3600:
+        raise ridelib.RideError("the ride ends in the future")
+    if r["start"] < t - RIDE_MAX_AGE_D * 86400:
+        raise ridelib.RideError(f"the ride is older than {RIDE_MAX_AGE_D} days")
+    old = next((x for x in rides if x["id"] == r["id"]), None)
+    if old:
+        ride_forget(old)
+    r["added"] = sum(put_minute(m, 3, n) for m, n in r["mins"])
+    r["replaced"] = bool(old)
+    r["up"] = int(t)
+    rides[:] = sorted([x for x in rides if x["id"] != r["id"]] + [r], key=lambda x: x["start"])
+    rides[:] = [x for x in rides if x["start"] >= t - RIDE_MAX_AGE_D * 86400][-RIDE_KEEP:]
+    write_json("rides.json", rides)
+    scan_walk(t)
+    flush_stats()
+    log(f"ride {r['id']}:", r["sport"], f"{r['dist_m'] / 1000:.1f} km,", r["steps"], "steps,", r["added"], "added to the merged series" + (" (replaced the earlier upload)" if old else ""))
+    return r
+
+
+def del_ride(rid):
+    """Remove a ride's steps. The sitting timer is not wound back. Caller holds the lock. False if there is no such ride."""
+    rec = next((x for x in rides if x["id"] == rid), None)
+    if not rec:
+        return False
+    ride_forget(rec)
+    rides.remove(rec)
+    write_json("rides.json", rides)
+    flush_stats()
+    log("ride", rid, "deleted:", rec["steps"], "steps taken out")
+    return True
 
 
 def final_minute(rows, study):
@@ -2222,14 +2301,14 @@ def presence_state(t):
                      "counter_up_age_s": round(t - S["main_up"]) if S["main_up"] else None, "flat_restarts": S["flat_n"],
                      "keeper_rk": S["keeper_rk"]},
             "street": {"upload_age_s": round(t - S["street"]["uploaded_at"]) if S["street"]["uploaded_at"] else None,
-                       "counter": S["street"]["last_n"], "battery": S["street"]["battery"], "plugged": S["street"]["plugged"], "steps_today": day(t).get("src", [0, 0, 0])[1]}}
+                       "counter": S["street"]["last_n"], "battery": S["street"]["battery"], "plugged": S["street"]["plugged"], "steps_today": (day(t).get("src", []) + [0, 0, 0, 0])[1]}}
 
 
 def minutes_view(hours, t):
     """The merged per-minute series for the page: [minute, phone, street, watch, merged] for every minute with steps,
     and the gaps where no source was alive (no phone report and no watch upload for a while). Caller holds the lock."""
     t0 = t - hours * 3600
-    rows = [[m, *v, max(v)] for m, v in sorted(mins.items()) if t0 - 60 <= m <= t and max(v) > 0]
+    rows = [[m, v[0], v[1], v[2], max(v), v[3]] for m, v in sorted(mins.items()) if t0 - 60 <= m <= t and max(v) > 0]
     gap = 3 * max(SET["report_idle_s"], SET["watch_every_s"], 120)
     alive = sorted([x[0] for x in reports if x[0] >= t0 - gap] + [x[0] for x in watch_ups if x[0] >= t0 - gap]
                    + ([S["street"]["uploaded_at"]] if S["street"]["uploaded_at"] >= t0 - gap else []))
@@ -2246,7 +2325,7 @@ def watch_state(t):
     up = W["uploaded_at"]
     return {"seen": bool(up), "upload_age_s": round(t - up) if up else None,
             "through_age_s": round(t - W["through"]) if W["through"] else None,
-            "stale": bool(up and t - up > 3600), "steps_today": day(t).get("src", [0, 0, 0])[2]}
+            "stale": bool(up and t - up > 3600), "steps_today": (day(t).get("src", []) + [0, 0, 0, 0])[2]}
 
 
 def health_view(t):
@@ -2350,8 +2429,8 @@ def health_view(t):
 
 def sources_today(t):
     """Today's steps by source (the merged total is the larger of them per minute, so it is below the sum)."""
-    p, s_, w = day(t).get("src", [0, 0, 0])
-    return {"phone": p, "street": s_, "watch": w, "total": day(t)["steps"]}
+    p, s_, w, r = (day(t).get("src", []) + [0, 0, 0, 0])[:4]
+    return {"phone": p, "street": s_, "watch": w, "ride": r, "total": day(t)["steps"]}
 
 
 def window_info(t):
@@ -2479,6 +2558,12 @@ class H(BaseHTTPRequestHandler):
         if n > limit:
             raise ValueError
         return json.loads(self.rfile.read(n) or b"{}")
+
+    def body_raw(self, limit):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > limit:
+            raise ValueError("too big")
+        return self.rfile.read(n)
 
     def handle_any(self):
         u = urllib.parse.urlparse(self.path)
@@ -2677,6 +2762,24 @@ class H(BaseHTTPRequestHandler):
                 d = max(1, min(30, int((q.get("days") or [14])[0])))
                 with lock:
                     return self.reply(200, exp_summary(time.time(), d))
+            if u.path == "/api/ride" and self.command == "POST":
+                try:
+                    raw = self.body_raw(4 << 20)
+                except ValueError:
+                    return self.reply(413, {"error": "file over 4 MB"})
+                with lock:
+                    try:
+                        r = add_ride(raw, time.time())
+                    except ridelib.RideError as e:
+                        return self.reply(400, {"error": str(e)})
+                return self.reply(200, {k: v for k, v in r.items() if k != "mins"})
+            if u.path == "/api/rides":
+                with lock:
+                    return self.reply(200, {"now": int(time.time()), "rides": [{k: v for k, v in x.items() if k != "mins"} for x in reversed(rides)]})
+            if u.path == "/api/ride/delete" and self.command == "POST":
+                with lock:
+                    ok = del_ride((q.get("id") or [""])[0])
+                return self.reply(200 if ok else 404, {"ok": ok})
             if u.path == "/api/settings" and self.command == "POST":
                 ok, err = validate(self.body_json())
                 if err:
