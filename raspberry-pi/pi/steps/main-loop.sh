@@ -38,7 +38,9 @@ FLUSHF=~/.main-loop.flush        # `kick` creates it to ask the running loop to 
 KICKS=~/main-loop-kick.sh        # what the scheduler jobs run
 LK=~/.main-loop.lock            # a folder: mkdir is atomic, so two copies starting together cannot both run
 stop_all() {     # every running copy of this loop, and Termux:API calls left hanging by one (a stuck spoken alarm was seen)
-  pkill -f 'bash .*main-loop\.sh$'; pkill -f 'termux-tts-speak'; pkill -f 'termux-sensor -s Step Counter -d [0-9]+$'; pkill -f 'libexec/termux-api'; rm -rf "$LK" ~/.main-loop.pid ~/.main-loop.steps
+  pkill -f 'bash .*main-loop\.sh$'; pkill -f 'termux-tts-speak'; pkill -f 'termux-sensor -s Step Counter -d [0-9]+$'; pkill -f 'libexec/termux-api'; pkill -f '^termux-api Sensor' 2>/dev/null
+  timeout -k 1 8 termux-sensor -c > /dev/null 2>&1 < /dev/null   # end Termux:API's sensor stream too (see keeper_kill)
+  rm -rf "$LK" ~/.main-loop.pid
 }
 log() { local ts; printf -v ts '%(%m-%d %H:%M:%S)T' -1; echo "$ts $*" >> "$LOG"; }
 
@@ -50,6 +52,34 @@ sched_jobs() {        # the two scheduler jobs that run `kick`. Registered at ev
   termux-job-scheduler --job-id 42 --script "$KICKS" --period-ms 900000 --network unmetered --persisted true
 }
 if [ "$1" = jobs ]; then sched_jobs > /dev/null 2>&1; log "boot: scheduler jobs 41 and 42 registered"; exit 0; fi
+
+# `steps` and `sync` are for checking by hand. Never use `termux-sensor` by hand while the loop runs: Termux:API has one
+# listener for every call, a second call takes the step keeper's sensor and switches it off when it ends.
+if [ "$1" = steps ]; then        # what the phone counts now (the keeper's file, no sensor call) and the Pi's day, with times
+  ts() { printf '%(%m-%d %H:%M:%S)T' "${1:--1}"; }
+  echo "== $(ts) (phone time)"
+  if pgrep -f 'termux-sensor -s Step Counter -d [0-9]+$' > /dev/null; then echo "step keeper: running"; else echo "step keeper: NOT running (bash ~/main-loop.sh sync starts the loop if it is down)"; fi
+  if read -r v c 2>/dev/null < ~/.main-loop.steps; then
+    m=$(stat -c %Y ~/.main-loop.steps 2>/dev/null || echo "$EPOCHSECONDS")
+    echo "step counter: $v at $(ts "$m") ($(( EPOCHSECONDS - m )) s ago; counts from the phone's last restart; $c changes since the keeper started)"
+  else echo "step counter: no value yet (none comes until the first step after the keeper started)"; fi
+  if r=$(curl -fsS -m 8 --connect-timeout 4 -H "X-Token: $TOKEN" "$PI/status" 2>&1); then
+    a=; [[ $r =~ \"last_sample_age_s\":\ *([0-9]+) ]] && a=${BASH_REMATCH[1]}
+    n=; [[ $r =~ \"steps\":\ *([0-9]+) ]] && n=${BASH_REMATCH[1]}
+    t=${r#*\"sources_today\": \{}; echo "Pi today at $(ts): ${t%%\}*}"
+    [ -n "$a" ] && echo "Pi's last sample from this phone: ${n:-?} at $(ts $(( EPOCHSECONDS - a ))) ($a s ago)"
+  else echo "Pi not reachable at $(ts): ${r:0:100}"; fi
+  exit 0
+fi
+if [ "$1" = sync ]; then         # ask the running loop to send everything now (a fresh step sample included) and show it
+  printf '== %(%m-%d %H:%M:%S)T sync asked\n' -1
+  op=$(cat "$LK/pid" 2>/dev/null)
+  if ! { [ -n "$op" ] && kill -0 "$op" 2>/dev/null; }; then echo "main-loop was not running: starting it"; rm -rf "$LK"; nohup bash ~/main-loop.sh > /dev/null 2>&1 & sleep 3; fi
+  n=$(wc -l < "$LOG" 2>/dev/null || echo 0); : > "$FLUSHF"; echo "sending (up to 45 s)..."
+  for i in $(seq 60); do sleep 1; tail -n +$(( n + 1 )) "$LOG" 2>/dev/null | grep -qE " sent [0-9]+ samples|Pi not reachable" && break; done
+  tail -n +$(( n + 1 )) "$LOG" | grep -E "flush|sent|watch: |not reachable" | tail -n 4     # log lines carry their time
+  exec bash ~/main-loop.sh steps
+fi
 
 if [ "$1" = install ]; then
   mkdir -p ~/.termux/boot ~/.termux/boot-old
@@ -182,9 +212,13 @@ keeper_reader() { # events from termux-sensor on stdin (every KD ms of awake tim
     fi
   done
 }
-keeper_kill() {   # also any keeper left by a killed loop (SIGTERM makes termux-sensor release the sensor)
+keeper_kill() {   # also any keeper left by a killed loop. Then Termux's own cleanup: killing the client does not end the
+  # stream inside Termux:API, and while that old stream exists a new keeper gets no output at all (SensorAPI.java makes a
+  # new writer only when none exists; seen 12-06 14:17 and 14:24: step events arrived, the keeper heard nothing)
   pkill -f 'termux-sensor -s Step Counter -d [0-9]+$' 2>/dev/null; pkill -f 'termux-api Sensor.*Step Counter' 2>/dev/null
-  [ "$KPID" -gt 0 ] && kill "$KPID" 2>/dev/null; KPID=0; KC0=-1; rm -f "$KP"
+  timeout -k 1 8 termux-sensor -c > /dev/null 2>&1 < /dev/null
+  [ "$KPID" -gt 0 ] && kill "$KPID" 2>/dev/null; KPID=0; KC0=-1   # $KP stays: the counter only goes up (until a phone
+  # restart), so its last value is right until the new keeper hears a step (a sync right after a reinstall sent an older one)
 }
 keeper_alive() { [ "$KPID" -gt 0 ] && kill -0 "$KPID" 2>/dev/null; }
 keeper_ctl() {
@@ -582,8 +616,8 @@ while :; do
   due "$last_samp" "$sample_s" && { job 0 sample; last_samp=$now; }
   due "$last_batt" "$batt_s" && { job 1 batt; last_batt=$now; }
   due "$last_up" "$up_s" && { job 2 upload; last_up=$now; }
-  [ -e "$FLUSHF" ] && { rm -f "$FLUSHF"; flush=1; log "flush asked by the scheduler job: old samples are waiting"; }
-  if [ "$flush" = 1 ]; then flush=0; job 2 upload; last_up=$EPOCHSECONDS; watch_flush; fi
+  [ -e "$FLUSHF" ] && { rm -f "$FLUSHF"; flush=1; log "flush asked (scheduler job: old samples waiting, or \`main-loop.sh sync\`)"; }
+  if [ "$flush" = 1 ]; then flush=0; job 0 sample; last_samp=$EPOCHSECONDS; job 2 upload; last_up=$EPOCHSECONDS; watch_flush; fi
   # an upload brought a new experiment hour or wake-lock: apply it now (nothing else is due again yet)
   calc_lock
   { [ "$newlabel" != "$label" ] || [ "$elock" != "$have_lock" ]; } && continue
