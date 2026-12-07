@@ -21,6 +21,7 @@ Usage
   alerts.py --selftest   run every check once, print results, send nothing
   alerts.py --send-test  send one test notification per topic (pi, network, backup) and exit
 """
+import ipaddress
 import json
 import os
 import socket
@@ -61,6 +62,9 @@ DRY = "--selftest" in sys.argv
 KNOWN_FILE = os.environ.get("KNOWN_FILE", "/ops-state/known-devices.json")
 FOCUS_LAPTOP_GROUP = os.environ.get("FOCUS_LAPTOP_GROUP", "Work")
 FOCUS_KNOWN = [x.strip().lower() for x in os.environ.get("FOCUS_KNOWN", "").split(",") if x.strip()]   # extra IPs or MACs allowed
+# The work laptop's other addresses with no MAC, such as its Tailscale address (100.x): its lookups reach the Pi through the
+# tunnel even at home, and Pi-hole cannot see a MAC there. Each must also be a Pi-hole focus client (~/focus/setup-groups.sh).
+FOCUS_LAPTOP_IPS = [x.strip().lower() for x in os.environ.get("FOCUS_LAPTOP_IPS", "").split(",") if x.strip()]
 FOCUS_WORK_HOURS = os.environ.get("FOCUS_WORK_HOURS", "9-18")      # weekdays, local time, "start-end"
 FOCUS_SILENT_MIN = int(os.environ.get("FOCUS_SILENT_MIN", "30"))   # laptop quiet this long in work hours = alert
 FOCUS_DOMAINS = ("*reddit*", "*redd.it", "*globo.com", "*glbimg.com", "*uol.com.br", "*bbc.co.uk", "*bbc.com")
@@ -68,7 +72,7 @@ FOCUS_DOMAINS = ("*reddit*", "*redd.it", "*globo.com", "*glbimg.com", "*uol.com.
 # Priorities in ntfy: 1 min, 2 low (silent), 3 default, 4 high, 5 urgent
 STATE = {"p": {}, "pihole_seen": [], "uv_offset": None, "uv_last": 0, "uv_suppressed": 0,
          "boot_id": None, "first_seen": None, "versions": {},
-         "focus_checked": None, "focus_day": None, "focus_alerted": []}
+         "focus_checked": None, "focus_day": None, "focus_alerted": [], "tailnet_alerted": []}
 _dirty = False
 _outbox = []          # notifications that could not be delivered yet
 _results = []         # for --selftest
@@ -506,12 +510,29 @@ def work_hours_now():
     return t.tm_wday < 5 and a <= t.tm_hour < b
 
 
+def is_tailnet(ip):
+    """Tailscale hands out addresses in 100.64.0.0/10."""
+    try:
+        return ipaddress.ip_address(ip) in ipaddress.ip_network("100.64.0.0/10")
+    except ValueError:
+        return False
+
+
+def new_tailnet_clients(last_by_ip, since):
+    """Tailscale addresses that queried the Pi after `since` and are neither the work laptop nor in FOCUS_KNOWN."""
+    return sorted(ip for ip, t in last_by_ip.items()
+                  if is_tailnet(ip) and t >= since and ip.lower() not in FOCUS_LAPTOP_IPS and ip.lower() not in FOCUS_KNOWN)
+
+
 def check_focus():
     """Two watches on the focus-blocking set-up. Devices are told apart by MAC, never by IP (the router hands out
     other addresses after a reconnect). Known devices = NetAlertX's list, exported by the laptop.
     1. the work laptop (NetAlertX group FOCUS_LAPTOP_GROUP) sends no DNS to the Pi for FOCUS_SILENT_MIN in work hours:
        it is off, on another network, or using other DNS, so the block does not apply;
-    2. a device whose MAC is not known gets an ANSWER (not a block) for a focus domain: one alert per MAC per day."""
+    2. a device whose MAC is not known gets an ANSWER (not a block) for a focus domain: one alert per MAC per day;
+    3. a Tailscale address that is not the laptop (FOCUS_LAPTOP_IPS) or in FOCUS_KNOWN uses the Pi's DNS: one alert per
+       address, ever. Over Tailscale there is no MAC, so if the laptop is added to the tailnet again under a new address
+       its block stops silently; this is what tells."""
     global _focus_next
     if now() < _focus_next and not DRY:
         return
@@ -526,21 +547,36 @@ def check_focus():
     except (OSError, ValueError, KeyError, urllib.error.URLError):
         return                                  # check_pihole_api already reports a failing login
     try:
-        macs, last_q = {}, {}
+        macs, last_q, last_ip = {}, {}, {}
         try:
             for d in get_json(PIHOLE_URL + "/api/network/devices?max_devices=100&max_addresses=4", headers=h).get("devices", []):
                 mac = (d.get("hwaddr") or "").lower()
                 last_q[mac] = d.get("lastQuery") or 0
                 for a in d.get("ips", []):
                     macs[a.get("ip")] = mac
+                    last_ip[a.get("ip")] = d.get("lastQuery") or 0
         except (OSError, ValueError, KeyError, AttributeError):
             return
         # 1. laptop silent
-        if laptop:
-            quiet = (now() - last_q.get(laptop, 0)) / 60
+        if laptop or FOCUS_LAPTOP_IPS:
+            last = max([last_q.get(laptop, 0) if laptop else 0] + [last_ip.get(ip, 0) for ip in FOCUS_LAPTOP_IPS])
+            quiet = (now() - last) / 60
             observe("focus:silent", work_hours_now() and quiet > FOCUS_SILENT_MIN, "The work laptop is not using the Pi's DNS",
                     f"No lookups from the work laptop for {quiet:.0f} min in work hours. It may be off or on another network, and "
-                    "then Reddit and the other focus sites are not blocked.", 3, after=600, tags=["no_entry"])
+                    "then Reddit and the other focus sites are not blocked. If it is on and at home, it may be asking from an address "
+                    "Pi-hole does not know (see the Tailscale alert).", 3, after=600, tags=["no_entry"])
+        # 3. new Tailscale address
+        for ip in new_tailnet_clients(last_ip, now() - 3600):
+            if ip in STATE["tailnet_alerted"]:
+                continue
+            STATE["tailnet_alerted"].append(ip)
+            dirty()
+            _results.append(("event", "EVENT", ip))
+            notify("A new Tailscale device uses the Pi's DNS",
+                   f"Address {ip} is not the work laptop's known address and not in FOCUS_KNOWN. See which device it is with "
+                   "'tailscale status' on the Pi. If it is the work laptop under a new address, its focus block is off: run "
+                   f"FOCUS_CLIENT_IP={ip} bash ~/focus/setup-groups.sh and put it in FOCUS_LAPTOP_IPS in ~/alerts/config.env. "
+                   "Otherwise add it to FOCUS_KNOWN.", 3, ["eyes"], "network", "devices")
         # 2. unknown device reaching a focus site
         if not known:
             return
@@ -560,7 +596,7 @@ def check_focus():
                 if ip in ("127.0.0.1", "::1"):
                     continue                    # the Pi itself
                 mac = macs.get(ip, ip)          # no MAC in the table: judge by the IP
-                if mac in known or mac in FOCUS_KNOWN or ip.lower() in FOCUS_KNOWN:
+                if mac in known or mac in FOCUS_KNOWN or ip.lower() in FOCUS_KNOWN or ip.lower() in FOCUS_LAPTOP_IPS:
                     continue                    # includes the work laptop: its own block is by MAC in Pi-hole
                 found.setdefault(mac, set()).add(x.get("domain", ""))
         for mac, doms in sorted(found.items()):
