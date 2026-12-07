@@ -3,6 +3,7 @@
 **This repository is PUBLIC on GitHub.** Treat every file and every commit as published.
 
 - Never commit personal or device details: MAC addresses, public or private network layout beyond what the docs need, IP addresses of personal machines, usernames, hostnames, serial numbers, tokens, passwords, password hashes, DNS logs, browsing history, work-specific domains.
+- Details of the owner's own devices (inventories, drive health readings, partition layouts and contents, what runs on the laptop and how much it writes) go to the private `~/Code/devices` repo, not here. Here only what is generic and useful to anyone, such as a fix for a model of adapter.
 - Device-specific or personal projects (for example the Jellyfin media server) do not belong here. They live in their own private repos under `~/Code`.
 - Do not copy code or notes from private repos into this one without the owner's explicit approval for that specific content.
 - Before every commit, scan the staged diff for the items above. If unsure, ask.
