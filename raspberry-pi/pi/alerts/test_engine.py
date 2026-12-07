@@ -67,5 +67,23 @@ class Engine(unittest.TestCase):
         self.assertEqual(a.icon_for(None, "Pi rebooted"), "health")
 
 
+class Tailnet(unittest.TestCase):
+    def setUp(self):
+        a.FOCUS_LAPTOP_IPS[:] = ["100.71.0.1"]
+        a.FOCUS_KNOWN[:] = ["100.83.0.2"]
+
+    def test_only_unknown_recent_tailnet_addresses(self):
+        last = {"100.71.0.1": 500, "100.83.0.2": 500, "100.90.0.3": 500, "100.91.0.4": 10,
+                "192.168.0.5": 500, "ip-x": 500, "100.200.0.6": 500}
+        # 100.200.x is outside 100.64.0.0/10; 100.91.0.4 is too old
+        self.assertEqual(a.new_tailnet_clients(last, since=100), ["100.90.0.3"])
+
+    def test_is_tailnet(self):
+        self.assertTrue(a.is_tailnet("100.64.0.1"))
+        self.assertTrue(a.is_tailnet("100.127.255.255"))
+        self.assertFalse(a.is_tailnet("100.128.0.1"))
+        self.assertFalse(a.is_tailnet("not an ip"))
+
+
 if __name__ == "__main__":
     unittest.main()
