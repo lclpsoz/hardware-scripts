@@ -25,6 +25,7 @@
 # Install (stops the two old loops and moves their Termux:Boot entries to ~/.termux/boot-old):
 #   curl -fsS http://192.168.0.250:8097/main.sh -o ~/main-loop.sh && bash ~/main-loop.sh install
 # Back to the old loops: bash ~/main-loop.sh undo
+# Home-screen button for `sync`: bash ~/main-loop.sh widget (install does it too), then add the Termux:Widget widget.
 # Needs: pkg install sqlite curl termux-api; ~/.steps-env with PI=http://192.168.0.250:8097 and TOKEN=...
 # Every Termux command has a timeout and writes to files, not pipes (a hung Termux:API call cannot freeze the loop).
 . ~/.steps-env
@@ -52,6 +53,20 @@ sched_jobs() {        # the two scheduler jobs that run `kick`. Registered at ev
   termux-job-scheduler --job-id 42 --script "$KICKS" --period-ms 900000 --network unmetered --persisted true
 }
 if [ "$1" = jobs ]; then sched_jobs > /dev/null 2>&1; log "boot: scheduler jobs 41 and 42 registered"; exit 0; fi
+
+widget() {     # a home-screen button for `sync` (Termux:Widget lists the scripts in ~/.shortcuts). The terminal waits for a
+  # key at the end, so the result can be read before it closes.
+  mkdir -p ~/.shortcuts && chmod 700 ~/.shortcuts
+  printf '#!/data/data/com.termux/files/usr/bin/bash\nbash ~/main-loop.sh sync\nread -rsn1 -p "-- any key closes --"\n' > ~/.shortcuts/"Sync steps"
+  chmod +x ~/.shortcuts/"Sync steps"
+  # its icon (Termux:Widget's 1x1 shortcut; the list widget always shows Termux's): the steps.lan staircase with sync
+  # arrows, 192 px. Source: raspberry-pi/phone/shortcut-icons/sync-steps.svg. Android keeps a pinned shortcut's icon, so
+  # a new icon shows only after the shortcut is removed and added again.
+  mkdir -p ~/.shortcuts/icons && chmod 700 ~/.shortcuts/icons      # Termux:Widget wants the icons private and not executable
+  base64 -d > ~/.shortcuts/icons/"Sync steps.png" <<< "iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAMAAABlApw1AAAAOVBMVEUAAACtFFesFFeyH1+3LmnJVYbZfKLmk7PQbZfDRXv2uc7qor7APnXsydi+RHnblLPeo73+/v7x1+LyKO7SAAAAAXRSTlMAQObYZgAABNtJREFUeNrt3et2oyAQAGApA6LW6/s/7CabbYKGy4BEmC7zY/f0JE3mk+GipLFpEMHYF8sSTYJguYN08ucMrKQgnn44gZUYxNMPELByg3j6KAErPajn7xEwRlvAGG0BY7QFjNEWMEZbwIgDGCMuYMQFjNEWsArIK/A+l1MGcBCylWYCCKU6nl3geA50qu3vIUyPiuH+UPtdKOB26B/J2wDi+SDPKrDWTa8FGJ7zeoLiRQGedfOK1pAhaI/nFLzXzdC/hTL8dqc/QfICAG9184qOuVsgUxvsAWBJ/haDKTveehvpEsHzBzlaAa3xtzt/K10AeP2grPmbZwFtHH0oITMApBVgS60bcnfk3SDEO0svaK2ZwZC5iA6jKBeDCeDon7ue317fBG+zmLGOhGu1NCCfeBHg0DHdXeBtLIpvAj7Ny+M1lsf/y/NFZ+V4/+bLPbhj0hIJmgCW1RGbfXhoPGM7ZorSzZFNMI2rO2aOBcjQCjqsKaLmAt6vvpBIAGDXETZ11IJCefNfN8ABtHqWP7OC9FfwuRpCNMC6KhxA6rPSv1nB3zH1XhBRQ7AhADMKoGXy91CCwi1xxKlxCBD5rz3HAOCtmEFgDimc6gQ4AKoFush1jd5yHwLgSkjE1rI604tRAIECqICxM40cC1g4CiBjD2T3YcAILBAgA3P4LMD+olaAygjYDuG64lEioJ9gHxx/PlBECfUnTmhk7HDelQfIN4yeASSYyAaeExC7lGAplxJnAKGLMoC335NZAcfltL/yJSRfTp8B6Cc0/k7w4N4vepw8oUkIECE19K9wBvF97pQyJSDoAoMIvwTzcYBeDN5cJHIr51KAwDcBDMEX8S4A6Fl5sukCLwNfA9jt0yjk7PuahiE/AH253HgZuADA/sAK3BVRrdEgO2B/ZEXQIHpvhPAPTiQGHDqn9XTOuqnZdpkBh/HdsrnAHdvikBlwyM0sAPuucp8bcEyuC+gCZjEHV4jkgGM3CKigQb5dDeaiHzdnpAfsj6/xw0KGdcTQim9uaM41LJIAdgKJWUe0qjNewIFxzQLQMxS+QbS91Y1ltOWhxz8ZgD0/OGGqIP3c01Q3r5ZcswF+PnVgXN/w4Vk37jeYMwLuW2S34uCWPuKoGw06ZgU4caglD2oDMg8AyYwAzNQBijhgA+KAoAoqELBw0oBtDjyfuxowOqOfp9A3uBiwAXdFxBtcDUj+ucwKqIAKqIAKqIAKqIAKqIAKqIAK+K0AXjyAw+QKUTiAqz7owk9pgCl0/6gwQPj+XWGA8O2jsgDTRhwQsX9XARVwEjBSB8yMNmDriAPSN8C1gIWTBmwf+eaShIDHN0Es5n+XWX3mq2PSAbaJ5YgKqIAKqICfqIBaQhVQARVQARVQJ7I6E1dABbzi/sXqrujLBsAcuH9RGGAK3v8qCxCxf1cWIOLKc1GAmD99KQoQ8QeEZQHk/wgA6iWUCdCk6sQ9LwkQMYwKVhQgeCKbs92EwzYV99n375CAJsFiblS57gbkvA+Qbzn9EyLfzYwY2TthafmTFlAHNL8E0FRA5vzJCqgDftNdEenfWLOhnj/9e7OSE/y++xPTElC/Rzf1u6RTv09944gv4vlTaIPGF9TzL1zQNKQFDTao518moQkM4umXRWiio4Dkv06kX4DBm94f74qymW1sa8IAAAAASUVORK5CYII="
+  chmod 600 ~/.shortcuts/icons/"Sync steps.png"
+}
+if [ "$1" = widget ]; then widget; echo "added ~/.shortcuts/Sync steps and its icon: add it with Termux:Widget's 1x1 shortcut (the list widget shows no icons)"; exit 0; fi
 
 # `steps` and `sync` are for checking by hand. Never use `termux-sensor` by hand while the loop runs: Termux:API has one
 # listener for every call, a second call takes the step keeper's sensor and switches it off when it ends.
@@ -101,11 +116,12 @@ if [ "$1" = install ]; then
   # the street phone's trick: Android's job scheduler starts a small script every 15 min (id 41, any network) and soon
   # after the phone joins Wi-Fi (id 42). Only these two ids are touched.
   sched_jobs
+  widget
   echo "main-loop started; it starts on boot too, and Android's job scheduler restarts it if it dies. Watch it: tail -f ~/main-loop.log"
   exit 0
 fi
 if [ "$1" = undo ]; then
-  stop_all; rm -f ~/.termux/boot/main-loop "$KICKS"
+  stop_all; rm -f ~/.termux/boot/main-loop "$KICKS" ~/.shortcuts/"Sync steps" ~/.shortcuts/icons/"Sync steps.png"
   termux-job-scheduler --cancel --job-id 41 >/dev/null 2>&1; termux-job-scheduler --cancel --job-id 42 >/dev/null 2>&1
   for f in ~/.termux/boot-old/*; do [ -f "$f" ] && mv "$f" ~/.termux/boot/ && echo "restored $(basename "$f")"; done
   termux-wake-lock
