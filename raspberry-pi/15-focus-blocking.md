@@ -22,7 +22,7 @@ The deny rules (exact text in [pi/focus/setup-groups.sh](pi/focus/setup-groups.s
 | Group | Domains |
 | --- | --- |
 | focus-reddit | reddit.com, redd.it, redditmedia.com, redditstatic.com, redditinc.com |
-| focus-globo | globo.com, globo.tv, glbimg.com, globoi.com, globovideos.com, contem1g.com.br, the `.globo` TLD |
+| focus-globo | globo.com, globo.tv, glbimg.com, globoi.com, globovideos.com, the `.globo` TLD |
 | focus-uol | uol.com.br, uol.com, bol.com.br, imguol.com, imguol.com.br |
 | focus-bbc | bbc.com, bbc.co.uk, bbci.co.uk, bbcimg.co.uk |
 
