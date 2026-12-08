@@ -330,10 +330,14 @@ home_widget() {
     [ "$slow" = "$wg_slow" ] && return
     [ $(( EPOCHSECONDS - wg_at )) -lt $([ "$md" = walk ] && echo $WG_WALK || echo $WG_SLOW) ] && return
   fi
+  local rc
   timeout -k 2 12 am broadcast -n "$WGP/.Update" -a "$WGP.UPDATE" -f 32 --es md "$md" --ei sit "${sit:-0}" --ei run "${run:-1}" \
-    --es lv "$lv" --ei td "${td:-0}" --ei h1 "${h1:-0}" > "$TMPF.wg" 2>&1 < /dev/null
-  if ! grep -q 'result=1' "$TMPF.wg"; then        # the app sets 1; 0 = not installed (or no widget yet), no retry for 1 h
-    log "widget: no answer from $WGP, next try in 1 h: $(tr '\n' ' ' < "$TMPF.wg" | cut -c1-160)"; wg_off=$(( EPOCHSECONDS + 3600 ))
+    --es lv "$lv" --ei td "${td:-0}" --ei h1 "${h1:-0}" > "$TMPF.wg" 2>&1 < /dev/null; rc=$?
+  # Termux's own `am` sends without waiting ("Broadcast sent without waiting for result", no result code; seen
+  # 2026-12-08, when an earlier check for "result=1" paused the widget for an hour after every update). So only a failed
+  # or hung `am` counts as an error, and only that pauses the widget for an hour.
+  if [ "$rc" != 0 ] || ! grep -qE 'Broadcast (sent|completed)' "$TMPF.wg" || grep -qiE 'error|exception' "$TMPF.wg"; then
+    log "widget: am broadcast failed (rc $rc), next try in 1 h: $(tr '\n' ' ' < "$TMPF.wg" | cut -c1-160)"; wg_off=$(( EPOCHSECONDS + 3600 ))
   fi
   wg_start=$st; wg_fast=$fast; wg_slow=$slow; wg_at=$EPOCHSECONDS
 }
