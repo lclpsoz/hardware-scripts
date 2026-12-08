@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2x2: big sitting cell on top, today and last hour below. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/card" android:clipToOutline="true" android:orientation="vertical">
+    <include layout="@layout/sit_cell" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1.25" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+        <include layout="@layout/stat_today" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+        <include layout="@layout/stat_hour" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+    </LinearLayout>
+</LinearLayout>

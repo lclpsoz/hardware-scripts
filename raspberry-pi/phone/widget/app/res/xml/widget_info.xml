@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 5 columns by 1 row. No updatePeriodMillis: the numbers arrive from main-loop.sh, the minutes tick from a non-waking alarm. -->
+<!-- 5 columns by 1 row by default, resizable down to 2x1 and up to 2 rows (a layout per size, see Widget.SIZES). No updatePeriodMillis: the numbers arrive from main-loop.sh, the minutes tick from a non-waking alarm. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="250dp"
     android:minHeight="40dp"
-    android:minResizeWidth="200dp"
+    android:minResizeWidth="100dp"
     android:minResizeHeight="40dp"
     android:targetCellWidth="5"
     android:targetCellHeight="1"

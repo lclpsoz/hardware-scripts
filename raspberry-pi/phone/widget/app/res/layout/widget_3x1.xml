@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3x1: sitting cell and today. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/card" android:clipToOutline="true" android:orientation="horizontal">
+    <include layout="@layout/sit_cell" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1.4" />
+    <include layout="@layout/stat_today" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
+</LinearLayout>

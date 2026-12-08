@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2x1: only the sitting cell. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/card" android:clipToOutline="true" android:orientation="horizontal">
+    <include layout="@layout/sit_cell" android:layout_width="match_parent" android:layout_height="match_parent" />
+</LinearLayout>
