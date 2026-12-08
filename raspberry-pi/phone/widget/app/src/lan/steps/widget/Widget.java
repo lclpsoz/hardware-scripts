@@ -40,7 +40,7 @@ public class Widget extends AppWidgetProvider {
             this.padDp = padDp; this.bkAtBar = bkAtBar; this.noAt = noAt;
         }
     }
-    // compact: the mode chip is only a dot (Light mode: "● 31h"). bkAtBar: the brisk time sits right of the bars (narrow
+    // compact: no "Sitting" label (the chip with the mode name stays). bkAtBar: the brisk time sits right of the bars (narrow
     // cells), else right of the minutes. noAt: no "at 14:20" under the last hour.
     static final Size[] SIZES = {
         new Size(100, 40, R.layout.widget_2x1, true, 24, 20, 14, true, true),
@@ -104,7 +104,7 @@ public class Widget extends AppWidgetProvider {
             v.setTextViewText(R.id.td, "–");
             v.setTextViewText(R.id.h1, "–");
             v.setTextViewText(R.id.at, "no data yet");
-            style(v, "no-data", 0, 0, 0, 0, 0, s.compact, dp);
+            style(v, "no-data", 0, 0, 0, 0, 0);
             brisk(v, -1, 180, s);
             return v;
         }
@@ -127,7 +127,7 @@ public class Widget extends AppWidgetProvider {
         }
         int pct = next > prev ? (int) Math.round((sm - prev) / (next - prev) * 100) : 100;
         double first = next > 0 && prev == 0 ? next : 0;   // the first level, while none is passed yet
-        style(v, md, Math.max(0, Math.min(100, pct)), prev, sm, first, p.getLong("lu", 0) * 1000 - now, s.compact, dp);
+        style(v, md, Math.max(0, Math.min(100, pct)), prev, sm, first, p.getLong("lu", 0) * 1000 - now);
         int bs = p.getInt("bs", -1);
         double b0 = 180;
         try { b0 = Double.parseDouble(p.getString("bv", "180").split(",")[0].trim()); } catch (NumberFormatException e) { /* keep 180 */ }
@@ -165,9 +165,9 @@ public class Widget extends AppWidgetProvider {
 
     /** Colours by mode: walk green; normal (and Light) plain, orange in the last NEAR_MIN minutes before the first
      *  reminder level, red once a level is passed; anything else grey. Light mode after a ride (lightMs > 0 left) shows
-     *  a teal "Light 31h" badge in place of "Normal". compact: the badge is only a dot ("● 31h" in Light mode). Light and
+     *  a teal "Light 31h" badge in place of "Normal". Light and
      *  dark sets in res/values and res/values-night (dark from steps.lan's own dark palette). */
-    static void style(RemoteViews v, String md, int pct, double passed, double sm, double first, long lightMs, boolean compact, float dp) {
+    static void style(RemoteViews v, String md, int pct, double passed, double sm, double first, long lightMs) {
         int cell, num, bar, chip, chipText;
         String label;
         switch (md) {
@@ -176,7 +176,7 @@ public class Widget extends AppWidgetProvider {
                 if (lightMs > 0) {
                     long m = lightMs / 60000;
                     String left = m >= 60 ? m / 60 + "h" : Math.max(1, m) + "m";
-                    label = compact ? left : "Light " + left;
+                    label = "Light " + left;
                     chip = R.drawable.chip_teal; chipText = R.color.chip_teal_fg;
                 } else { label = "Normal"; chip = R.drawable.chip_grey; chipText = R.color.chip_grey_fg; }
                 if (passed > 0) { cell = R.drawable.cell_red; num = R.color.num_red; bar = R.id.bar_red; }
@@ -188,15 +188,11 @@ public class Widget extends AppWidgetProvider {
                       : md.equals("paused") ? "Paused" : md.equals("off") ? "Off" : "No data";
                 cell = R.drawable.cell_grey; num = R.color.num_grey; bar = R.id.bar_grey; chip = R.drawable.chip_dark; chipText = R.color.chip_dark_fg;
         }
-        boolean dot = compact && !(md.equals("watching") && lightMs > 0);
         v.setInt(R.id.cell, "setBackgroundResource", cell);
         v.setColor(R.id.sit, "setTextColor", num);          // colour resources: the launcher resolves them, so dark mode follows
-        v.setTextViewText(R.id.chip, dot ? "●" : "● " + label);
-        v.setContentDescription(R.id.chip, label);
+        v.setTextViewText(R.id.chip, "● " + label);
         v.setInt(R.id.chip, "setBackgroundResource", chip);
         v.setColor(R.id.chip, "setTextColor", chipText);
-        int padH = Math.round((dot ? 7 : 10) * dp), padV = Math.round(3 * dp);
-        v.setViewPadding(R.id.chip, padH, padV, padH, padV);
         for (int id : new int[]{R.id.bar_orange, R.id.bar_red, R.id.bar_green, R.id.bar_grey, R.id.bar_plain})
             v.setViewVisibility(id, id == bar ? View.VISIBLE : View.GONE);
         v.setProgressBar(bar, 100, pct, false);
