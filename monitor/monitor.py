@@ -12,7 +12,7 @@ from core_utils import calculate_stats, get_temp_color, get_freq_color
 FREQ_PROFILES_MHZ = {
     "min": 800,
     "mid": 2000,
-    "safe": 3000,
+    "safe": 2700,
     "max": 4100,
 }
 DEFAULT_FREQ_PROFILE = "safe"
