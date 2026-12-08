@@ -24,4 +24,9 @@
     <color name="bar_grey">#77776F</color>
     <color name="bar_track">#26FFFFFF</color>
     <color name="stale">#EF5350</color>
+    <color name="cell_plain">#262624</color>
+    <color name="num_plain">#ECECE8</color>
+    <color name="bar_plain">#A3A39C</color>
+    <color name="chip_teal_bg">#4DB6AC</color>
+    <color name="chip_teal_fg">#0B2522</color>
 </resources>

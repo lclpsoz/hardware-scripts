@@ -213,6 +213,10 @@ DEFAULTS = {
     "ride_ref_hr_pct": 60,                              # ... and this share of the heart-rate reserve count as the reference effort ...
     "ride_spm": 110,                                    # ... worth this many steps a minute (harder or easier scales it)
     "ride_max_spm": 150,                                # no minute of a ride counts more than this
+    "light_steps": 150,                                 # Light mode after a ride: this many steps in move_window_s reset the
+                                                        # sitting timer and start a run (instead of move_steps) ...
+    "light_tiers": [[10000, 48], [6000, 36], [3000, 24], [1000, 12]],   # ... for this many hours after the ride ENDED, by
+                                                        # the ride's steps (the first tier it reaches; under the last = none)
     "hr_rest": 60,                                      # resting and maximum heart rate (bpm) for the reserve
     "hr_max": 185,
     "watch_every_s": 1200,                              # watch loop: sync and upload this often normally (20 min from 2026-12-01)
@@ -652,6 +656,15 @@ def validate(d):
         if key in d:
             out[key] = bool(d[key])
     num("move_steps", 10, 5000)
+    num("light_steps", 10, 5000)
+    if "light_tiers" in d:
+        try:
+            tr = [[int(a), int(b)] for a, b in d["light_tiers"]]
+            if not 1 <= len(tr) <= 6 or any(not 1 <= a <= 100000 or not 1 <= b <= 168 for a, b in tr) or [a for a, _ in tr] != sorted({a for a, _ in tr}, reverse=True):
+                raise ValueError
+            out["light_tiers"] = tr
+        except (TypeError, ValueError):
+            err.append("light_tiers needs 1-6 pairs [steps, hours], steps 1-100000 from the largest down, hours 1-168")
     num("move_window_s", 60, 3600)
     num("stale_min", 5, 240)
     if "alarm_package" in d:
@@ -1388,7 +1401,7 @@ def note_data(t):
 
 
 def scan_walk(t):
-    """Look for a walk in the merged per-minute series: move_steps within move_window_s. The timer is reset to the END
+    """Look for a walk in the merged per-minute series: move_steps (light_steps in Light mode) within move_window_s. The timer is reset to the END
     of that walk, so steps that arrive late (the watch syncs every few minutes, the street phone only at home) still
     count for when they happened, and a reminder for sitting you had already stopped is never sent. Minutes before the
     last movement and minutes of the away period still running (the timer is paused then) are ignored. Steps of past
@@ -1404,10 +1417,11 @@ def scan_walk(t):
     cur = [(S["away_start"], t + 120)] if S["away"] else []
     val = {m: max(r) for m, r in mins.items()
            if lo <= m <= t and not any(a < m + 60 and m < b for a, b in cur)}
+    lw = light_windows()
     for m in sorted((m for m, v in val.items() if v > 0), reverse=True):
         win = [k for k in range(m - (w - 1) * 60, m + 60, 60) if val.get(k)]
         total = sum(val[k] for k in win)
-        if total >= SET["move_steps"]:
+        if total >= move_goal(m + 59, lw):                  # the goal when the window's last minute ends (Light mode after a ride)
             end = min(max(win) + 60, t)
             for a, b in S["away_log"]:
                 if a <= end <= b:                            # the walk ended while away: sitting restarts at the return
@@ -1582,6 +1596,34 @@ def last_ride():
     """The ride that ended last (by its own time, not the upload), for the page's rides shortcut."""
     r = max(rides, key=lambda x: x["end"], default=None)
     return {"end": r["end"], "dist_m": r["dist_m"], "steps": r["steps"]} if r else None
+
+
+def light_hours(steps):
+    """Hours of Light mode a ride of this many steps earns (the first tier it reaches), 0 if none."""
+    return next((h for lo, h in SET["light_tiers"] if steps >= lo), 0)
+
+
+def light_windows():
+    """[start, until, ride] of each ride's Light mode window: from the ride's end, for light_hours of its steps."""
+    return [(r["end"], r["end"] + light_hours(r["steps"]) * 3600, r) for r in rides if light_hours(r["steps"])]
+
+
+def move_goal(t, wins=None):
+    """Steps in move_window_s that count as moving at time t: light_steps inside a ride's Light window (never more than
+    move_steps), else move_steps. Pass light_windows() when calling it for many minutes."""
+    wins = light_windows() if wins is None else wins
+    return min(SET["move_steps"], SET["light_steps"]) if any(a <= t < b for a, b, _ in wins) else SET["move_steps"]
+
+
+def light_info(t):
+    """The Light mode running at t, or None: the window that ends last wins (windows of close rides do not add up).
+    For the page (capsule, banner, goal tag) and the widget."""
+    w = max((x for x in light_windows() if x[0] <= t < x[1]), key=lambda x: x[1], default=None)
+    if not w:
+        return None
+    a, b, r = w
+    return {"ride": r["id"], "start": a, "until": b, "hours": round((b - a) / 3600), "left_s": round(b - t),
+            "steps": r["steps"], "dist_m": r["dist_m"], "goal": min(SET["move_steps"], SET["light_steps"]), "normal": SET["move_steps"]}
 
 
 def del_ride(rid):
@@ -1954,7 +1996,7 @@ def note_best(level, t):
 
 
 def run_eval(t):
-    """Runs: the goal (move_steps in move_window_s) starts a run, then every reward_step_steps more must come within
+    """Runs: the goal (move_steps in move_window_s, light_steps in Light mode) starts a run, then every reward_step_steps more must come within
     reward_step_s of the previous target. Each block of steps earns reward_min_per_step minutes for the bank. The merged
     per-minute series is replayed from `cs` (steps before it were already used by an ended run, so no step pays twice),
     which keeps late data (watch syncs, a restart) right. A run only ends once a source reported after its deadline.
@@ -1962,7 +2004,8 @@ def run_eval(t):
     if not SET["enabled"]:
         return
     w = max(1, -(-SET["move_window_s"] // 60))
-    goal, step, gap = SET["move_steps"], SET["reward_step_steps"], SET["reward_step_s"]
+    step, gap = SET["reward_step_steps"], SET["reward_step_s"]
+    lw = light_windows()
     now_m = int(t) // 60 * 60
     m = max(-(-int(RW["cs"]) // 60) * 60, now_m - 24 * 3600)
     ar = [(a, b) for a, b in S["away_log"]] + ([(S["away_start"], t + 3600)] if S["away"] else [])
@@ -1978,6 +2021,7 @@ def run_eval(t):
         v = 0 if away else max(mins.get(m, [0]))
         if run is None:
             recent = [] if away else (recent + [v])[-w:]
+            goal = move_goal(m + 59, lw)                     # lower in Light mode after a ride
             if sum(recent) >= goal:
                 run = {"m0": m, "total": sum(recent), "level": 0, "target": goal + step, "deadline": m + 60 + gap, "credited": inherit}
                 inherit = 0
@@ -2493,7 +2537,7 @@ def window_info(t):
     if t - data_age_ref() <= 150 or walk_active(t):          # a source is reporting fresh data
         recent = sum(max(r) for m, r in mins.items() if m + 60 > t - 180 and m <= t) / 3
         pace = round(max(pace or 0, recent), 1) if (pace is not None or recent or walk_active(t)) else None
-    return {"win_steps": done, "win_goal": SET["move_steps"], "win_s": SET["move_window_s"], "pace_spm": pace,
+    return {"win_steps": done, "win_goal": move_goal(t), "win_s": SET["move_window_s"], "pace_spm": pace,
             "goal_age_s": round(t - S["goal_t"]) if S["goal_t"] else None}
 
 
@@ -2541,9 +2585,11 @@ def cur_mode(t):
 def widget_info(t):
     """The main phone's home-screen widget (phone/widget/app), sent with main-loop.sh's replies: mode ("walk" while a
     Walk runs), sitting seconds and whether they still count (the app keeps counting them itself), the reminder levels
-    (its bar fills towards the next one), steps today and in the last 60 min. Not part of the plan's sig."""
+    (its bar fills towards the next one), steps today and in the last 60 min, and when Light mode ends (0 = not on; the
+    app counts its hours down). Not part of the plan's sig."""
     h1 = sum(max(r) for m, r in mins.items() if m + 60 > t - 3600 and m <= t)
-    return {"w_md": "walk" if walk_active(t) else cur_mode(t), "w_sit": round(sitting_min(t) * 60),
+    li = light_info(t)
+    return {"w_md": "walk" if walk_active(t) else cur_mode(t), "w_sit": round(sitting_min(t) * 60), "w_lu": int(li["until"]) if li else 0,
             "w_run": 0 if S["away"] or S["pause_start"] else 1, "w_lv": ",".join(f"{v:g}" for v in SET["levels_min"]),
             "w_td": int(day(t)["steps"]), "w_h1": int(h1)}
 
@@ -2566,7 +2612,7 @@ def state(t):
         "data_age_s": round(t - max(data_age_ref(), S["street"]["uploaded_at"])) if max(data_age_ref(), S["street"]["uploaded_at"]) else None,
         "last_step_age_s": None if last_step_t(t) is None else round(t - last_step_t(t)),
         "phone_step_age_s": phone_step_age(t), "watch_tl_s": TL_S,
-        "last_ride": last_ride(),
+        "last_ride": last_ride(), "light": light_info(t),
         **dict(zip(("watch_age_s", "watch_last_block", "watch_blocks", "watch_lag_s"), watch_timeline(t))),
         **window_info(t)}
 

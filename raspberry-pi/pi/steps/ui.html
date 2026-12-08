@@ -244,6 +244,19 @@
   .ridebtn.drain svg { stroke: var(--ride); }
   .pg-settings .gearbtn { background: var(--muted); box-shadow: none; } .pg-settings .gearbtn svg { stroke: var(--bg); }
   .ridebtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Light mode after a ride: the ride button grows into a capsule, ring (draining over the Light window) + hours left */
+  .ridebtn.cap { width: auto; gap: 5px; padding: 0 9px 0 2px; border-radius: 999px; text-decoration: none; grid-auto-flow: column;
+                 background: color-mix(in srgb, var(--ride) 14%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ride) 45%, transparent); }
+  .ridebtn.cap .rin { width: 24px; height: 24px; background: conic-gradient(var(--ride) 0 calc(var(--p) * 1%), var(--dtrack) 0); }
+  .ridebtn.cap .rin svg { width: 19px; height: 19px; padding: 3px; border-radius: 50%; stroke: var(--ride); stroke-width: 2.6; background: color-mix(in srgb, var(--ride) 14%, var(--bg)); }
+  .ridebtn .rleft { display: none; } .ridebtn.cap .rleft { display: inline; font-size: 13px; font-weight: 700; color: var(--ride); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  body.lightcap .hd { padding-right: 190px; } body.lightcap .hd h1 { white-space: nowrap; }
+  @media (max-width: 440px) { body.lightcap .hd { padding-right: 180px; } body.lightcap .hd h1 { font-size: 17px; } body.lightcap .hd .info { display: none; } }   /* the (i) is only "about this page" 
+  /* ... and the lowered goal next to the mode pill */
+  .goaltag { flex: none; align-self: center; white-space: nowrap; font-size: 13px; padding: 2px 10px; border-radius: 999px; font-weight: 600; color: var(--ride);
+             background: color-mix(in srgb, var(--ride) 14%, transparent); border: 1px solid color-mix(in srgb, var(--ride) 45%, transparent); }
+  .goaltag s { color: var(--muted); font-weight: 400; margin-right: 3px; }
+  .banner.ride { background: color-mix(in srgb, var(--ride) 14%, var(--card)); border-color: var(--ride); } .banner.ride b { color: var(--ride); }
   .ndot { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--ok); padding: 0; display: grid; place-items: center; cursor: pointer; box-shadow: 0 0 0 1px var(--line); }
   .ndot svg { width: 15px; height: 15px; stroke: #fff; fill: none; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
   .ndot.mid { background: var(--warn); }
@@ -467,6 +480,7 @@
 
   <div id="app" class="hidden">
     <div id="msg" role="status"></div>
+    <div class="banner ride hidden" id="rideBanner"><div class="ic">🚲</div><div><b id="rbTitle"></b><div class="hint" id="rbText" style="margin:2px 0 0"></div></div><button id="rbOk">OK</button></div>
     <div class="banner hidden" id="welcome"><div class="ic">🏠</div><div><b id="welTitle"></b><div class="hint" id="welText" style="margin:2px 0 0"></div></div><button id="welOk">OK</button></div>
     <div class="topgrid">
     <div class="card" id="heroCard">
@@ -476,8 +490,8 @@
           <div class="hint" id="awayText" style="margin:2px 0 0"></div></div>
       </div>
       <div class="hero">
-        <div><div style="display:flex;align-items:flex-start;gap:8px"><div class="big"><span id="sit">0</span> min</div><span class="info" tabindex="0" aria-label="Details" style="margin-top:9px">i<span class="tip"><div>Sitting means no 200 steps in 5 min.</div><div class="hint" id="legend" style="margin:6px 0 0"></div><div id="snzNote" class="hint" style="margin-top:6px"></div></span></span></div><span id="next" class="hint" style="display:block;margin-top:-2px"></span></div>
-        <span id="mode" class="pill">…</span>
+        <div><div style="display:flex;align-items:flex-start;gap:8px"><div class="big"><span id="sit">0</span> min</div><span class="info" tabindex="0" aria-label="Details" style="margin-top:9px">i<span class="tip"><div>Sitting means no <span id="goalN">300</span> steps in 5 min.</div><div class="hint" id="legend" style="margin:6px 0 0"></div><div id="snzNote" class="hint" style="margin-top:6px"></div></span></span></div><span id="next" class="hint" style="display:block;margin-top:-2px"></span></div>
+        <span id="mode" class="pill">…</span><span id="goalTag" class="goaltag hidden" title="Light mode after a ride"></span>
         <div class="row" id="snz" style="margin:0 0 0 auto;align-self:flex-start;justify-content:flex-end"></div>
       </div>
       <div class="bar" id="bar"><div class="fill" id="fill"></div></div>
@@ -660,6 +674,11 @@
         <label class="f">Resting heart rate (bpm)<input type="number" id="s_hr_rest" min="30" max="100"></label>
         <label class="f">Maximum heart rate (bpm)<input type="number" id="s_hr_max" min="120" max="230"></label>
       </div>
+      <p class="hint" style="margin-top:14px"><b>Light mode after a ride.</b> For some hours after a ride ends, fewer steps in the window reset the sitting timer and start a run. The hours depend on the ride's steps: the first tier it reaches, written as <code>steps:hours</code> from the largest down. Two close rides do not add up: the window that ends later counts.</p>
+      <div class="form">
+        <label class="f">Steps that count as moving in Light mode<input type="number" id="s_light_steps" min="10" max="5000"></label>
+        <label class="f">Tiers (steps:hours)<input type="text" id="s_light_tiers" maxlength="80" style="width:18em;max-width:100%"></label>
+      </div>
       </section>
       <section class="card setsec" id="sec-advanced"><h3>Advanced</h3>
       <div class="row"><button id="tokClear">Forget token</button><span class="hint" style="margin:0">Removes the token from this browser; the page asks for it again.</span></div>
@@ -767,7 +786,7 @@ function buildForms() {
     f.appendChild(b); row.appendChild(f); box.appendChild(row);
   });
 }
-const RIDE_KEYS = ['ride_ref_kmh', 'ride_ref_hr_pct', 'ride_spm', 'ride_max_spm', 'hr_rest', 'hr_max'];
+const RIDE_KEYS = ['ride_ref_kmh', 'ride_ref_hr_pct', 'ride_spm', 'ride_max_spm', 'hr_rest', 'hr_max', 'light_steps'];
 function fillForm(s) {
   $('s_enabled').checked = s.enabled;
   s.levels_min.forEach((v, i) => $('l' + i).value = v);
@@ -782,6 +801,7 @@ function fillForm(s) {
   $('s_report_idle_s').value = s.report_idle_s; $('s_report_walk_s').value = s.report_walk_s; $('s_walk_spm').value = s.walk_spm;
   $('s_quiet_enabled').checked = s.quiet_enabled; $('s_quiet_start').value = s.quiet_start; $('s_quiet_end').value = s.quiet_end;
   RIDE_KEYS.forEach(k => { $('s_' + k).value = s[k]; });
+  $('s_light_tiers').value = (s.light_tiers || []).map(x => x[0] + ':' + x[1]).join(', ');
   NOTIF_META.forEach(([key, , isLevel]) => {
     const n = s.notif[key];
     $('n_' + key + '_title').value = n.title; $('n_' + key + '_msg').value = n.msg; $('n_' + key + '_prio').value = n.prio;
@@ -818,6 +838,7 @@ function readForm() {
     report_idle_s: Number($('s_report_idle_s').value), report_walk_s: Number($('s_report_walk_s').value), walk_spm: Number($('s_walk_spm').value),
     quiet_enabled: $('s_quiet_enabled').checked, quiet_start: $('s_quiet_start').value, quiet_end: $('s_quiet_end').value,
     ...Object.fromEntries(RIDE_KEYS.map(k => [k, Number($('s_' + k).value)])),
+    light_tiers: $('s_light_tiers').value.split(',').map(x => x.trim()).filter(Boolean).map(x => x.split(':').map(Number)),
     notif
   };
 }
@@ -1113,6 +1134,7 @@ function render(d) {
   if (!formDirty) fillForm(s);
   $('sit').textContent = Math.floor(st.sitting_min);
   const m = $('mode'); m.textContent = MODES[st.mode] || st.mode; m.className = 'pill ' + st.mode;
+  lightTop(st);
   const lv = s.levels_min, max = lv[3] * 1.15;
   $('bar').querySelectorAll('.mark').forEach(e => e.remove());
   lv.forEach((v, i) => {
@@ -1300,7 +1322,7 @@ function drawRate(m) {
   // the same numbers the sitting timer uses. Buckets are 1 min for 1 h, wider for longer ranges; time inside a
   // gap (no source reporting) does not count as data.
   const svg = $('rate'), t1 = m.now, t0 = t1 - m.hours * 3600;
-  const thr = settings.move_steps / (settings.move_window_s / 60);
+  const thr = (lastState && lastState.win_goal || settings.move_steps) / (settings.move_window_s / 60);   // lower in Light mode after a ride
   const bw = Math.max(60, Math.round(m.hours * 3600 / 120 / 60) * 60), nb = Math.ceil((t1 - t0) / bw);
   const steps = new Array(nb).fill(0), cov = new Array(nb).fill(bw);
   let total = 0;
@@ -1448,14 +1470,37 @@ function drawHealth(j) {
   $('healthAxis').innerHTML = '<span>' + hhmm(j.t0) + ' yesterday</span><span>' + hhmm((j.t0 + j.t1) / 2) + '</span><span>now</span>';
 }
 // The rides shortcut: its colour fades with the time since the last ride ENDED (the ride's own time, not the upload)
-function rideBtn(lr) {
-  const b = $('rideBtn'), h = lr ? (Date.now() / 1000 - lr.end) / 3600 : Infinity, p = Math.max(0, 1 - h / 24) * 100;
-  b.classList.toggle('drain', p > 0); b.style.setProperty('--p', p.toFixed(1));
+const leftH = s => s >= 7200 ? Math.floor(s / 3600) + ' h' : s >= 3600 ? '1 h ' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') : Math.max(1, Math.floor(s / 60)) + ' min';
+const whenLong = ts => new Date(ts * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+// Light mode after a ride, on the sitting card: the lowered goal next to the mode pill (the time left is in the capsule
+// at the top), the goal in the (i) details, and once per ride a banner, until you tap OK (like the welcome-back one)
+function lightTop(st) {
+  const li = st.light, g = $('goalTag');
+  $('goalN').textContent = st.win_goal;
+  g.classList.toggle('hidden', !li);
+  if (li) g.replaceChildren(Object.assign(document.createElement('s'), { textContent: li.normal }), li.goal + ' steps');
+  let seen = ''; try { seen = localStorage.getItem('stepsRideBanner') || ''; } catch (e) {}
+  const show = !!li && seen !== li.ride;
+  $('rideBanner').classList.toggle('hidden', !show);
+  if (!show) return;
+  $('rbTitle').textContent = 'Nice ride! Light mode for ' + li.hours + ' h';
+  $('rbText').textContent = (li.dist_m / 1000).toFixed(1) + ' km, +' + li.steps.toLocaleString() + ' steps. Until ' + whenLong(li.until) + ', ' + li.goal +
+    ' steps in ' + Math.round(st.win_s / 60) + ' min count as moving (normally ' + li.normal + '), for the sitting timer and for runs.';
+  $('rbOk').onclick = () => { try { localStorage.setItem('stepsRideBanner', li.ride); } catch (e) {} $('rideBanner').classList.add('hidden'); };
+}
+// In Light mode after a ride (st.light) it is a capsule instead: the ring drains over the Light window, plus the hours left.
+function rideBtn(lr, li) {
+  const b = $('rideBtn'), h = lr ? (Date.now() / 1000 - lr.end) / 3600 : Infinity;
+  const p = li ? li.left_s / (li.until - li.start) * 100 : Math.max(0, 1 - h / 24) * 100;
+  if (!b.querySelector('.rleft')) b.insertAdjacentHTML('beforeend', '<span class="rleft"></span>');
+  b.classList.toggle('drain', p > 0 && !li); b.classList.toggle('cap', !!li); document.body.classList.toggle('lightcap', !!li);
+  b.style.setProperty('--p', p.toFixed(1));
+  b.querySelector('.rleft').textContent = li ? leftH(li.left_s) : '';
   const ago = h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days';
-  b.title = lr ? 'Cycling rides · last ride ' + ago + ' ago · ' + (lr.dist_m / 1000).toFixed(1) + ' km · ' + lr.steps.toLocaleString() + ' steps' : 'Cycling rides';
+  b.title = (li ? 'Light mode: ' + li.goal + ' steps in ' + Math.round(settings.move_window_s / 60) + ' min count as moving (normally ' + li.normal + ') for ' + leftH(li.left_s) + ' more, until ' + whenLong(li.until) + '\n' : '') + (lr ? 'Cycling rides · last ride ' + ago + ' ago · ' + (lr.dist_m / 1000).toFixed(1) + ' km · ' + lr.steps.toLocaleString() + ' steps' : 'Cycling rides');
 }
 async function refresh() {
-  try { const d = await api('/api/state'); render(d); rideBtn(d.status.last_ride); if (PAGE === 'main') { await loadSamples(); drawHealth(await api('/api/health')); } } catch (e) { if (e.message !== 'token') msg('Cannot reach the service: ' + e.message, 'err'); }
+  try { const d = await api('/api/state'); render(d); rideBtn(d.status.last_ride, d.status.light); if (PAGE === 'main') { await loadSamples(); drawHealth(await api('/api/health')); } } catch (e) { if (e.message !== 'token') msg('Cannot reach the service: ' + e.message, 'err'); }
 }
 function start() {
   $('login').classList.add('hidden'); $('app').classList.remove('hidden');

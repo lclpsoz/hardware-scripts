@@ -60,7 +60,7 @@ public class Widget extends AppWidgetProvider {
             v.setTextViewText(R.id.td, "–");
             v.setTextViewText(R.id.h1, "–");
             v.setTextViewText(R.id.at, "no data yet");
-            style(v, "no-data", 0, 0, 0);
+            style(v, "no-data", 0, 0, 0, 0, 0);
         } else {
             String md = p.getString("md", "watching");
             boolean run = p.getInt("run", 1) == 1;
@@ -82,7 +82,8 @@ public class Widget extends AppWidgetProvider {
                 } catch (NumberFormatException e) { /* skip */ }
             }
             int pct = next > prev ? (int) Math.round((sm - prev) / (next - prev) * 100) : 100;
-            style(v, md, Math.max(0, Math.min(100, pct)), prev, sm);
+            double first = next > 0 && prev == 0 ? next : 0;   // the first level, while none is passed yet
+            style(v, md, Math.max(0, Math.min(100, pct)), prev, sm, first, p.getLong("lu", 0) * 1000 - now);
         }
         m.updateAppWidget(ids, v);
 
@@ -91,17 +92,26 @@ public class Widget extends AppWidgetProvider {
         alarms(c).set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + Math.max(5000, ms), tick(c));
     }
 
-    /** Colours by mode: walk green, normal orange (red once a reminder level is passed), anything else grey. Light and
-     *  dark sets in res/values and res/values-night (dark from steps.lan's own dark palette). */
-    static void style(RemoteViews v, String md, int pct, double passed, double sm) {
+    static final double NEAR_MIN = 10;                 // orange this many minutes before the first reminder level
+
+    /** Colours by mode: walk green; normal (and Light) plain, orange in the last NEAR_MIN minutes before the first
+     *  reminder level, red once a level is passed; anything else grey. Light mode after a ride (lightMs > 0 left) shows
+     *  a teal "Light 31h" badge in place of "Normal". Light and dark sets in res/values and res/values-night (dark from
+     *  steps.lan's own dark palette). */
+    static void style(RemoteViews v, String md, int pct, double passed, double sm, double first, long lightMs) {
         int cell, num, bar, chip, chipText;
         String label;
         switch (md) {
             case "walk": label = "Walk"; cell = R.drawable.cell_green; num = R.color.num_green; bar = R.id.bar_green; chip = R.drawable.chip_green; chipText = R.color.chip_green_fg; break;
             case "watching":
-                label = "Normal"; chip = R.drawable.chip_grey; chipText = R.color.chip_grey_fg;
+                if (lightMs > 0) {
+                    long m = lightMs / 60000;
+                    label = "Light " + (m >= 60 ? m / 60 + "h" : Math.max(1, m) + "m");
+                    chip = R.drawable.chip_teal; chipText = R.color.chip_teal_fg;
+                } else { label = "Normal"; chip = R.drawable.chip_grey; chipText = R.color.chip_grey_fg; }
                 if (passed > 0) { cell = R.drawable.cell_red; num = R.color.num_red; bar = R.id.bar_red; }
-                else { cell = R.drawable.cell_orange; num = R.color.num_orange; bar = R.id.bar_orange; }
+                else if (first > 0 && sm >= first - NEAR_MIN) { cell = R.drawable.cell_orange; num = R.color.num_orange; bar = R.id.bar_orange; }
+                else { cell = R.drawable.cell_plain; num = R.color.num_plain; bar = R.id.bar_plain; }
                 break;
             default:
                 label = md.equals("snoozed") ? "Snoozed" : md.equals("quiet") ? "Quiet" : md.equals("away") ? "Away"
@@ -113,7 +123,7 @@ public class Widget extends AppWidgetProvider {
         v.setTextViewText(R.id.chip, "● " + label);
         v.setInt(R.id.chip, "setBackgroundResource", chip);
         v.setColor(R.id.chip, "setTextColor", chipText);
-        for (int id : new int[]{R.id.bar_orange, R.id.bar_red, R.id.bar_green, R.id.bar_grey})
+        for (int id : new int[]{R.id.bar_orange, R.id.bar_red, R.id.bar_green, R.id.bar_grey, R.id.bar_plain})
             v.setViewVisibility(id, id == bar ? View.VISIBLE : View.GONE);
         v.setProgressBar(bar, 100, pct, false);
     }
