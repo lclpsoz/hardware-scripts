@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Steps widget</string>
+    <string name="desc">Sitting time, steps today and in the last hour, from the main phone\'s last upload</string>
+</resources>

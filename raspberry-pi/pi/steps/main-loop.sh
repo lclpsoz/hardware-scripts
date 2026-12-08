@@ -154,7 +154,7 @@ if ! mkdir "$LK" 2>/dev/null; then
   rm -rf "$LK"; mkdir "$LK" 2>/dev/null || { echo "another copy is starting"; exit 0; }   # left over from a killed copy
 fi
 echo $$ > "$LK/pid"
-trap 'rm -f "$TMPF"; keeper_kill; [ "$(cat "$LK/pid" 2>/dev/null)" = $$ ] && rm -rf "$LK"' EXIT
+trap 'rm -f "$TMPF" "$TMPF.wg"; keeper_kill; [ "$(cat "$LK/pid" 2>/dev/null)" = $$ ] && rm -rf "$LK"' EXIT
 
 # ---- reading the Pi's JSON without starting a process: pn = number, pt = text, into the variable named by $3
 pn() { local re="\"$2\": *(-?[0-9]+)"; [[ $1 =~ $re ]] && printf -v "$3" '%s' "${BASH_REMATCH[1]}"; }
@@ -307,7 +307,35 @@ apply_plan() {    # $1 = a reply of the Pi that holds a plan (it has "sig"); ret
   pn "$1" next_s up_s; pn "$1" sample_s sample_s; pn "$1" sync_s sync_s
   pn "$1" batt_s batt_s; pn "$1" poll_s poll_s; pn "$1" lock want_lock; pn "$1" since since; pn "$1" keep keep; pn "$1" rk rk
   newlabel=; pt "$1" exp newlabel
+  home_widget "$1"
   return 0
+}
+
+# The home-screen widget (phone/widget/app, package lan.steps.widget): the Pi's replies carry its numbers (w_*). They go
+# to the app with one `am broadcast` (about 1 s of CPU), only when something shows a change, so it adds no wake-up:
+# a new mode or sitting start at once; steps today and in the last hour at most every WG_SLOW s (every WG_WALK s in a
+# Walk), since the last hour moves every minute after a walk. The app counts the sitting minutes itself between them.
+# Off: touch ~/.main-loop.nowidget
+WGP=lan.steps.widget
+WG_SLOW=300; WG_WALK=60
+wg_start=0; wg_fast=; wg_slow=; wg_at=0; wg_off=0
+home_widget() {
+  [ -e ~/.main-loop.nowidget ] && return
+  [ "$EPOCHSECONDS" -lt "$wg_off" ] && return          # the app did not answer: try again in an hour
+  local md= sit= run= lv= td= h1= st fast slow
+  pt "$1" w_md md || return; pn "$1" w_sit sit; pn "$1" w_run run; pt "$1" w_lv lv; pn "$1" w_td td; pn "$1" w_h1 h1
+  st=$(( EPOCHSECONDS - ${sit:-0} ))
+  fast="$md $run $lv"; slow="$td $h1"
+  if [ "$fast" = "$wg_fast" ] && [ $(( st - wg_start )) -le 90 ] && [ $(( wg_start - st )) -le 90 ]; then
+    [ "$slow" = "$wg_slow" ] && return
+    [ $(( EPOCHSECONDS - wg_at )) -lt $([ "$md" = walk ] && echo $WG_WALK || echo $WG_SLOW) ] && return
+  fi
+  timeout -k 2 12 am broadcast -n "$WGP/.Update" -a "$WGP.UPDATE" -f 32 --es md "$md" --ei sit "${sit:-0}" --ei run "${run:-1}" \
+    --es lv "$lv" --ei td "${td:-0}" --ei h1 "${h1:-0}" > "$TMPF.wg" 2>&1 < /dev/null
+  if ! grep -q 'result=1' "$TMPF.wg"; then        # the app sets 1; 0 = not installed (or no widget yet), no retry for 1 h
+    log "widget: no answer from $WGP, next try in 1 h: $(tr '\n' ' ' < "$TMPF.wg" | cut -c1-160)"; wg_off=$(( EPOCHSECONDS + 3600 ))
+  fi
+  wg_start=$st; wg_fast=$fast; wg_slow=$slow; wg_at=$EPOCHSECONDS
 }
 
 calc_lock() {      # the lock wanted, but not while the Pi has been out of reach for AWAY_LOCK_S (no fast mode away from home)

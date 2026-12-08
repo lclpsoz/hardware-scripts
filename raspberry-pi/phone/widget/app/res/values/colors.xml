@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="card">#FFFFFF</color>
+    <color name="ink">#1D1D1B</color>
+    <color name="muted">#6B6B66</color>
+    <color name="line">#ECECE6</color>
+    <color name="cell_orange">#FFF3E0</color>
+    <color name="cell_red">#FFEBEE</color>
+    <color name="cell_green">#E8F5E9</color>
+    <color name="cell_grey">#F2F2EF</color>
+    <color name="num_orange">#E65100</color>
+    <color name="num_red">#C62828</color>
+    <color name="num_green">#2E7D32</color>
+    <color name="num_grey">#6B6B66</color>
+    <color name="chip_green_bg">#2E7D32</color>
+    <color name="chip_green_fg">#FFFFFF</color>
+    <color name="chip_grey_bg">#1F000000</color>
+    <color name="chip_grey_fg">#4A4A46</color>
+    <color name="chip_dark_bg">#5F5F5A</color>
+    <color name="chip_dark_fg">#FFFFFF</color>
+    <color name="bar_orange">#EF6C00</color>
+    <color name="bar_red">#C62828</color>
+    <color name="bar_green">#2E7D32</color>
+    <color name="bar_grey">#9E9E99</color>
+    <color name="bar_track">#1A000000</color>
+    <color name="stale">#C62828</color>
+</resources>

@@ -2531,12 +2531,27 @@ def phone_step_age(t):
     return None if best is None else round(t - min(best + 60, t))
 
 
-def state(t):
-    quiet = in_quiet(t)
+def cur_mode(t):
     stale = bool(data_age_ref() and t - data_age_ref() > SET["stale_min"] * 60)
     snoozed = bool(S["snooze_until"] and t < S["snooze_until"])
-    mode = ("off" if not SET["enabled"] else "away" if S["away"] else "paused" if S["pause_start"] else "snoozed" if snoozed else "quiet" if quiet
+    return ("off" if not SET["enabled"] else "away" if S["away"] else "paused" if S["pause_start"] else "snoozed" if snoozed else "quiet" if in_quiet(t)
             else "no-data" if stale or not data_age_ref() else "watching")
+
+
+def widget_info(t):
+    """The main phone's home-screen widget (phone/widget/app), sent with main-loop.sh's replies: mode ("walk" while a
+    Walk runs), sitting seconds and whether they still count (the app keeps counting them itself), the reminder levels
+    (its bar fills towards the next one), steps today and in the last 60 min. Not part of the plan's sig."""
+    h1 = sum(max(r) for m, r in mins.items() if m + 60 > t - 3600 and m <= t)
+    return {"w_md": "walk" if walk_active(t) else cur_mode(t), "w_sit": round(sitting_min(t) * 60),
+            "w_run": 0 if S["away"] or S["pause_start"] else 1, "w_lv": ",".join(f"{v:g}" for v in SET["levels_min"]),
+            "w_td": int(day(t)["steps"]), "w_h1": int(h1)}
+
+
+def state(t):
+    quiet = in_quiet(t)
+    snoozed = bool(S["snooze_until"] and t < S["snooze_until"])
+    mode = cur_mode(t)
     mins = sitting_min(t)
     return {
         "mode": mode, "sitting_min": round(mins, 1), "level": S["level_sent"],
@@ -2591,6 +2606,7 @@ class H(BaseHTTPRequestHandler):
             out = {"ok": True, "next_s": nxt, "sample_s": min(60, nxt), "alarm": int(bool(due)), "pkg": SET["alarm_package"]}
             if mainloop:                                  # main-loop.sh: the whole plan (it may be an experiment variant)
                 out.update(main_plan(now))
+                out.update(widget_info(now))              # and its home-screen widget's numbers
             if S["dismiss"]:
                 out["dismiss"], S["dismiss"] = 1, False       # once: the phone dismisses the timers we started
             if due:
@@ -2693,7 +2709,9 @@ class H(BaseHTTPRequestHandler):
                     with lock:
                         p = main_plan(time.time())
                     if p["sig"] != sig or time.time() >= end:
-                        return self.reply(200, dict(p, ok=True))
+                        with lock:
+                            w = widget_info(time.time())    # the widget's numbers ride along; never a reason to answer
+                        return self.reply(200, dict(p, ok=True, **w))
                     time.sleep(min(2, max(0.05, end - time.time())))   # wake the phone on time, not up to 2 s late
             if u.path == "/steps/watch":
                 if self.command == "POST":
