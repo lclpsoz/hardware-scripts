@@ -195,7 +195,8 @@ DEFAULTS = {
     "walk_spm": int(E("WALK_SPM", "20")),               # steps per minute that count as walking
     "walk_snooze_min": 5,                               # the Walk button snoozes this long ...
     "walk_upload_s": 30,                                # ... and the phones upload this often while it is active
-    "walk_sync_s": 8,                                   # ... and the watch loop asks the watch for data this often
+    "walk_sync_s": 8,                                   # ... and tells the watch loop a Walk is on: main-loop.sh only checks it is under 60 s and then
+                                                        # syncs once a minute, 1 s after the minute ends, retrying at +5, +10, +20 s (from 2026-11-30)
     "walk_wait_s": 120,                                 # after the press, Walk waits at least this long for a first step (the watch reports whole minutes, so its first step shows up late)
     "walk_idle_s": 180,                                 # Walk ends after this long without a step (counted from the press until the first step).
                                                         # 180 from 2026-12-06 (was 90): the watch hands over a minute ~10 s after it ends, so one minute
@@ -668,7 +669,7 @@ def validate(d):
     num("walk_spm", 5, 200)
     num("walk_snooze_min", 1, 60)
     num("walk_upload_s", 5, 300)
-    num("walk_sync_s", 2, 120)
+    num("walk_sync_s", 2, 59)        # must stay under 60: that is how the phone loop knows a Walk is on
     num("walk_idle_s", 30, 600)
     num("walk_wait_s", 30, 600)
     num("goal_celebrate_s", 5, 600)
@@ -1651,7 +1652,9 @@ def clean_study(d):
 def watch_plan(t):
     """What the watch loop should do next: how often to ask the watch for data (sync_s), how often to upload
     (next_s), and from when to send rows. Rows are re-sent from 10 minutes before the newest one we hold."""
-    fast = walk_active(t) or bool(RW["run"])
+    # Only the Walk button starts fast mode. Until 2026-12-08 a detected run did too, so a routine sync that brought
+    # walking steps switched the phone and watch to fast mode without being asked (and the pill still said Normal).
+    fast = walk_active(t)
     return {"ok": True, "since": max(S["watch"]["through"] - 600, int(t) - 24 * 3600),
             "next_s": SET["walk_upload_s"] if fast else SET["watch_every_s"],
             "sync_s": SET["walk_sync_s"] if fast else SET["watch_every_s"], "walk": int(fast)}
@@ -1688,7 +1691,7 @@ def main_plan(t):
     (sync_s, wup_s), battery reading (batt_s), wake-lock (lock), plan polling (poll_s, 0 = held request), experiment
     label (exp), and where the watch rows should start (since). `sig` changes whenever any of them does, so the
     phone's held GET /steps/plan?wait=N&sig=... returns at once when a Walk starts or the variant changes.
-    A Walk, a run or an alarm level coming near (fast) always wins: it holds the wake-lock and reads the step counter at
+    A Walk or an alarm level coming near (fast) always wins: it holds the wake-lock and reads the step counter at
     every upload. Otherwise the slow day pace (label "day", or "keep" with step_keeper on; no wake-lock unless main_lock_idle) or, in quiet hours with
     night_off, nothing but a battery reading every night_batt_s (label "night"). Labels go into the battery readings."""
     nxt = next_report_s(t)
@@ -1903,8 +1906,6 @@ def add_samples(rows, manual=False):
 def next_report_s(t):
     n = SET["walk_upload_s"] if walk_active(t) else SET["report_walk_s"] if t < S["walk_until"] else SET["report_idle_s"]
     snoozed = (S["snooze_until"] and t < S["snooze_until"]) or S["pause_start"]
-    if RW["run"]:
-        n = min(n, SET["walk_upload_s"])                        # a run is on: watch the steps closely
     first = (alarm_levels() or [0])[0]
     # the alarm can only sound when the phone reports: ask for fresh reports from 2 min before the first alarm level.
     # Not while away: the alarm never rings then (alarm_active), and the timer frozen near a level kept the phone left at

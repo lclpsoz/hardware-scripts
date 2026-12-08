@@ -628,7 +628,6 @@
       <div class="form">
         <label class="f">Walk mutes for at least (min)<input type="number" id="s_walk_snooze_min" min="1" max="60"></label>
         <label class="f">Phones upload every (s) during a Walk<input type="number" id="s_walk_upload_s" min="5" max="300"></label>
-        <label class="f">Watch sync every (s) during a Walk<input type="number" id="s_walk_sync_s" min="2" max="120"></label>
         <label class="f">Walk waits at least (s) for a first step<input type="number" id="s_walk_wait_s" min="30" max="600"></label>
         <label class="f">Walk ends after (s) without a step<input type="number" id="s_walk_idle_s" min="30" max="600"></label>
         <label class="f">Goal celebration stays (s)<input type="number" id="s_goal_celebrate_s" min="5" max="600"></label>
@@ -779,7 +778,7 @@ function fillForm(s) {
   for (const k of ['main', 'watch', 'street']) for (const w of ['late', 'bad']) $('s_health_' + k + '_' + w + '_min').value = s['health_' + k + '_' + w + '_min'];
   $('s_phone_alarm').checked = s.phone_alarm; $('s_alarm_package').value = s.alarm_package; $('s_alarm_ring_s').value = s.alarm_ring_s; $('s_loud_limit_min').value = s.loud_limit_min; $('s_backoff_max_s').value = s.backoff_max_s; $('s_notif_backoff_max_s').value = s.notif_backoff_max_s;
   for (let i = 0; i < 4; i++) { const o = s.snooze_opts[i]; $('o' + i + 'm').value = o ? o[0] : ''; $('o' + i + 'b').value = o ? o[1] : ''; }
-  ['walk_snooze_min', 'walk_upload_s', 'walk_sync_s', 'walk_idle_s', 'walk_wait_s', 'goal_celebrate_s', 'watch_every_s'].forEach(k => { $('s_' + k).value = s[k]; });
+  ['walk_snooze_min', 'walk_upload_s', 'walk_idle_s', 'walk_wait_s', 'goal_celebrate_s', 'watch_every_s'].forEach(k => { $('s_' + k).value = s[k]; });
   $('s_report_idle_s').value = s.report_idle_s; $('s_report_walk_s').value = s.report_walk_s; $('s_walk_spm').value = s.walk_spm;
   $('s_quiet_enabled').checked = s.quiet_enabled; $('s_quiet_start').value = s.quiet_start; $('s_quiet_end').value = s.quiet_end;
   RIDE_KEYS.forEach(k => { $('s_' + k).value = s[k]; });
@@ -814,7 +813,7 @@ function readForm() {
     presence_ip: $('s_presence_ip').value, presence_every_s: Number($('s_presence_every_s').value), presence_away_min: Number($('s_presence_away_min').value), battery_warn_pct: Number($('s_battery_warn_pct').value), street_silent_min: Number($('s_street_silent_min').value), main_away_min: Number($('s_main_away_min').value), main_flat_h: Number($('s_main_flat_h').value), main_flat_steps: Number($('s_main_flat_steps').value),
     health_main_late_min: Number($('s_health_main_late_min').value), health_main_bad_min: Number($('s_health_main_bad_min').value), health_watch_late_min: Number($('s_health_watch_late_min').value), health_watch_bad_min: Number($('s_health_watch_bad_min').value), health_street_late_min: Number($('s_health_street_late_min').value), health_street_bad_min: Number($('s_health_street_bad_min').value),
     phone_alarm: $('s_phone_alarm').checked, alarm_package: $('s_alarm_package').value, alarm_ring_s: Number($('s_alarm_ring_s').value), loud_limit_min: Number($('s_loud_limit_min').value), backoff_max_s: Number($('s_backoff_max_s').value), notif_backoff_max_s: Number($('s_notif_backoff_max_s').value), snooze_opts: opts,
-    walk_snooze_min: Number($('s_walk_snooze_min').value), walk_upload_s: Number($('s_walk_upload_s').value), walk_sync_s: Number($('s_walk_sync_s').value),
+    walk_snooze_min: Number($('s_walk_snooze_min').value), walk_upload_s: Number($('s_walk_upload_s').value),
     walk_idle_s: Number($('s_walk_idle_s').value), walk_wait_s: Number($('s_walk_wait_s').value), goal_celebrate_s: Number($('s_goal_celebrate_s').value), watch_every_s: Number($('s_watch_every_s').value),
     report_idle_s: Number($('s_report_idle_s').value), report_walk_s: Number($('s_report_walk_s').value), walk_spm: Number($('s_walk_spm').value),
     quiet_enabled: $('s_quiet_enabled').checked, quiet_start: $('s_quiet_start').value, quiet_end: $('s_quiet_end').value,
@@ -1003,7 +1002,7 @@ function drawPg() {
   const wage = st.watch_age_s == null ? null : st.watch_age_s + es;
   // how far behind the watch is: now minus the end of its newest final minute (a minute arrives whole after it ends, so there is no partial block)
   const lag = st.watch_lag_s == null ? null : st.watch_lag_s + es, GR = 75;
-  // The watch is expected every walk_sync_s during a Walk, but only every watch_every_s otherwise, so the limits differ.
+  // The watch is expected every minute during a Walk (main-loop.sh syncs 1 s after each minute ends), but only every watch_every_s otherwise, so the limits differ.
   // At the start of a Walk the lag is still the idle one, so it is counted from the press until the watch has caught up.
   const inWalk = !!(st.walk && st.walk.active), E = (settings && settings.watch_every_s) || 300;
   if (inWalk) { if (!WALK_T0) WALK_T0 = Date.now(); } else WALK_T0 = 0;
@@ -1011,12 +1010,12 @@ function drawPg() {
   const lim = inWalk ? [GR, 150, 300, 900] : [E + GR, 2 * E, 3 * E, 6 * E];
   // mode pill (redrawn only when it changes, so its animation keeps running)
   const catching = inWalk && lag != null && slag < lag - 1 && lag >= GR;
-  const pmTxt = inWalk ? (catching ? 'catching up' : 'every ' + every((settings && settings.walk_sync_s) || 8)) : 'every ' + every(E);
+  const pmTxt = inWalk ? (catching ? 'catching up' : 'every minute') : 'every ' + every(E);
   const pmKey = inWalk + '|' + catching + '|' + pmTxt;
   if (PG.mode !== pmKey) {
     PG.mode = pmKey; const pm = $('pgMode');
     pm.className = 'pgmode ' + (inWalk ? 'walk' + (catching ? ' catch' : '') : 'norm');
-    pm.title = inWalk ? 'Walk mode: the watch is asked for data ' + pmTxt + (catching ? ' (it has not caught up since the press yet)' : '') + ', so lateness is judged by the short limits.' : 'Normal: the watch syncs ' + pmTxt + ', so lateness is judged by the long limits.';
+    pm.title = inWalk ? 'Walk mode: the watch is asked for data ' + (catching ? pmTxt : 'once a minute, 1 s after the minute ends (retried 5, 10 and 20 s later if the minute is not in yet)') + (catching ? ' (it has not caught up since the press yet)' : '') + ', so lateness is judged by the short limits.' : 'Normal: the watch syncs ' + pmTxt + ', so lateness is judged by the long limits.';
     pm.innerHTML = (inWalk ? PM_WALK : PM_NORM) + (inWalk ? 'Walk mode' : 'Normal') + ' <em>· ' + pmTxt + '</em>';
   }
   const ws = slag == null ? 4 : slag < lim[0] ? 0 : slag < lim[1] ? 1 : slag < lim[2] ? 2 : slag < lim[3] ? 3 : 4;
@@ -1177,7 +1176,7 @@ function render(d) {
     snz.appendChild(w);
   }
   if (st.mode === 'snoozed' && !rw.pause.active) add('Resume now', async () => { await api('/resume'); refresh(); }, 'primary');
-  $('snzNote').textContent = st.walk.active ? 'Walk: watching your steps closely (the phones upload every ' + settings.walk_upload_s + ' s, the watch syncs every ' + settings.walk_sync_s + ' s); it ends ' + settings.walk_idle_s + ' s after your last step (at least ' + settings.walk_wait_s + ' s after the press). ' + (st.mode === 'snoozed' ? 'Reminders muted, ' + Math.ceil(st.snooze_left_min) + ' min left.' : '') : st.mode === 'snoozed' ? 'Reminders and phone alarms are muted for ' + Math.ceil(st.snooze_left_min) + ' more min. The sitting timer keeps counting.' : '';
+  $('snzNote').textContent = st.walk.active ? 'Walk: watching your steps closely (the phones upload every ' + settings.walk_upload_s + ' s, the watch syncs once a minute, just after it ends); it ends ' + settings.walk_idle_s + ' s after your last step (at least ' + settings.walk_wait_s + ' s after the press). ' + (st.mode === 'snoozed' ? 'Reminders muted, ' + Math.ceil(st.snooze_left_min) + ' min left.' : '') : st.mode === 'snoozed' ? 'Reminders and phone alarms are muted for ' + Math.ceil(st.snooze_left_min) + ' more min. The sitting timer keeps counting.' : '';
 
   $('tSteps').textContent = t.steps.toLocaleString();
   $('tLong').textContent = Math.round(t.longest_min) + ' min';
