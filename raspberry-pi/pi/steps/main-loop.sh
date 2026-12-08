@@ -322,17 +322,18 @@ wg_start=0; wg_fast=; wg_slow=; wg_at=0; wg_off=0
 home_widget() {
   [ -e ~/.main-loop.nowidget ] && return
   [ "$EPOCHSECONDS" -lt "$wg_off" ] && return          # the app did not answer: try again in an hour
-  local md= sit= run= lv= td= h1= st fast slow
+  local md= sit= run= lv= td= h1= lu= st fast slow
   pt "$1" w_md md || return; pn "$1" w_sit sit; pn "$1" w_run run; pt "$1" w_lv lv; pn "$1" w_td td; pn "$1" w_h1 h1
+  pn "$1" w_lu lu                                      # Light mode after a ride ends at this time (0 = off)
   st=$(( EPOCHSECONDS - ${sit:-0} ))
-  fast="$md $run $lv"; slow="$td $h1"
+  fast="$md $run $lv ${lu:-0}"; slow="$td $h1"
   if [ "$fast" = "$wg_fast" ] && [ $(( st - wg_start )) -le 90 ] && [ $(( wg_start - st )) -le 90 ]; then
     [ "$slow" = "$wg_slow" ] && return
     [ $(( EPOCHSECONDS - wg_at )) -lt $([ "$md" = walk ] && echo $WG_WALK || echo $WG_SLOW) ] && return
   fi
   local rc
   timeout -k 2 12 am broadcast -n "$WGP/.Update" -a "$WGP.UPDATE" -f 32 --es md "$md" --ei sit "${sit:-0}" --ei run "${run:-1}" \
-    --es lv "$lv" --ei td "${td:-0}" --ei h1 "${h1:-0}" > "$TMPF.wg" 2>&1 < /dev/null; rc=$?
+    --es lv "$lv" --ei td "${td:-0}" --ei h1 "${h1:-0}" --ei lu "${lu:-0}" > "$TMPF.wg" 2>&1 < /dev/null; rc=$?
   # Termux's own `am` sends without waiting ("Broadcast sent without waiting for result", no result code; seen
   # 2026-12-08, when an earlier check for "result=1" paused the widget for an hour after every update). So only a failed
   # or hung `am` counts as an error, and only that pauses the widget for an hour.

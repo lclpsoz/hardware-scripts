@@ -48,6 +48,27 @@ The TCX holds the same data in a file ten times larger, and it is recognised as 
 
 A ride is identified by its start, end and distance. Sending it again replaces its steps (so you can change the settings and re-send); it is never counted twice. **Delete** on the list takes its steps out; the sitting timer is not wound back. Minutes older than 26 h are no longer in the minute series, so deleting an old ride subtracts its steps from the day totals directly.
 
+## Light mode after a ride
+
+For some hours after a ride **ends** (the ride's own time, not the upload), fewer steps count as moving: `light_steps` (150) in the 5-min window instead of `move_steps` (300). That goal both resets the sitting timer and starts a pause-bank run. The hours come from the ride's steps, the first tier it reaches (`light_tiers`, editable under Settings → Cycling):
+
+| Ride steps | Light mode |
+|---|---|
+| 10,000+ | 48 h |
+| 6,000+ | 36 h |
+| 3,000+ | 24 h |
+| 1,000+ | 12 h |
+| under 1,000 | none |
+
+Two close rides do not add up: the window that ends later counts. A Walk works as before and shows as Walk while it runs. The check is per minute, so a ride uploaded late still lowers the goal for the minutes after it ended.
+
+Where it shows:
+
+- **steps.lan:** the bike button becomes a capsule with the ring draining over the window and the hours left; a tag *~~300~~ 150 steps* next to the mode; once per ride a banner (*Nice ride! Light mode for 36 h*) until you tap OK (remembered in the browser). The state's `light` field holds the ride, start, end, hours and goals.
+- **Widget:** a teal badge *Light 31h* instead of *Normal* (`w_lu`, the end time, passed by `main-loop.sh` as `--ei lu`; the app counts the hours down).
+
+The options it was chosen from are in `pi/steps/design/light-mode/` (`gen.py` builds `preview.html` from `template.html` with the page's own CSS).
+
 ## Pieces
 
 | Piece | What |

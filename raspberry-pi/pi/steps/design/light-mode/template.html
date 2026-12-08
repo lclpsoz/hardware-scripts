@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Light mode after a ride: options</title>
+<meta name="claude:search" content="Design options for showing a temporary easier step goal after a cycling ride on a step-reminder web page. Pick one of six top-of-page layouts (ring button, timer capsule, mode pill, banner, goal tag, segmented ring) and a home-screen widget badge, shown as dark and light mocks at desktop and phone widths, then copy the choices.">
+<style>
+  :root { --bg:#151514; --card:#1f1f1d; --text:#ecece8; --muted:#a3a39c; --line:#33332f; --accent:#f06292; --ride:#4db6ac; }
+  body.lt { --bg:#f6f6f4; --card:#fff; --text:#1d1d1b; --muted:#6b6b66; --line:#e2e2dc; --accent:#c2185b; --ride:#00897b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:1360px; margin:0 auto; padding:24px 18px 140px; }
+  h1 { font-size:24px; margin:0 0 6px; }
+  h2 { font-size:19px; margin:34px 0 4px; }
+  p { margin:6px 0; color:var(--muted); max-width:900px; }
+  p b, li b { color:var(--text); }
+  ul { color:var(--muted); margin:6px 0; padding-left:20px; max-width:900px; }
+  .bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:12px 0 4px; }
+  .bar button { font:inherit; font-size:13px; padding:5px 12px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
+  .bar button.on { border-color:var(--ride); color:var(--ride); font-weight:600; }
+  .opt { margin:18px 0; padding:14px; border:2px solid var(--line); border-radius:14px; background:var(--card); cursor:pointer; transition:border-color .15s; }
+  .opt:hover { border-color:color-mix(in srgb, var(--ride) 50%, var(--line)); }
+  .opt.sel { border-color:var(--ride); box-shadow:0 0 0 3px color-mix(in srgb, var(--ride) 25%, transparent); }
+  .opt h3 { margin:0 0 2px; font-size:16px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .opt h3 .k { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:var(--ride); color:#fff; font-size:14px; }
+  .tag { font-size:11px; font-weight:600; padding:1px 8px; border-radius:999px; border:1px solid var(--muted); color:var(--muted); }
+  .tag.sug { border-color:var(--ride); color:var(--ride); }
+  .opt p { font-size:14px; margin:2px 0 10px; }
+  .frames { display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; }
+  .frames figure { margin:0; }
+  .frames figcaption { font-size:12px; color:var(--muted); margin-bottom:4px; }
+  iframe { border:1px solid var(--line); border-radius:10px; background:transparent; display:block; }
+  .wrow { display:flex; gap:14px; flex-wrap:wrap; }
+  .copy { position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:1px solid var(--line); padding:10px 18px; display:flex; gap:10px; align-items:center; z-index:10; }
+  .copy textarea { flex:1; height:54px; resize:none; font:13px/1.4 ui-monospace,monospace; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+  .copy button { font:inherit; padding:10px 16px; border-radius:8px; border:0; background:var(--ride); color:#fff; font-weight:600; cursor:pointer; }
+  .q { display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 2px; }
+  .q button { font:inherit; font-size:14px; padding:6px 12px; border-radius:8px; border:2px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; text-align:left; }
+  .q button.sel { border-color:var(--ride); }
+  .q button small { display:block; color:var(--muted); font-size:12px; }
+  .refs a { color:var(--ride); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Light mode after a ride</h1>
+  <p>After a cycling ride, steps.lan switches to <b>Light mode</b> for a while: <b>150 steps in 5 min</b> reset the sitting timer instead of 300. The length depends on the ride's steps, counted from when the ride <b>ended</b>:</p>
+  <ul>
+    <li><b>10,000+ steps → 48 h</b> · 6,000+ → 36 h · 3,000+ → 24 h · 1,000+ → 12 h · under 1,000 → none</li>
+    <li>Two rides close together: whichever window ends later wins (they don't add up).</li>
+    <li>Walk mode is unchanged and still shows as Walk while it runs; Light comes back after it.</li>
+  </ul>
+  <p>The mocks below use steps.lan's own CSS. Example: you are sitting 23 min, the last ride (18 km, +8,672 steps) gave 36 h and <b>31 h are left</b>. Tap an option to choose it; switch theme and the example's time left here:</p>
+  <div class="bar" id="themeBar">
+    <button data-th="dk" class="on">Dark</button><button data-th="lt">Light</button>
+    <span style="width:14px"></span>
+    <button data-left="31" class="on">31 h left of 36</button><button data-left="9">9 h left of 36</button><button data-left="1.5">1 h 30 left of 12</button>
+  </div>
+
+  <h2>1. steps.lan top</h2>
+  <p>The ride button's ring already drains over the 24 h after a ride. Most options reuse it, so it now drains over the Light window instead.</p>
+  <div id="opts"></div>
+
+  <h2>2. Widget badge</h2>
+  <p>The home-screen widget's mode badge (now <b>● Normal</b> / <b>● Walk</b>). A widget can't draw a ring cheaply, so these are text badges.</p>
+  <div class="wrow" id="wopts"></div>
+
+  <h2>3. Pause-bank runs during Light mode</h2>
+  <p>A run (that earns pause-bank minutes) also starts at the 300-steps goal today. Should Light mode lower that too?</p>
+  <div class="q" id="qrun">
+    <button data-v="keep 300" class="sel">Keep 300 for runs <small>Light only eases the sitting reset (suggested)</small></button>
+    <button data-v="also 150">Runs start at 150 too <small>easier bank minutes on recovery days</small></button>
+  </div>
+
+  <h2>References</h2>
+  <ul class="refs">
+    <li><a href="https://www8.garmin.com/manuals/webhelp/edge830/EN-US/GUID-DAC27D10-886A-4EA8-8339-674479E9574A.html">Garmin recovery time</a>: a countdown in hours that starts right after the activity, longer after a harder one (the idea behind the tiers and option F).</li>
+    <li><a href="https://developer.apple.com/design/human-interface-guidelines/live-activities">Apple Live Activities</a>: the compact presentation is an icon plus a short countdown in a capsule (option B).</li>
+    <li><a href="https://screensdesign.com/articles/mobile-app-streak-design-examples/">Streak-freeze designs</a>: a protection state should say what it changes and when it ends (options D and E).</li>
+  </ul>
+</main>
+<div class="copy"><textarea id="out" readonly></textarea><button id="cp">Copy choices</button></div>
+
+<script>
+const UICSS = /*UICSS*/;
+const DARK = /*DARK*/;
+const BIKE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>';
+const GEAR = '<a class="ridebtn gearbtn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></a>';
+const AWK = '<button class="awk auto"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>';
+const BELL = '<button class="ndot"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button>';
+let theme = 'dk', left = 31, total = 36;
+const fmtLeft = h => h >= 2 ? Math.floor(h) + ' h' : Math.floor(h) + ' h ' + String(Math.round((h % 1) * 60)).padStart(2, '0');
+const endsAt = () => { const d = new Date(Date.now() + left * 3600e3); return d.toLocaleDateString('en-GB', { weekday: 'short' }) + ' ' + d.toTimeString().slice(0, 5); };
+
+const EXTRA = `
+  .ridebtn.drain .rin { background: var(--bg); }
+  .hd h1 { white-space: nowrap; }
+  /* B: capsule */
+  .ridecap { display:flex; align-items:center; gap:5px; height:28px; padding:0 9px 0 2px; border-radius:999px; text-decoration:none;
+             background: color-mix(in srgb, var(--ride) 14%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ride) 45%, transparent); }
+  .ridecap .ring { width:24px; height:24px; border-radius:50%; display:grid; place-items:center; background: conic-gradient(var(--ride) 0 calc(var(--p) * 1%), var(--dtrack) 0); }
+  .ridecap .ring span { width:19px; height:19px; border-radius:50%; display:grid; place-items:center; background: color-mix(in srgb, var(--ride) 14%, var(--bg)); }
+  .ridecap svg { width:13px; height:13px; stroke:var(--ride); fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+  .ridecap b { font-size:13px; color:var(--ride); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .ridecap i { font-style:normal; font-size:11px; color:var(--muted); margin-left:-1px; }
+  /* F: segmented ring (one segment = 12 h) */
+  .segring { width:24px; height:24px; display:block; }
+  /* C: mode pill */
+  .pill.light { flex:none; white-space:nowrap; color: var(--ride); border-color: var(--ride); background: color-mix(in srgb, var(--ride) 12%, transparent); font-weight:600; display:inline-flex; align-items:center; gap:6px; }
+  .pill .lm-mini { width:12px; height:12px; border-radius:50%; background: conic-gradient(var(--ride) 0 calc(var(--p) * 1%), color-mix(in srgb, var(--ride) 25%, transparent) 0); flex:none; }
+  /* D: banner */
+  .lbanner { display:flex; gap:12px; align-items:center; margin:0 0 10px; padding:8px 12px; border-radius:10px;
+             background: color-mix(in srgb, var(--ride) 12%, var(--card)); border:1px solid var(--ride); border-left-width:6px; }
+  .lbanner .ring { width:34px; height:34px; border-radius:50%; flex:none; display:grid; place-items:center; background: conic-gradient(var(--ride) 0 calc(var(--p) * 1%), var(--dtrack) 0); }
+  .lbanner .ring span { width:27px; height:27px; border-radius:50%; display:grid; place-items:center; background: color-mix(in srgb, var(--ride) 12%, var(--card)); }
+  .lbanner svg { width:17px; height:17px; stroke:var(--ride); fill:none; stroke-width:2.3; stroke-linecap:round; stroke-linejoin:round; }
+  .lbanner b { color: var(--ride); }
+  .lbanner .hint { margin:1px 0 0; font-size:13px; color: var(--muted); line-height:1.3; }
+  .lbanner .lt { margin-left:auto; text-align:right; font-variant-numeric:tabular-nums; }
+  .lbanner .lt b { font-size:20px; display:block; line-height:1.1; }
+  .lbanner .lt small { font-size:12px; color:var(--muted); }
+  /* E: goal tag */
+  .goaltag { flex:none; white-space:nowrap; align-self:center; display:inline-flex; align-items:center; gap:6px; font-size:13px; padding:2px 10px 2px 3px; border-radius:999px;
+             background: color-mix(in srgb, var(--ride) 14%, transparent); color: var(--ride); font-weight:600; border:1px solid color-mix(in srgb, var(--ride) 45%, transparent); }
+  .goaltag .lm-mini { width:18px; height:18px; border-radius:50%; display:grid; place-items:center; background: conic-gradient(var(--ride) 0 calc(var(--p) * 1%), var(--dtrack) 0); }
+  .goaltag .lm-mini span { width:14px; height:14px; border-radius:50%; display:grid; place-items:center; background: var(--card); }
+  .goaltag svg { width:10px; height:10px; stroke:var(--ride); fill:none; stroke-width:2.8; stroke-linecap:round; stroke-linejoin:round; }
+  .goaltag s { color: var(--muted); font-weight:400; }
+  .goaltag .lm-tl { color: var(--muted); font-weight:400; }
+  body { background: var(--bg); }
+  main { padding-bottom: 14px; }
+  .fakesnz button { padding:4px 10px; font-size:13px; }
+`;
+
+function nav(rideHtml) { return '<div class="nwrap">' + GEAR + rideHtml + AWK + BELL + '</div>'; }
+const drainBtn = () => '<a class="ridebtn drain" title="Light mode, ' + fmtLeft(left) + ' left" style="--p:' + (left / total * 100).toFixed(1) + '"><span class="rin">' + BIKE + '</span></a>';
+const plainBtn = () => '<a class="ridebtn"><span class="rin">' + BIKE + '</span></a>';
+function segRing() {
+  const segs = 4, gap = 10, r = 10, c = 12, out = [];
+  const lit = left / 12;                                   // segments of 12 h still left (fractional)
+  const earned = total / 12;
+  for (let i = 0; i < segs; i++) {
+    const a0 = -90 + i * 90 + gap / 2, a1 = -90 + (i + 1) * 90 - gap / 2;
+    const arc = (a, b) => { const p = d => [c + r * Math.cos(d * Math.PI / 180), c + r * Math.sin(d * Math.PI / 180)]; const [x0, y0] = p(a), [x1, y1] = p(b); return 'M' + x0.toFixed(2) + ' ' + y0.toFixed(2) + 'A' + r + ' ' + r + ' 0 0 1 ' + x1.toFixed(2) + ' ' + y1.toFixed(2); };
+    const base = i < earned ? 'color-mix(in srgb, var(--ride) 30%, transparent)' : 'var(--dtrack)';
+    out.push('<path d="' + arc(a0, a1) + '" stroke="' + base + '" />');
+    const f = Math.max(0, Math.min(1, lit - i));
+    if (f > 0) out.push('<path d="' + arc(a0, a0 + (a1 - a0) * f) + '" stroke="var(--ride)" />');
+  }
+  return '<svg class="segring" viewBox="0 0 24 24" fill="none" stroke-width="3" stroke-linecap="round">' + out.join('') + '<g transform="translate(6.5 6.5) scale(.46)" stroke="var(--ride)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></g></svg>';
+}
+const capsule = seg => '<a class="ridecap" title="Light mode: 150 steps in 5 min, ' + fmtLeft(left) + ' left" style="--p:' + (left / total * 100).toFixed(1) + '">' + (seg ? segRing() : '<span class="ring"><span>' + BIKE + '</span></span>') + '<b>' + fmtLeft(left) + '</b></a>';
+
+function hero({ pill = '<span class="pill watching">watching</span>', banner = '', tagAfterPill = '', goal = 150 } = {}) {
+  const marks = [50, 60, 70, 80].map(v => '<div class="mark" style="left:' + (v / 90 * 100) + '%"><span>' + v + '</span></div>').join('');
+  return '<div class="topgrid"><div class="card" id="heroCard">' + banner +
+    '<div class="hero"><div><div style="display:flex;align-items:flex-start;gap:8px"><div class="big"><span>23</span> min</div><span class="info" style="margin-top:9px">i</span></div></div>' +
+    pill + tagAfterPill +
+    '<div class="row" id="snz" style="margin:0 0 0 auto;align-self:flex-start;justify-content:flex-end"><button>Walk</button><button>30 min</button></div></div>' +
+    '<div class="bar"><div class="fill" style="width:' + (23 / 90 * 100) + '%"></div>' + marks + '</div>' +
+    '</div><div class="today">' +
+    chip('var(--accent)', '<ellipse cx="9" cy="8" rx="3.2" ry="4.6"/><ellipse cx="9" cy="17.5" rx="2.2" ry="2.3"/><ellipse cx="16" cy="6" rx="3" ry="4.2" opacity=".55"/><ellipse cx="16" cy="14.5" rx="2" ry="2.1" opacity=".55"/>', '4,312', 'Steps') +
+    chip('var(--away)', '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', '48 min', 'Longest sitting') +
+    chip('var(--ok)', '<path d="M22 7l-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>', '5', 'Got up · 1 snooze') +
+    chip('var(--warn)', '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>', '24 min', 'Pause bank') +
+    '</div></div>';
+}
+const chip = (c, svg, v, n) => '<div class="tchip" style="--c:' + c + '"><div class="ic"><svg class="i" viewBox="0 0 24 24">' + svg + '</svg></div><div><div class="v">' + v + '</div><div class="n">' + n + '</div></div></div>';
+const head = '<div class="hd"><h1>Steps reminders</h1><span class="info">i</span></div>';
+const headWide = head.replace('<div class="hd">', '<div class="hd" style="padding-right:184px">');
+const P = () => (left / total * 100).toFixed(1);
+
+const OPTS = [
+  { k: 'A', name: 'Ring only', tags: ['reuses the current button'], desc: 'Nothing new on the page: the ride button\'s ring drains over the Light window instead of 24 h, and its tooltip says "Light mode, 31 h left". The (i) details say 150. Quietest, but easy to miss.',
+    html: () => head + nav(drainBtn()) + hero() },
+  { k: 'B', name: 'Timer capsule', tags: ['suggested', 'reuses the ring and colour'], desc: 'The ride button grows into a capsule while Light is on: the same draining ring plus the hours left (like a compact Live Activity). Back to the round button when it ends. Small, always visible, tap opens rides.',
+    html: () => headWide + nav(capsule(false)) + hero() },
+  { k: 'C', name: 'Mode pill', tags: ['reuses the mode pill'], desc: 'The mode pill next to the minutes turns teal: a mini ring, "light · 31 h". The ride button keeps its draining ring. The mode reads where you already look for it.',
+    html: () => head + nav(drainBtn()) + hero({ pill: '<span class="pill light" style="--p:' + P() + '"><span class="lm-mini"></span>light · ' + fmtLeft(left) + '</span>' }) },
+  { k: 'D', name: 'Banner', tags: ['reuses the away banner'], desc: 'A teal banner at the top of the sitting card, like the "Away" one: ring with the bike, what changed, which ride earned it and when it ends. The clearest, but it takes a row (most on the phone).',
+    html: () => head + nav(drainBtn()) + hero({ banner: '<div class="lbanner" style="--p:' + P() + '"><span class="ring"><span>' + BIKE + '</span></span><div><b>Light mode</b> · 150 steps in 5 min reset the timer<div class="hint">After the 18 km ride (+8,672 steps) · until ' + endsAt() + '</div></div><div class="lt"><b>' + fmtLeft(left) + '</b><small>left</small></div></div>' }) },
+  { k: 'E', name: 'Goal tag', tags: [], desc: 'A tag next to the mode pill that shows what changed: the goal crossed out and lowered, with a mini ring and the hours left. Says the rule, not just the name.',
+    html: () => head + nav(drainBtn()) + hero({ tagAfterPill: '<span class="goaltag" style="--p:' + P() + '"><span class="lm-mini"><span>' + BIKE + '</span></span><s>300</s> 150 steps <span class="lm-tl">· ' + fmtLeft(left) + '</span></span>' }) },
+  { k: 'F', name: 'Segmented capsule', tags: ['reuses the ring and colour'], desc: 'Option B with the ring split into 12-h segments, like a recovery meter: a 36-h ride lights 3 of 4, and they empty one by one. Shows how big the ride was at a glance.',
+    html: () => headWide + nav(capsule(true)) + hero() },
+];
+const WOPTS = [
+  { k: 'W1', name: '● Light', desc: 'Teal badge, same size as Walk/Normal.', chip: () => '● Light', tag: 'suggested' },
+  { k: 'W2', name: '● Light 31h', desc: 'Teal badge with the hours left (updates with the other numbers).', chip: () => '● Light ' + Math.floor(left) + 'h' },
+  { k: 'W3', name: '🚲 31h', desc: 'Bike and hours only, shortest.', chip: () => '🚲 ' + Math.floor(left) + 'h' },
+];
+const sel = { top: 'B', widget: 'W1', run: 'keep 300' };
+
+function doc(inner) {
+  const css = UICSS + (theme === 'dk' ? DARK : '') + EXTRA;
+  return '<!DOCTYPE html><style>' + css + '</style><main>' + inner + '</main>';
+}
+function frame(w, h, inner) {
+  const f = document.createElement('iframe'); f.width = w; f.height = h; f.setAttribute('scrolling', 'no'); f.srcdoc = doc(inner);
+  f.onload = () => { f.height = f.contentDocument.documentElement.scrollHeight; };   // fit the mock's real height
+  return f;
+}
+
+function draw() {
+  const box = document.getElementById('opts'); box.innerHTML = '';
+  OPTS.forEach(o => {
+    const d = document.createElement('div'); d.className = 'opt' + (sel.top === o.k ? ' sel' : '');
+    d.innerHTML = '<h3><span class="k">' + o.k + '</span>' + o.name + o.tags.map(t => '<span class="tag' + (t === 'suggested' ? ' sug' : '') + '">' + t + '</span>').join('') + '</h3><p>' + o.desc + '</p><div class="frames"></div>';
+    const fr = d.querySelector('.frames');
+    const f1 = document.createElement('figure'); f1.innerHTML = '<figcaption>Desktop</figcaption>'; f1.appendChild(frame(880, o.k === 'D' ? 268 : 226, o.html())); fr.appendChild(f1);
+    const f2 = document.createElement('figure'); f2.innerHTML = '<figcaption>Phone</figcaption>'; f2.appendChild(frame(390, o.k === 'D' ? 400 : 336, o.html())); fr.appendChild(f2);
+    d.onclick = () => { sel.top = o.k; draw(); };
+    box.appendChild(d);
+  });
+  const wb = document.getElementById('wopts'); wb.innerHTML = '';
+  const dk = theme === 'dk';
+  WOPTS.forEach(o => {
+    const d = document.createElement('div'); d.className = 'opt' + (sel.widget === o.k ? ' sel' : ''); d.style.flex = '1 1 380px';
+    const bg = dk ? '#1F1F1D' : '#fff', ink = dk ? '#ECECE8' : '#1d1d1b', mu = dk ? '#A3A39C' : '#6b6b66', cell = dk ? '#3A2A16' : '#fff3e0', num = dk ? '#FFA726' : '#e65100';
+    const chipBg = dk ? '#4DB6AC' : '#00897b', chipFg = dk ? '#0b2522' : '#fff';
+    d.innerHTML = '<h3><span class="k" style="width:auto;padding:0 8px;border-radius:13px">' + o.k + '</span>' + o.name + (o.tag ? '<span class="tag sug">' + o.tag + '</span>' : '') + '</h3><p>' + o.desc + '</p>' +
+      '<div style="background:' + (dk ? '#0d0d0c' : '#c9d6e3') + ';padding:16px;border-radius:12px"><div style="display:flex;height:74px;border-radius:22px;overflow:hidden;background:' + bg + ';color:' + ink + ';font-family:Roboto,system-ui,sans-serif">' +
+      '<div style="flex:1.35;background:' + cell + ';padding:8px 12px 8px 16px;display:flex;flex-direction:column;justify-content:center"><div style="display:flex;align-items:center;gap:6px"><span style="flex:1;font-size:12px;color:' + mu + '">Sitting</span><span style="font-size:13px;font-weight:700;padding:2px 10px;border-radius:999px;background:' + chipBg + ';color:' + chipFg + ';white-space:nowrap">' + o.chip() + '</span></div>' +
+      '<div style="font-size:22px;font-weight:700;color:' + num + ';line-height:1.15">23 min</div><div style="height:5px;border-radius:3px;background:' + (dk ? '#ffffff26' : '#0000001a') + ';margin-top:4px"><div style="width:46%;height:100%;border-radius:3px;background:' + num + '"></div></div></div>' +
+      '<div style="flex:1;padding:8px 14px;display:flex;flex-direction:column;justify-content:center"><span style="font-size:12px;color:' + mu + '">Today</span><b style="font-size:20px">4.312</b></div>' +
+      '<div style="flex:1;padding:8px 14px;display:flex;flex-direction:column;justify-content:center"><span style="font-size:12px;color:' + mu + '">Last hour</span><b style="font-size:20px">212</b><span style="font-size:11px;color:' + mu + '">at 14:20</span></div></div></div>';
+    d.onclick = () => { sel.widget = o.k; draw(); };
+    wb.appendChild(d);
+  });
+  out();
+}
+function out() {
+  const o = OPTS.find(x => x.k === sel.top), w = WOPTS.find(x => x.k === sel.widget);
+  document.getElementById('out').value = 'Light mode: steps.lan top option ' + o.k + ' (' + o.name + '); widget badge ' + w.k + ' (' + w.name.replace(/31h/, 'hours left') + '); pause-bank runs during Light: ' + sel.run + '.';
+}
+document.getElementById('themeBar').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.th) { theme = b.dataset.th; document.body.classList.toggle('lt', theme === 'lt'); }
+  if (b.dataset.left) { left = Number(b.dataset.left); total = left < 2 ? 12 : 36; }
+  b.parentNode.querySelectorAll('button').forEach(x => { if (!!x.dataset.th === !!b.dataset.th) x.classList.toggle('on', x === b); });
+  draw();
+};
+document.getElementById('qrun').onclick = e => { const b = e.target.closest('button'); if (!b) return; sel.run = b.dataset.v; document.querySelectorAll('#qrun button').forEach(x => x.classList.toggle('sel', x === b)); out(); };
+document.getElementById('cp').onclick = () => { const t = document.getElementById('out'); t.select(); navigator.clipboard ? navigator.clipboard.writeText(t.value) : document.execCommand('copy'); document.getElementById('cp').textContent = 'Copied'; setTimeout(() => document.getElementById('cp').textContent = 'Copy choices', 1500); };
+draw();
+</script>
+</body>
+</html>
