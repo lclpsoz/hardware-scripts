@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sync Button Icon</title>
+<meta name="claude:search" content="A picker for the home-screen icon of a phone shortcut that sends step data now. Each option is the pink staircase icon with refresh arrows, shown large and on a mock Android home screen next to other app icons. Tap one to choose it, then copy the choice.">
+<style>
+/* VOICE everyday tool, a quick visual pick
+   IDEA an Android home screen: the icon among other apps, at true launcher size
+   PICTURE one mock home screen with the current pick, and each option on its own home-screen row
+   COLOUR the steps.lan pink #ad1457 and white, deep pink #6d0c37, a dark tile like heat-gate, dark wallpaper
+   TYPE Roboto, as on the phone
+   LAYOUT options in a grid beside the full home screen; stacks on a phone */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121417);--ink:light-dark(#15181c,#eceef1);--mut:light-dark(#5a6470,#9ca6b2);--line:light-dark(#dde1e6,#2b3139);--card:light-dark(#f6f7f9,#1b1f24);--acc:light-dark(#ad1457,#f06292);--pick:light-dark(#fce4ec,#331a25)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,system-ui,-apple-system,'Segoe UI',sans-serif;overflow-x:clip}
+main{max-width:1180px;margin:0 auto;padding:28px max(16px,4vw) 56px;display:grid;gap:22px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.08;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h2{font-size:1.05rem;margin:0}
+p{margin:0;color:var(--mut);max-width:70ch}
+.top{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.opt{all:unset;box-sizing:border-box;cursor:pointer;border:2px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:10px;background:var(--card)}
+.opt:hover{border-color:color-mix(in srgb,var(--acc) 50%,var(--line))}
+.opt:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.opt[aria-pressed=true]{border-color:var(--acc);background:var(--pick)}
+.hd{display:flex;gap:12px;align-items:center}
+.hd svg{width:84px;height:84px;flex:none}
+.nm{font-weight:600;font-size:.95rem}
+.nm small{display:block;font-weight:400;color:var(--mut);font-size:.82rem}
+.tag{display:inline-block;font-size:.72rem;font-weight:600;padding:1px 7px;border-radius:99px;background:var(--acc);color:var(--bg);margin-left:4px;vertical-align:1px}
+.strip{border-radius:10px;padding:12px 6px 8px;background:linear-gradient(160deg,#1f3b4d,#2c2140);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.app{display:grid;justify-items:center;gap:4px;font-size:11.5px;color:#fff;text-shadow:0 1px 2px #0008;text-align:center;line-height:1.15}
+.ico{position:relative;width:52px;height:52px}
+.ico svg{width:100%;height:100%;display:block}
+.badge{position:absolute;right:-3px;bottom:-3px;width:18px;height:18px;border-radius:50%;background:#000;border:1.5px solid #fff;display:grid;place-items:center}
+.badge svg{width:11px;height:11px}
+.phone{position:sticky;top:16px;border-radius:30px;border:8px solid #0d0f12;background:linear-gradient(170deg,#203c50 0%,#2d2342 60%,#3a2236 100%);padding:14px 12px 18px;display:grid;gap:16px;aspect-ratio:9/18.5}
+.sb{display:flex;justify-content:space-between;color:#fff;font-size:12px;padding:0 6px}
+.clock{color:#fff;font-size:44px;font-weight:300;text-align:center;line-height:1}
+.clock small{display:block;font-size:13px;opacity:.85;margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 4px;align-content:end}
+.grid .ico{width:48px;height:48px}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-top:12px;font-size:.92rem}
+.orig{display:flex;align-items:center;gap:10px;color:var(--mut)}
+.orig svg{width:48px;height:48px;display:block}
+.ctl label{display:flex;gap:8px;align-items:center;min-height:44px;cursor:pointer}
+.ctl input{width:20px;height:20px;accent-color:var(--acc)}
+.out{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:18px}
+textarea{width:100%;min-height:64px;font:15px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);resize:vertical}
+.copy{justify-self:start;font:inherit;font-weight:600;min-height:44px;padding:0 20px;border-radius:10px;border:0;background:var(--acc);color:var(--bg);cursor:pointer}
+.copy:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+@media(max-width:820px){.top{grid-template-columns:minmax(0,1fr)}.phone{position:static;max-width:300px;justify-self:center;aspect-ratio:auto}}
+@media(prefers-reduced-motion:no-preference){.opt{transition:border-color .15s,background .15s}}
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Icon for the “Sync steps” button</h1>
+    <p>Each option starts from the steps.lan staircase and adds sync arrows. The arrows have solid heads, like the sync icons in Lucide, Tabler and Material Symbols, so they stay readable at icon size. Most use the steps.lan pink. Two borrow other looks: a gradient tile, like iOS Shortcuts, and a dark tile, like your heat-gate icon. Tap an option to see it on the home screen; A is the suggested one. Many launchers, Samsung’s included, add a small Termux badge to the corner of a shortcut, shown here as the black dot.</p>
+    <div class="ctl"><span class="orig"><span id="origIc"></span>steps.lan today</span><label><input type="checkbox" id="corners" checked> Rounded corners, like your alert icons (steps.lan itself is square)</label></div>
+  </div>
+  <div class="top">
+    <div class="opts" id="opts"></div>
+    <div class="phone" aria-label="Home screen with the chosen icon">
+      <div class="sb"><span>14:02</span><span>Wi-Fi · 82%</span></div>
+      <div class="clock">14:02<small>Tue, 8 December</small></div>
+      <div class="grid" id="home"></div>
+    </div>
+  </div>
+  <section class="out">
+    <h2>Your choice</h2>
+    <p>Copy this and paste it back to me.</p>
+    <textarea id="summary" readonly aria-label="Chosen icon"></textarea>
+    <button class="copy" id="copy" type="button">Copy choice</button>
+  </section>
+</main>
+<script>
+{
+// Generated from the icon generator (staircase = steps.lan glyph; arrows: arcs with filled heads, after the sync icons of Lucide, Tabler and Material Symbols)
+const PINK="#ad1457";
+const DEFS="<defs><linearGradient id=\"gr\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#d81b60\"/><stop offset=\"1\" stop-color=\"#6d0c37\"/></linearGradient></defs>";
+const OPTS=[{"id":"ring","bg":"#ad1457","l":"Staircase inside a ring of sync arrows","art":"<path d=\"M71.22 19.69A37 37 0 0 1 75.32 76.98\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5.6\" stroke-linecap=\"round\"/><path d=\"M65.86 83.43L79.83 81.79L70.81 72.17Z\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.96\" stroke-linejoin=\"round\"/><path d=\"M28.78 80.31A37 37 0 0 1 24.68 23.02\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5.6\" stroke-linecap=\"round\"/><path d=\"M34.14 16.57L20.17 18.21L29.19 27.83Z\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.96\" stroke-linejoin=\"round\"/><g transform=\"translate(21.2 20) scale(2.4)\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 20h5v-5h5v-5h5V5h3\"/></g>"},
+{"id":"corner","bg":"#ad1457","l":"Staircase with white sync arrows in the empty corner","art":"<g transform=\"translate(4 4) scale(3.83)\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 20h5v-5h5v-5h5V5h3\"/></g><path d=\"M33.6 14.71A15 15 0 0 1 38.02 34.46\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5.2\" stroke-linecap=\"round\"/><path d=\"M29.99 41.15L43.33 37.5L32.7 31.41Z\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.82\" stroke-linejoin=\"round\"/><path d=\"M16.4 39.29A15 15 0 0 1 11.98 19.54\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5.2\" stroke-linecap=\"round\"/><path d=\"M20.01 12.85L6.67 16.5L17.3 22.59Z\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.82\" stroke-linejoin=\"round\"/>"},
+{"id":"badge","bg":"#ad1457","l":"Staircase with a white sync badge in the empty corner","art":"<g transform=\"translate(4 4) scale(3.83)\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 20h5v-5h5v-5h5V5h3\"/></g><circle cx=\"27\" cy=\"29\" r=\"20\" fill=\"#fff\"/><path d=\"M33.6 19.58A11.5 11.5 0 0 1 36.67 35.22\" fill=\"none\" stroke=\"#ad1457\" stroke-width=\"3.6\" stroke-linecap=\"round\"/><path d=\"M31.02 39.77L40.24 37.51L33.11 32.93Z\" fill=\"#ad1457\" stroke=\"#ad1457\" stroke-width=\"1.26\" stroke-linejoin=\"round\"/><path d=\"M20.4 38.42A11.5 11.5 0 0 1 17.33 22.78\" fill=\"none\" stroke=\"#ad1457\" stroke-width=\"3.6\" stroke-linecap=\"round\"/><path d=\"M22.98 18.23L13.76 20.49L20.89 25.07Z\" fill=\"#ad1457\" stroke=\"#ad1457\" stroke-width=\"1.26\" stroke-linejoin=\"round\"/>"},
+{"id":"dot","bg":"#ad1457","l":"Staircase with a deep-pink sync badge bottom-right, like an app badge","art":"<g transform=\"translate(4 4) scale(3.83)\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 20h5v-5h5v-5h5V5h3\"/></g><circle cx=\"74\" cy=\"74\" r=\"19\" fill=\"#6d0c37\" stroke=\"#fff\" stroke-width=\"3\"/><path d=\"M80.02 65.4A10.5 10.5 0 0 1 83.08 79.27\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3.6\" stroke-linecap=\"round\"/><path d=\"M77.51 83.89L86.75 81.4L79.41 77.14Z\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.26\" stroke-linejoin=\"round\"/><path d=\"M67.98 82.6A10.5 10.5 0 0 1 64.92 68.73\" fill=\"none\" stroke=\"#fff\" stroke-width=\"3.6\" stroke-linecap=\"round\"/><path d=\"M70.49 64.11L61.25 66.6L68.59 70.86Z\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.26\" stroke-linejoin=\"round\"/>"},
+{"id":"blush","bg":"#ad1457","l":"Two-tone: white staircase, light-pink arrows","art":"<g transform=\"translate(4 4) scale(3.83)\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 20h5v-5h5v-5h5V5h3\"/></g><path d=\"M33.6 14.71A15 15 0 0 1 38.02 34.46\" fill=\"none\" stroke=\"#f8bbd0\" stroke-width=\"5.2\" stroke-linecap=\"round\"/><path d=\"M29.99 41.15L43.33 37.5L32.7 31.41Z\" fill=\"#f8bbd0\" stroke=\"#f8bbd0\" stroke-width=\"1.82\" stroke-linejoin=\"round\"/><path d=\"M16.4 39.29A15 15 0 0 1 11.98 19.54\" fill=\"none\" stroke=\"#f8bbd0\" stroke-width=\"5.2\" stroke-linecap=\"round\"/><path d=\"M20.01 12.85L6.67 16.5L17.3 22.59Z\" fill=\"#f8bbd0\" stroke=\"#f8bbd0\" stroke-width=\"1.82\" stroke-linejoin=\"round\"/>"},
+{"id":"glow","bg":"url(#gr)","l":"Gradient tile (pink to deep pink), staircase and ring","art":"<path d=\"M71.22 19.69A37 37 0 0 1 75.32 76.98\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5.6\" stroke-linecap=\"round\"/><path d=\"M65.86 83.43L79.83 81.79L70.81 72.17Z\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.96\" stroke-linejoin=\"round\"/><path d=\"M28.78 80.31A37 37 0 0 1 24.68 23.02\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5.6\" stroke-linecap=\"round\"/><path d=\"M34.14 16.57L20.17 18.21L29.19 27.83Z\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.96\" stroke-linejoin=\"round\"/><g transform=\"translate(21.2 20) scale(2.4)\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 20h5v-5h5v-5h5V5h3\"/></g>"},
+{"id":"night","bg":"#1a2230","l":"Dark tile like the heat-gate icon: pink staircase, white arrows","art":"<g transform=\"translate(4 4) scale(3.83)\" fill=\"none\" stroke=\"#f06292\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 20h5v-5h5v-5h5V5h3\"/></g><path d=\"M33.6 14.71A15 15 0 0 1 38.02 34.46\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5.2\" stroke-linecap=\"round\"/><path d=\"M29.99 41.15L43.33 37.5L32.7 31.41Z\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.82\" stroke-linejoin=\"round\"/><path d=\"M16.4 39.29A15 15 0 0 1 11.98 19.54\" fill=\"none\" stroke=\"#fff\" stroke-width=\"5.2\" stroke-linecap=\"round\"/><path d=\"M20.01 12.85L6.67 16.5L17.3 22.59Z\" fill=\"#fff\" stroke=\"#fff\" stroke-width=\"1.82\" stroke-linejoin=\"round\"/>"}];
+const ORIG={bg:PINK,art:"<g transform=\"translate(4 4) scale(3.83)\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 20h5v-5h5v-5h5V5h3\"/></g>"};
+const L='ABCDEFG';
+let round=true;
+const icon=o=>'<svg viewBox="0 0 100 100" aria-hidden="true">'+DEFS+'<rect width="100" height="100" rx="'+(round?22:0)+'" fill="'+o.bg+'"/>'+o.art+'</svg>';
+const badge='<span class="badge"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l5 5-5 5M12 18h7"/></svg></span>';
+const gen=(c,glyph)=>'<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" fill="'+c+'"/><g transform="translate(26 26) scale(2)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+glyph+'</g></svg>';
+const OTHERS=[
+  ['Clock',gen('#37474f','<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>')],
+  ['Termux',gen('#000','<path d="M5 7l5 5-5 5M12 18h7"/>')],
+  ['Camera',gen('#455a64','<rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M9 7l1.5-3h3L15 7"/>')],
+  ['Messages',gen('#1565c0','<path d="M4 5h16v11H9l-5 4z"/>')],
+  ['Phone',gen('#2e7d32','<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>')],
+  ['Gallery',gen('#ad1457','<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 16l5-5 5 5 3-3 5 5"/>')],
+  ['Settings',gen('#546e7a','<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>')]
+];
+const app=(name,svg,b)=>'<div class="app"><span class="ico">'+svg+(b?badge:'')+'</span>'+name+'</div>';
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let chosen=0;
+const opts=document.getElementById('opts');
+function drawOpts(){opts.innerHTML=OPTS.map((o,i)=>'<button type="button" class="opt" data-i="'+i+'" aria-pressed="'+(i===chosen)+'"><div class="hd">'+icon(o)+'<div class="nm">Option '+L[i]+(i===0?'<span class="tag">suggested</span>':'')+'<small>'+esc(o.l)+'</small></div></div><div class="strip">'+app('Clock',OTHERS[0][1])+app('Sync steps',icon(o),true)+app('Termux',OTHERS[1][1])+app('Messages',OTHERS[3][1])+'</div></button>').join('');}
+function render(){drawOpts();document.getElementById('origIc').innerHTML=icon(ORIG);
+  const o=OPTS[chosen];
+  document.getElementById('home').innerHTML=app(OTHERS[0][0],OTHERS[0][1])+app(OTHERS[2][0],OTHERS[2][1])+app(OTHERS[5][0],OTHERS[5][1])+app(OTHERS[6][0],OTHERS[6][1])+
+    app('Sync steps',icon(o),true)+app(OTHERS[1][0],OTHERS[1][1])+app(OTHERS[3][0],OTHERS[3][1])+app(OTHERS[4][0],OTHERS[4][1]);
+  document.getElementById('summary').value='Sync steps icon: option '+L[chosen]+' ('+o.l+'), corners '+(round?'rounded':'square like steps.lan');
+}
+opts.addEventListener('click',e=>{const b=e.target.closest('.opt');if(!b)return;chosen=+b.dataset.i;render();});
+document.getElementById('corners').addEventListener('change',e=>{round=e.target.checked;render();});
+document.getElementById('copy').addEventListener('click',()=>{const t=document.getElementById('summary');try{navigator.clipboard.writeText(t.value).catch(()=>t.select());}catch(e){t.select();}});
+render();
+}
+</script>
+</body>
+</html>

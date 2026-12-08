@@ -85,6 +85,7 @@ Token in `X-Token` or `?t=`. `/steps?steps=N`, `POST /steps/batch?device=main|st
    `curl -fsS http://192.168.0.250:8097/main.sh -o ~/main-loop.sh && bash ~/main-loop.sh install`
    This stops the old `steps-loop.sh` and `watch-loop.sh`, moves their Termux:Boot entries to `~/.termux/boot-old/` and starts the new loop. `bash ~/main-loop.sh undo` goes back to the old loops. To update the script later, run the same line again.
    Exempt Termux and Termux:Boot from battery optimisation.
+6. Optional, a home-screen button for `bash ~/main-loop.sh sync`: install the Termux:Widget app (from the same store as Termux), run `bash ~/main-loop.sh widget` (the install line does it too), then add Termux:Widget's 1×1 shortcut to the home screen and pick *Sync steps*. It has its own icon, the steps.lan staircase with light-pink sync arrows (source and the page used to choose it in [phone/shortcut-icons/](phone/shortcut-icons/)); the list widget shows the Termux icon instead. Android keeps a shortcut's icon, so after an icon change remove the shortcut and add it again. It opens a terminal, shows the result and closes on any key. If tapping it does nothing, give Termux the *Display over other apps* permission.
 
 ## If the phone loop misbehaves
 
