@@ -29,4 +29,6 @@
     <color name="bar_plain">#A3A39C</color>
     <color name="chip_teal_bg">#4DB6AC</color>
     <color name="chip_teal_fg">#0B2522</color>
+    <!-- the brisk clock (the level purple of steps.lan) -->
+    <color name="bk">#8E74FF</color>
 </resources>

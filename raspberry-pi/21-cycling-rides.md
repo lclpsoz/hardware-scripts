@@ -50,7 +50,7 @@ A ride is identified by its start, end and distance. Sending it again replaces i
 
 ## Light mode after a ride
 
-For some hours after a ride **ends** (the ride's own time, not the upload), fewer steps count as moving: `light_steps` (150) in the 5-min window instead of `move_steps` (300). That goal both resets the sitting timer and starts a pause-bank run. The hours come from the ride's steps, the first tier it reaches (`light_tiers`, editable under Settings → Cycling):
+For some hours after a ride **ends** (the ride's own time, not the upload), fewer steps count as moving: `light_steps` (150) instead of 300, both for the sitting clock (in 30 min) and for the brisk walk (in 5 min, see [12](12-sedentary-reminders.md)); the brisk one also starts pause-bank runs. The hours come from the ride's steps, the first tier it reaches (`light_tiers`, editable under Settings → Cycling):
 
 | Ride steps | Light mode |
 |---|---|

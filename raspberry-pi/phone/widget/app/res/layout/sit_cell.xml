@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sitting cell of every widget size: label and mode chip, the minutes (with the brisk time left on their right in
+     the wide sizes), the bar to the next reminder and under it the brisk clock's thin bar (with its time on the right in
+     the narrow sizes). Widget.java sets the text sizes, the padding and which brisk time shows. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/cell"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center_vertical"
+    android:paddingStart="16dp"
+    android:paddingEnd="12dp"
+    android:background="@drawable/cell_plain">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:id="@+id/sit_lab" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="Sitting" android:textSize="12sp" android:textColor="@color/muted" android:maxLines="1" />
+        <TextView android:id="@+id/chip" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="3dp" android:paddingBottom="3dp"
+            android:text="● Normal" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/chip_grey_fg"
+            android:maxLines="1" android:background="@drawable/chip_grey" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:id="@+id/sit" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="41 min" android:textSize="22sp" android:textStyle="bold" android:textColor="@color/num_plain"
+            android:fontFeatureSettings="tnum" android:maxLines="1" />
+        <TextView android:id="@+id/bk_t" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+            android:text="1h18" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/bk"
+            android:fontFeatureSettings="tnum" android:maxLines="1" android:visibility="gone" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"
+        android:layout_marginTop="4dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <FrameLayout android:layout_width="match_parent" android:layout_height="5dp">
+                <ProgressBar android:id="@+id/bar_orange" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:max="100" android:progress="82" android:progressDrawable="@drawable/bar_orange" android:visibility="gone" />
+                <ProgressBar android:id="@+id/bar_red" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:max="100" android:progressDrawable="@drawable/bar_red" android:visibility="gone" />
+                <ProgressBar android:id="@+id/bar_green" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:max="100" android:progressDrawable="@drawable/bar_green" android:visibility="gone" />
+                <ProgressBar android:id="@+id/bar_grey" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:max="100" android:progressDrawable="@drawable/bar_grey" android:visibility="gone" />
+                <ProgressBar android:id="@+id/bar_plain" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="5dp" android:max="100" android:progress="46" android:progressDrawable="@drawable/bar_plain" />
+            </FrameLayout>
+            <FrameLayout android:id="@+id/bk_box" android:layout_width="match_parent" android:layout_height="3dp" android:layout_marginTop="2dp">
+                <ProgressBar android:id="@+id/bk_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="3dp" android:max="100" android:progress="57" android:progressDrawable="@drawable/bar_bk" />
+                <ProgressBar android:id="@+id/bk_red" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="3dp" android:max="100" android:progress="100" android:progressDrawable="@drawable/bar_bkred" android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+        <TextView android:id="@+id/bk_t2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+            android:text="1h18" android:textSize="10sp" android:textStyle="bold" android:textColor="@color/bk"
+            android:fontFeatureSettings="tnum" android:maxLines="1" android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

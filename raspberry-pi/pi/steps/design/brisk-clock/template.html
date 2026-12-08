@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brisk walk clock: options</title>
+<meta name="claude:search" content="Design options for a second, smaller 'brisk walk' clock on a step-reminder web page and its home-screen widget: four page layouts, three colours, three widget treatments shown at six widget sizes next to today's layout, and notification wording, with a copy-choices box.">
+<style>
+  :root { --bg:#151514; --card:#1f1f1d; --text:#ecece8; --muted:#a3a39c; --line:#33332f; --hl:#8e74ff; }
+  body.lt { --bg:#f6f6f4; --card:#fff; --text:#1d1d1b; --muted:#6b6b66; --line:#e2e2dc; --hl:#7a5af0; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:1360px; margin:0 auto; padding:24px 18px 140px; }
+  h1 { font-size:24px; margin:0 0 6px; }
+  h2 { font-size:19px; margin:34px 0 4px; }
+  p { margin:6px 0; color:var(--muted); max-width:920px; }
+  p b, li b { color:var(--text); }
+  ul { color:var(--muted); margin:6px 0; padding-left:20px; max-width:920px; }
+  .bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:12px 0 4px; }
+  .bar button { font:inherit; font-size:13px; padding:5px 12px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
+  .bar button.on { border-color:var(--hl); color:var(--hl); font-weight:600; }
+  .opt { margin:18px 0; padding:14px; border:2px solid var(--line); border-radius:14px; background:var(--card); cursor:pointer; transition:border-color .15s; }
+  .opt:hover { border-color:color-mix(in srgb, var(--hl) 50%, var(--line)); }
+  .opt.sel { border-color:var(--hl); box-shadow:0 0 0 3px color-mix(in srgb, var(--hl) 25%, transparent); }
+  .opt h3 { margin:0 0 2px; font-size:16px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .opt h3 .k { display:inline-grid; place-items:center; min-width:26px; height:26px; padding:0 7px; border-radius:13px; background:var(--hl); color:#fff; font-size:14px; }
+  .tag { font-size:11px; font-weight:600; padding:1px 8px; border-radius:999px; border:1px solid var(--muted); color:var(--muted); }
+  .tag.sug { border-color:var(--hl); color:var(--hl); }
+  .opt p { font-size:14px; margin:2px 0 10px; }
+  .frames { display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; }
+  .frames figure { margin:0; }
+  figcaption { font-size:12px; color:var(--muted); margin-bottom:4px; }
+  iframe { border:1px solid var(--line); border-radius:10px; background:transparent; display:block; }
+  .q { display:flex; gap:8px; flex-wrap:wrap; margin:6px 0 2px; }
+  .q button { font:inherit; font-size:14px; padding:6px 12px; border-radius:8px; border:2px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; text-align:left; }
+  .q button.sel { border-color:var(--hl); }
+  .q button small { display:block; color:var(--muted); font-size:12px; }
+  .sw { display:inline-block; width:14px; height:14px; border-radius:50%; vertical-align:-2px; margin-right:6px; }
+  .sizes { display:grid; grid-template-columns:repeat(auto-fill, minmax(400px, 1fr)); gap:14px; margin-top:10px; }
+  .size { border:1px solid var(--line); border-radius:12px; padding:10px 12px; background:var(--card); }
+  .size h4 { margin:0 0 6px; font-size:14px; display:flex; justify-content:space-between; gap:8px; align-items:center; }
+  .size h4 small { color:var(--muted); font-weight:400; }
+  .size .pair { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-start; }
+  .home { padding:12px; border-radius:12px; }
+  .size .q button { font-size:12px; padding:3px 9px; }
+  .ntfy { border:1px solid var(--line); border-radius:12px; padding:10px 12px; background:var(--bg); max-width:430px; font-size:14px; }
+  .ntfy b { display:block; }
+  .ntfy .btns { display:flex; gap:14px; margin-top:6px; font-size:13px; color:var(--hl); font-weight:600; }
+  .copy { position:fixed; left:0; right:0; bottom:0; background:var(--card); border-top:1px solid var(--line); padding:10px 18px; display:flex; gap:10px; align-items:center; z-index:10; }
+  .copy textarea { flex:1; height:58px; resize:none; font:13px/1.4 ui-monospace,monospace; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+  .copy button { font:inherit; padding:10px 16px; border-radius:8px; border:0; background:var(--hl); color:#fff; font-weight:600; cursor:pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Brisk walk clock</h1>
+  <p>Two clocks from now on:</p>
+  <ul>
+    <li><b>Main clock</b> (the big one, unchanged look): resets after <b>300 steps in any 30 min</b>. Reminders at 50/60/70/80 min as today.</li>
+    <li><b>Brisk clock</b> (new, smaller): resets after <b>300 steps in 5 min</b>, which also resets the main clock. Reminders at <b>3 h, 3 h 10, 3 h 20, 3 h 30</b> with the same priorities and alarms as the main levels. They stay quiet while the main clock is at a level.</li>
+    <li>Light mode after a ride: both goals drop to <b>150</b>, and the 3 h interval stays the same. Runs and the pause bank start from the brisk goal, as they do today.</li>
+  </ul>
+  <p>The mocks use steps.lan's own CSS. Example: sitting 23 min, last brisk walk 1 h 42 ago. Tap an option to choose it. You can switch the theme and the example here:</p>
+  <div class="bar" id="ctl">
+    <button data-th="dk" class="on">Dark</button><button data-th="lt">Light</button>
+    <span style="width:14px"></span>
+    <button data-st="due" class="on">1 h 42 since brisk</button><button data-st="over">3 h 12 (overdue, level 2)</button><button data-st="light">Light mode (150)</button>
+  </div>
+
+  <h2>1. Colour of the brisk clock</h2>
+  <p>It needs its own colour so it's never confused with the main clock (green, orange and red) or with Light mode (teal). When it's overdue it turns red like the main levels.</p>
+  <div class="q" id="qcol"></div>
+
+  <h2>2. steps.lan: where the small clock goes</h2>
+  <div id="opts"></div>
+
+  <h2>3. Widget: brisk clock treatment</h2>
+  <p>Pick one treatment. Section 4 shows it at every size.</p>
+  <div class="q" id="qw"></div>
+
+  <h2>4. Widget sizes</h2>
+  <p>Today there is a single layout that only stretches, and it can't go below about 4 cells wide. With Android 12+ the widget can switch to a different layout for each size. Left: <b>today</b>. Right: <b>proposed</b>, with the treatment from section 3. For each size, mark whether you want the proposal or want to keep today's layout. Each cell is about 78 dp.</p>
+  <div class="sizes" id="sizes"></div>
+
+  <h2>5. Notification text</h2>
+  <p>Main-clock reminders also say when the brisk walk is due. The brisk reminder has the same buttons as the main ones.</p>
+  <div class="q" id="qn"></div>
+  <div class="frames" id="ntf" style="margin-top:10px"></div>
+</main>
+<div class="copy"><textarea id="out" readonly></textarea><button id="cp">Copy choices</button></div>
+
+<script>
+const UICSS = /*UICSS*/;
+const DARK = /*DARK*/;
+let theme = 'dk', st = 'due';
+const SIT = 23, sel = { col: 'purple', top: 'A', w: 'W2', n: 'N1', size: {} };
+const COLS = {
+  purple: { name: 'Purple', lt: '#7a5af0', dk: '#8e74ff', note: 'same as the level colour in the history chart', sug: true },
+  blue:   { name: 'Indigo', lt: '#3949ab', dk: '#9fa8da', note: 'same as Away and "Longest sitting"' },
+  pink:   { name: 'Pink',   lt: '#c2185b', dk: '#f06292', note: 'same as the steps accent' },
+};
+const bk = () => COLS[sel.col][theme];
+const BAD = () => theme === 'dk' ? '#ef5350' : '#c62828';
+const B = () => st === 'over' ? { m: 192, left: -12, lvl: 2 } : { m: 102, left: 78, lvl: 0 };
+const goal = () => st === 'light' ? 150 : 300;
+const hm = m => Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0');
+const hmS = m => Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0');
+const dueAt = () => { const d = new Date(Date.now() + B().left * 60e3); return d.toTimeString().slice(0, 5); };
+const bcol = () => B().left < 0 ? 'var(--bad)' : 'var(--bk)';
+const bcolHex = () => B().left < 0 ? BAD() : bk();
+const pct = () => Math.min(100, B().m / 180 * 100).toFixed(1);
+const goalTxt = () => (st === 'light' ? '<s style="color:var(--muted);font-weight:400">300</s> 150' : '300') + ' steps in 5 min';
+const dueTxt = () => B().left < 0 ? 'overdue ' + (-B().left) + ' min' : 'due in ' + hm(B().left);
+
+const EXTRA = `
+  body { background: var(--bg); } main { padding-bottom: 14px; }
+  .bk-ring { width:var(--s,30px); height:var(--s,30px); border-radius:50%; flex:none; display:grid; place-items:center; background: conic-gradient(var(--c) 0 calc(var(--p) * 1%), var(--dtrack) 0); }
+  .bk-ring > span { width:calc(var(--s,30px) - 7px); height:calc(var(--s,30px) - 7px); border-radius:50%; background: var(--card); display:grid; place-items:center; }
+  .bk-ring svg { width:55%; height:55%; stroke:var(--c); fill:none; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round; }
+  .bkA { display:flex; align-items:center; gap:10px; margin:-8px 0 4px; }
+  .bkA b { color: var(--c); font-variant-numeric: tabular-nums; }
+  .bkA .hint { margin:0; font-size:13px; line-height:1.3; }
+  .bkB { margin:-12px 0 4px; }
+  .bkB .lbl { display:flex; justify-content:space-between; font-size:13px; color:var(--muted); }
+  .bkB .lbl b { color: var(--c); }
+  .bkB .tr { position:relative; height:6px; border-radius:3px; background:var(--line); margin:4px 0 22px; }
+  .bkB .tr .f { position:absolute; left:0; top:0; bottom:0; border-radius:3px; background:var(--c); }
+  .bkB .tr .mk { position:absolute; top:-3px; width:2px; height:12px; background:var(--muted); }
+  .bkB .tr .mk span { position:absolute; top:13px; left:50%; transform:translateX(-50%); font-size:11px; color:var(--muted); white-space:nowrap; }
+  .bkC { display:flex; align-items:center; gap:8px; align-self:center; padding-left:14px; border-left:2px solid var(--line); }
+  .bkC .n { font-size:22px; font-weight:700; color:var(--c); line-height:1; font-variant-numeric: tabular-nums; }
+  .bkC .s { font-size:11px; color:var(--muted); line-height:1.2; }
+  .bkD { flex:none; white-space:nowrap; align-self:center; display:inline-flex; align-items:center; gap:6px; font-size:13px; padding:2px 10px 2px 3px; border-radius:999px;
+         background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); font-weight:600; border:1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+`;
+const SHOE = '<svg viewBox="0 0 24 24"><path d="M13 4a1.5 1.5 0 1 0 0 .1"/><path d="M7 21l3-6 3 2v4M10 15l1-5 4 3 3 1M11 10l-3 1-2 3"/></svg>';
+const ring = (s) => '<span class="bk-ring" style="--s:' + s + 'px;--p:' + pct() + '"><span>' + SHOE + '</span></span>';
+
+function hero({ under = '', side = '', chipAfter = '' } = {}) {
+  const marks = [50, 60, 70, 80].map(v => '<div class="mark" style="left:' + (v / 90 * 100) + '%"><span>' + v + '</span></div>').join('');
+  return '<div class="hd"><h1>Steps reminders</h1></div><div class="card" id="heroCard" style="--c:' + bcol() + '">' +
+    '<div class="hero"><div><div class="big"><span>' + SIT + '</span> min</div><span class="hint" style="display:block;margin-top:-2px">' + goal() + ' steps in 30 min reset it</span></div>' + side +
+    '<span class="pill watching">watching</span>' + chipAfter +
+    '<div class="row" style="margin:0 0 0 auto;align-self:flex-start;justify-content:flex-end"><button>Walk</button><button>30 min</button></div></div>' +
+    '<div class="bar"><div class="fill" style="width:' + (SIT / 90 * 100) + '%"></div>' + marks + '</div>' + under + '</div>';
+}
+const OPTS = [
+  { k: 'A', name: 'Ring line under the bar', tags: ['suggested'], desc: 'One line under the main bar: a small ring that fills over 3 h, the time since the last brisk walk and when the next is due. Small, and reads as "second clock".',
+    html: () => hero({ under: '<div class="bkA">' + ring(30) + '<div><b>Brisk walk ' + hm(B().m) + '</b> <span style="color:var(--muted)">· ' + dueTxt() + '</span><div class="hint">' + goalTxt() + ', every 3 h' + (B().left >= 0 ? ' · next by ' + dueAt() : '') + '</div></div></div>' }) },
+  { k: 'B', name: 'Second, thinner bar', tags: ['mirrors the main bar'], desc: 'A thin bar under the main one, 0 to 3 h 30, with the 4 level marks. Exactly like the main clock but smaller. Best for seeing how close the levels are; takes the most height.',
+    html: () => hero({ under: '<div class="bkB"><div class="lbl"><span><b>Brisk walk ' + hm(B().m) + '</b> · ' + goalTxt() + '</span><span>' + dueTxt() + '</span></div><div class="tr"><div class="f" style="width:' + Math.min(100, B().m / 215 * 100) + '%"></div>' +
+      [180, 190, 200, 210].map((v, i) => '<div class="mk" style="left:' + (v / 215 * 100) + '%">' + (i % 3 ? '' : '<span>' + (i ? '3 h 30' : '3 h') + '</span>') + '</div>').join('') + '</div></div>' }) },
+  { k: 'C', name: 'Sub-dial beside the minutes', tags: ['no extra height'], desc: 'A smaller second number next to the big one, like a sub-dial on a watch, with a mini ring. Takes no extra height; the details are in its tooltip.',
+    html: () => hero({ side: '<div class="bkC">' + ring(26) + '<div><div class="n">' + hmS(B().m).replace('h', ':') + '</div><div class="s">brisk walk<br>' + dueTxt() + '</div></div></div>' }) },
+  { k: 'D', name: 'Chip by the mode pill', tags: ['smallest'], desc: 'A chip next to "watching", like the Light tag: mini ring and the time left. Quietest, but it competes with the Light tag when both show.',
+    html: () => hero({ chipAfter: '<span class="bkD">' + ring(18).replace('--s:18px', '--s:18px') + (B().left < 0 ? 'brisk overdue ' + (-B().left) + 'm' : 'brisk in ' + hm(B().left)) + '</span>' }) },
+];
+
+function doc(inner) { return '<!DOCTYPE html><style>' + UICSS + (theme === 'dk' ? DARK : '') + EXTRA + '</style><main>' + inner + '</main>'; }
+function frame(w, inner) {
+  const f = document.createElement('iframe'); f.width = w; f.height = 200; f.setAttribute('scrolling', 'no'); f.srcdoc = doc(inner);
+  f.onload = () => { f.height = f.contentDocument.documentElement.scrollHeight; };
+  return f;
+}
+
+/* ---------- widget ---------- */
+const WOPTS = [
+  { k: 'W1', name: 'Text only', desc: 'The time left in the brisk colour, right of the minutes: "brisk 1h18". The cheapest option.' },
+  { k: 'W2', name: 'Second thin bar', desc: 'A 3 dp bar right under the main one, filling over 3 h, and the time left right of the minutes. Same idea as the main bar.', sug: true },
+  { k: 'W3', name: 'Own cell', desc: 'A "Brisk walk" cell next to Today, with a number and a bar. Clearest, but it uses a whole column (on 5×1 it squeezes Last hour).' },
+];
+function wc() {
+  const d = theme === 'dk';
+  return { card: d ? '#1F1F1D' : '#FFFFFF', ink: d ? '#ECECE8' : '#1D1D1B', mu: d ? '#A3A39C' : '#6B6B66', line: d ? '#33332F' : '#ECECE6',
+    cell: d ? '#262624' : '#F7F7F4', num: d ? '#ECECE8' : '#1D1D1B', bar: d ? '#A3A39C' : '#6B6B66', track: d ? '#ffffff26' : '#0000001a',
+    chipBg: st === 'light' ? (d ? '#4DB6AC' : '#00897B') : (d ? 'rgba(255,255,255,.2)' : 'rgba(0,0,0,.12)'), chipFg: st === 'light' ? (d ? '#0B2522' : '#FFFFFF') : (d ? '#E0E0DA' : '#4A4A46'),
+    home: d ? '#0d0d0c' : '#c9d6e3' };
+}
+const T = 'white-space:nowrap;overflow:hidden;';
+const lab = (t, c) => '<div style="' + T + 'font-size:12px;color:' + c.mu + '">' + t + '</div>';
+const num = (t, c, sz = 22, col) => '<div style="' + T + 'font-size:' + sz + 'px;font-weight:700;line-height:1.15;color:' + (col || c.ink) + ';font-variant-numeric:tabular-nums">' + t + '</div>';
+const pbar = (p, col, c, h = 5, mt = 4) => '<div style="height:' + h + 'px;border-radius:3px;background:' + c.track + ';margin-top:' + mt + 'px"><div style="width:' + p + '%;height:100%;border-radius:3px;background:' + col + '"></div></div>';
+const chipTxt = (compact) => st === 'light' ? (compact ? '● 31h' : '● Light 31h') : (compact ? '●' : '● Normal');
+const chip = (c, compact) => '<span style="font-size:' + (compact ? 12 : 13) + 'px;font-weight:700;padding:2px ' + (compact ? 7 : 10) + 'px;border-radius:999px;background:' + c.chipBg + ';color:' + c.chipFg + ';white-space:nowrap;flex:none">' + chipTxt(compact) + '</span>';
+const bLeft = () => B().left < 0 ? '+' + (-B().left) + 'm' : hmS(B().left);
+function briskTime(c, w) {           // W1 / W2: the time left sits on the number row, right-aligned
+  if (w !== 'W1' && w !== 'W2') return '';
+  return '<span style="flex:none;font-size:12px;font-weight:700;color:' + bcolHex() + '">' + (w === 'W1' ? (B().left < 0 ? 'brisk +' + (-B().left) + 'm' : 'brisk ' + hmS(B().left)) : bLeft()) + '</span>';
+}
+const briskBar = (c, w) => w === 'W2' ? pbar(pct(), bcolHex(), c, 3, 2) : '';
+function sitCell(c, { w, compact = false, big = 22, flex = 1.35, pad = '8px 12px 8px 16px', at = 'num' } = {}) {
+  // at: where the brisk time goes, 'num' = right of the minutes (wide cells), 'bar' = right of the bars (narrow cells)
+  const t = briskTime(c, w), bars = pbar(SIT / 50 * 100, c.bar, c) + briskBar(c, w);
+  return '<div style="flex:' + flex + ';min-width:0;background:' + c.cell + ';padding:' + pad + ';display:flex;flex-direction:column;justify-content:center">' +
+    '<div style="display:flex;align-items:center;gap:6px;min-width:0">' + (compact ? '<span style="flex:1"></span>' : '<span style="flex:1;min-width:0">' + lab('Sitting', c) + '</span>') + chip(c, compact) + '</div>' +
+    (at === 'num' ? '<div style="display:flex;align-items:baseline;gap:6px;min-width:0"><span style="flex:1;min-width:0">' + num(SIT + ' min', c, big, c.num) + '</span>' + t + '</div>' + bars
+      : num(SIT + ' min', c, big, c.num) + '<div style="display:flex;align-items:center;gap:6px"><div style="flex:1;margin-top:-2px">' + bars + '</div>' + t.replace('font-size:12px', 'font-size:10px') + '</div>') + '</div>';
+}
+const stat = (c, l, v, sub, { flex = 1, sz = 22, pad = '8px 12px 8px 14px' } = {}) => '<div style="flex:' + flex + ';min-width:0;padding:' + pad + ';display:flex;flex-direction:column;justify-content:center">' + lab(l, c) + num(v, c, sz) + (sub ? '<div style="' + T + 'font-size:10px;color:' + c.mu + '">' + sub + '</div>' : '') + '</div>';
+const bcell = (c, { flex = 1, sz = 20, pad = '8px 12px 8px 14px' } = {}) => '<div style="flex:' + flex + ';min-width:0;padding:' + pad + ';display:flex;flex-direction:column;justify-content:center">' + lab('Brisk walk', c) +
+  num(B().left < 0 ? '+' + (-B().left) + ' min' : hm(B().left), c, sz, bcolHex()) + pbar(pct(), bcolHex(), c, 3) + '</div>';
+const sep = c => '<div style="width:1px;background:' + c.line + ';margin:12px 0;flex:none"></div>';
+const shell = (c, w, h, inner, dir = 'row') => '<div class="home" style="background:' + c.home + '"><div style="width:' + w + 'px;height:' + h + 'px;display:flex;flex-direction:' + dir + ';border-radius:22px;overflow:hidden;background:' + c.card + ';color:' + c.ink + ';font-family:Roboto,system-ui,sans-serif">' + inner + '</div></div>';
+
+const SIZES = [
+  { k: '2x1', w: 150, h: 74, today: 'not allowed today (min ~200 dp)' },
+  { k: '3x1', w: 230, h: 74 },
+  { k: '4x1', w: 310, h: 74 },
+  { k: '5x1', w: 390, h: 74, today: 'the default size', keep: true },
+  { k: '2x2', w: 150, h: 170, today: 'not allowed today (min ~200 dp)' },
+  { k: '4x2', w: 310, h: 170 },
+];
+function todayW(s, c) {            // the current single layout, stretched or squeezed
+  const w = Math.max(s.w, 200);
+  return shell(c, w, s.h, sitCell(c, { w: null }) + stat(c, 'Today', '4.312', '', { pad: '8px 8px 8px 14px' }) + sep(c) + stat(c, 'Last hour', '212', 'at 14:20'));
+}
+function propW(s, c, w) {
+  const W3 = w === 'W3';
+  switch (s.k) {
+    case '2x1': return shell(c, s.w, s.h, sitCell(c, { w: W3 ? 'W2' : w, compact: true, pad: '6px 14px', flex: 1, big: 24 }));
+    case '3x1': return shell(c, s.w, s.h, sitCell(c, { w, flex: 1.4, pad: '8px 10px 8px 14px', compact: true, at: 'bar' }) + (W3 ? bcell(c, { sz: 18, pad: '8px 10px 8px 12px' }) : stat(c, 'Today', '4.312', '', { sz: 20, pad: '8px 10px 8px 12px' })));
+    case '4x1': return shell(c, s.w, s.h, sitCell(c, { w, flex: 1.4, pad: '8px 10px 8px 14px', compact: true, at: 'bar' }) + stat(c, 'Today', '4.312', '', { sz: 20, pad: '8px 6px 8px 12px' }) + sep(c) +
+      (W3 ? bcell(c, { sz: 18, pad: '8px 10px 8px 12px' }) : stat(c, 'Last hour', '212', '', { sz: 20, pad: '8px 10px 8px 12px' })));
+    case '5x1': return shell(c, s.w, s.h, sitCell(c, { w }) + (W3 ? stat(c, 'Today', '4.312', '', { sz: 18, pad: '8px 4px 8px 12px' }) + bcell(c, { sz: 16, pad: '8px 6px 8px 8px' }) + sep(c) + stat(c, 'Last hour', '212', 'at 14:20', { sz: 18, pad: '8px 8px 8px 10px' })
+      : stat(c, 'Today', '4.312', '', { pad: '8px 8px 8px 14px' }) + sep(c) + stat(c, 'Last hour', '212', 'at 14:20')));
+    case '2x2': return shell(c, s.w, s.h, '<div style="flex:1.25;display:flex">' + sitCell(c, { w: W3 ? null : w, big: 28, flex: 1, pad: '10px 14px', compact: true, at: 'bar' }) + '</div>' +
+      '<div style="flex:1;display:flex">' + (W3 ? bcell(c, { sz: 18, pad: '4px 8px 4px 14px' }) : stat(c, 'Today', '4.312', '', { sz: 18, pad: '4px 6px 4px 14px' }) + stat(c, 'Last hour', '212', '', { sz: 18, pad: '4px 10px 4px 6px' })) + '</div>', 'column');
+    case '4x2': return shell(c, s.w, s.h, '<div style="flex:1.2;display:flex">' + sitCell(c, { w: W3 ? null : w, big: 34, flex: 1, pad: '12px 14px 12px 18px' }) + '</div>' +
+      '<div style="flex:1;display:flex;flex-direction:column">' + stat(c, 'Today', '4.312', '', { sz: 20, pad: '6px 12px 0 14px' }) +
+      (W3 ? bcell(c, { sz: 18, pad: '0 12px 0 14px' }) + stat(c, 'Last hour', '212 · at 14:20', '', { sz: 14, pad: '0 12px 6px 14px' }) : stat(c, 'Last hour', '212', 'at 14:20', { sz: 20, pad: '0 12px 6px 14px' })) + '</div>');
+  }
+}
+const NOTES = { '2x1': 'Only the sitting cell; the chip shrinks to a dot (in Light mode a teal "● 31h").', '3x1': 'Sitting and Today; the chip becomes a dot.', '4x1': 'Today\'s 3 cells; the chip becomes a dot and "at 14:20" goes, so nothing is clipped.',
+  '5x1': 'Today\'s layout plus the brisk treatment.', '2x2': 'Big minutes on top, Today and Last hour below.', '4x2': 'Big minutes on the left, a column of stats on the right.' };
+
+/* ---------- notifications ---------- */
+const NOPTS = [
+  { k: 'N1', name: 'Time left', ex: 'brisk walk due in 1 h 18', sug: true },
+  { k: 'N2', name: 'Clock time', ex: 'brisk walk due by 16:40' },
+  { k: 'N3', name: 'Not in main reminders', ex: '(the main text stays as today)' },
+];
+
+function draw() {
+  document.body.classList.toggle('lt', theme === 'lt');
+  document.body.style.setProperty('--hl', bk());
+  const qc = document.getElementById('qcol'); qc.innerHTML = '';
+  Object.entries(COLS).forEach(([k, v]) => { const b = document.createElement('button'); b.className = sel.col === k ? 'sel' : '';
+    b.innerHTML = '<span class="sw" style="background:' + v[theme] + '"></span>' + v.name + (v.sug ? ' (suggested)' : '') + '<small>' + v.note + '</small>'; b.onclick = () => { sel.col = k; draw(); }; qc.appendChild(b); });
+  const box = document.getElementById('opts'); box.innerHTML = '';
+  OPTS.forEach(o => {
+    const d = document.createElement('div'); d.className = 'opt' + (sel.top === o.k ? ' sel' : '');
+    d.innerHTML = '<h3><span class="k">' + o.k + '</span>' + o.name + o.tags.map(t => '<span class="tag' + (t === 'suggested' ? ' sug' : '') + '">' + t + '</span>').join('') + '</h3><p>' + o.desc + '</p><div class="frames"></div>';
+    const fr = d.querySelector('.frames'), inner = '<style>:root{--bk:' + bk() + '}</style>' + o.html();
+    const f1 = document.createElement('figure'); f1.innerHTML = '<figcaption>Desktop</figcaption>'; f1.appendChild(frame(880, inner)); fr.appendChild(f1);
+    const f2 = document.createElement('figure'); f2.innerHTML = '<figcaption>Phone</figcaption>'; f2.appendChild(frame(390, inner)); fr.appendChild(f2);
+    d.onclick = () => { sel.top = o.k; draw(); };
+    box.appendChild(d);
+  });
+  const qw = document.getElementById('qw'); qw.innerHTML = '';
+  WOPTS.forEach(o => { const b = document.createElement('button'); b.className = sel.w === o.k ? 'sel' : '';
+    b.innerHTML = o.k + ' · ' + o.name + (o.sug ? ' (suggested)' : '') + '<small>' + o.desc + '</small>'; b.onclick = () => { sel.w = o.k; draw(); }; qw.appendChild(b); });
+  const c = wc(), sz = document.getElementById('sizes'); sz.innerHTML = '';
+  SIZES.forEach(s => {
+    const v = sel.size[s.k] || 'proposed';
+    const d = document.createElement('div'); d.className = 'size';
+    d.innerHTML = '<h4><span>' + s.k + ' <small>' + s.w + '×' + s.h + ' dp</small></span><small>' + NOTES[s.k] + '</small></h4>' +
+      '<div class="pair"><figure style="margin:0"><figcaption>Today' + (s.today ? ' · ' + s.today : '') + '</figcaption>' + (s.today && s.today.startsWith('not') ? '<div style="font-size:12px;color:var(--muted);padding:6px 0">The launcher stops at 4×1 / 4×2; shown squeezed to 200 dp:</div>' : '') + todayW(s, c) + '</figure>' +
+      '<figure style="margin:0"><figcaption>Proposed (' + sel.w + ')</figcaption>' + propW(s, c, sel.w) + '</figure></div>' +
+      '<div class="q"><button data-v="proposed" class="' + (v === 'proposed' ? 'sel' : '') + '">Use proposed</button><button data-v="today" class="' + (v === 'today' ? 'sel' : '') + '">Keep today\'s</button><button data-v="skip" class="' + (v === 'skip' ? 'sel' : '') + '">Don\'t offer this size</button></div>';
+    d.querySelector('.q').onclick = e => { const b = e.target.closest('button'); if (!b) return; sel.size[s.k] = b.dataset.v; draw(); };
+    sz.appendChild(d);
+  });
+  const qn = document.getElementById('qn'); qn.innerHTML = '';
+  NOPTS.forEach(o => { const b = document.createElement('button'); b.className = sel.n === o.k ? 'sel' : '';
+    b.innerHTML = o.k + ' · ' + o.name + (o.sug ? ' (suggested)' : '') + '<small>' + o.ex + '</small>'; b.onclick = () => { sel.n = o.k; draw(); }; qn.appendChild(b); });
+  const extra = sel.n === 'N1' ? ' Brisk walk due in ' + hm(78) + '.' : sel.n === 'N2' ? ' Brisk walk due by ' + new Date(Date.now() + 78 * 60e3).toTimeString().slice(0, 5) + '.' : '';
+  document.getElementById('ntf').innerHTML =
+    '<figure style="margin:0"><figcaption>Main reminder, level 1</figcaption><div class="ntfy"><b>Move!</b>Sitting 50 min.' + extra + '<div class="btns"><span>WALK</span><span>30 MIN</span><span>5 MIN</span></div></div></figure>' +
+    '<figure style="margin:0"><figcaption>Brisk reminder, level 1 (3 h)</figcaption><div class="ntfy"><b>Brisk walk</b>3 h without a brisk walk: ' + goal() + ' steps in 5 min.<div class="btns"><span>WALK</span><span>30 MIN</span><span>5 MIN</span></div></div></figure>';
+  out();
+}
+function out() {
+  const sizes = SIZES.map(s => s.k + ' ' + (sel.size[s.k] || 'proposed')).join(', ');
+  document.getElementById('out').value = 'Brisk clock: colour ' + COLS[sel.col].name.toLowerCase() + '; steps.lan option ' + sel.top + ' (' + OPTS.find(o => o.k === sel.top).name + '); widget ' + sel.w + ' (' + WOPTS.find(o => o.k === sel.w).name + '); widget sizes: ' + sizes + '; notifications ' + sel.n + ' (' + NOPTS.find(o => o.k === sel.n).name + ').';
+}
+document.getElementById('ctl').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.th) theme = b.dataset.th;
+  if (b.dataset.st) st = b.dataset.st;
+  b.parentNode.querySelectorAll('button').forEach(x => { if (!!x.dataset.th === !!b.dataset.th) x.classList.toggle('on', x === b); });
+  draw();
+};
+document.getElementById('cp').onclick = () => { const t = document.getElementById('out'); t.select(); navigator.clipboard ? navigator.clipboard.writeText(t.value) : document.execCommand('copy'); document.getElementById('cp').textContent = 'Copied'; setTimeout(() => document.getElementById('cp').textContent = 'Copy choices', 1500); };
+draw();
+</script>
+</body>
+</html>

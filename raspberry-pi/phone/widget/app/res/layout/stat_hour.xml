@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Steps in the last hour and when the numbers came (the time is hidden in the narrow sizes). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:paddingStart="14dp" android:paddingEnd="12dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Last hour" android:textSize="12sp" android:textColor="@color/muted" android:maxLines="1" />
+    <TextView android:id="@+id/h1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="214" android:textSize="22sp" android:textStyle="bold" android:textColor="@color/ink" android:fontFeatureSettings="tnum" android:maxLines="1" />
+    <TextView android:id="@+id/at" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="at 14:02" android:textSize="10sp" android:textColor="@color/muted" android:maxLines="1" />
+</LinearLayout>

@@ -402,6 +402,19 @@
   #heroCard .mark span { top: calc(100% + 12px); font-size: 22px; font-weight: 700; color: var(--text); line-height: 1.15; text-align: center; }
   #heroCard .mark span small { display: block; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
   #heroCard .mutedband { top: 0; bottom: 0; height: auto; border-radius: 4px; }
+  /* the brisk clock: a thin bar under the sitting bar, from 0 to its last reminder (purple, red once due) */
+  .bk { --bkc: var(--lv); margin: -4px 0 0; }
+  @media (max-width: 640px) { .bk { margin-top: 8px; } }
+  .bk.due { --bkc: var(--bad); }
+  .bk .lbl { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .bk .lbl > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .bk .lbl b { color: var(--bkc); font-variant-numeric: tabular-nums; }
+  .bk .lbl s { color: var(--muted); }
+  .bk .tr { position: relative; height: 6px; border-radius: 3px; background: var(--line); margin: 4px 0 18px; }
+  .bk .tr .f { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--bkc); }
+  .bk .tr .mk { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--muted); }
+  .bk .tr .mk span { position: absolute; top: 13px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .card.paused .bk { opacity: .45; filter: grayscale(.7); }
   @media (max-width: 640px) { #heroCard .bar { height: 40px; border-radius: 20px; margin: 12px 0 58px; } #heroCard .fill { border-radius: 20px; } #heroCard .mark span { font-size: 17px; } #heroCard .mark span small { display: none; } }
   /* phone: bigger Walk / Snooze buttons; the extra height (about 15 px) is taken from the empty space under the bar labels, so the card keeps its height */
   @media (max-width: 640px) { #snz button { padding: 9px 16px; font-size: 17px; border-radius: 10px; } #heroCard .bar { margin-bottom: 43px; } }
@@ -490,11 +503,12 @@
           <div class="hint" id="awayText" style="margin:2px 0 0"></div></div>
       </div>
       <div class="hero">
-        <div><div style="display:flex;align-items:flex-start;gap:8px"><div class="big"><span id="sit">0</span> min</div><span class="info" tabindex="0" aria-label="Details" style="margin-top:9px">i<span class="tip"><div>Sitting means no <span id="goalN">300</span> steps in 5 min.</div><div class="hint" id="legend" style="margin:6px 0 0"></div><div id="snzNote" class="hint" style="margin-top:6px"></div></span></span></div><span id="next" class="hint" style="display:block;margin-top:-2px"></span></div>
+        <div><div style="display:flex;align-items:flex-start;gap:8px"><div class="big"><span id="sit">0</span> min</div><span class="info" tabindex="0" aria-label="Details" style="margin-top:9px">i<span class="tip"><div>Sitting means no <span id="goalN">300</span> steps in <span id="goalW">30</span> min. A brisk walk (<span id="bkN">300</span> steps in <span id="bkW">5</span> min) resets both clocks and is due every <span id="bkE">3 h</span>.</div><div class="hint" id="legend" style="margin:6px 0 0"></div><div id="snzNote" class="hint" style="margin-top:6px"></div></span></span></div><span id="next" class="hint" style="display:block;margin-top:-2px"></span></div>
         <span id="mode" class="pill">…</span><span id="goalTag" class="goaltag hidden" title="Light mode after a ride"></span>
         <div class="row" id="snz" style="margin:0 0 0 auto;align-self:flex-start;justify-content:flex-end"></div>
       </div>
       <div class="bar" id="bar"><div class="fill" id="fill"></div></div>
+      <div class="bk hidden" id="bk"><div class="lbl"><span><b id="bkT">Brisk walk</b> · <span id="bkG"></span></span><span id="bkD"></span></div><div class="tr" id="bkBar"><div class="f" id="bkF"></div></div></div>
       <div class="pausebox hidden" id="pauseBox">
         <div class="row" style="justify-content:space-between;margin:0"><span class="hint" style="margin:0">How long to pause the sitting clock?</span><b id="pzLabel">15 min</b></div>
         <input type="range" id="pzRange" min="1" max="24" value="15" aria-label="Minutes to pause">
@@ -593,6 +607,10 @@
       <div class="form" style="margin-top:14px">
         <label class="f">Steps that count as moving<input type="number" id="s_move_steps" min="10" max="5000"></label>
         <label class="f">…within (minutes)<input type="number" id="s_move_window_min" min="1" max="60"></label>
+        <label class="f">Brisk walk: steps<input type="number" id="s_brisk_steps" min="10" max="5000"></label>
+        <label class="f">…within (minutes)<input type="number" id="s_brisk_window_min" min="1" max="60"></label>
+        <label class="f">…at least every (minutes)<input type="number" id="s_brisk_every_min" min="30" max="720"></label>
+        <label class="check" style="align-self:end"><input type="checkbox" id="s_brisk_on"> Brisk clock on</label>
         <label class="f">Phone silent after (min)<input type="number" id="s_stale_min" min="5" max="240"></label>
       </div>
       <div class="row" style="margin-top:14px">
@@ -750,6 +768,7 @@ const MODES = { watching: 'watching', away: 'away · paused', snoozed: 'reminder
 
 const NOTIF_META = [
   ['level1', 'Level 1 · light', true], ['level2', 'Level 2 · mid', true], ['level3', 'Level 3 · high', true], ['level4', 'Level 4 · constant', true],
+  ['brisk1', 'Brisk walk 1 · light', 'brisk'], ['brisk2', 'Brisk walk 2 · mid', 'brisk'], ['brisk3', 'Brisk walk 3 · high', 'brisk'], ['brisk4', 'Brisk walk 4 · constant', 'brisk'], ['brisk_moved', 'Brisk walk done', false],
   ['giveup', 'Quiet reminder after the loud phase', 'repeat'], ['moved', 'Moved enough (timer reset)', false], ['snoozed', 'Snoozed (confirmation)', false],
   ['snooze_end', 'Snooze ended', false], ['silent', 'Phone silent', false], ['street_silent', 'Street phone home but silent', 'repeat'], ['main_flat', 'Main phone counts no steps', 'repeat'], ['keeper_deaf', 'Main phone step keeper deaf', 'repeat'], ['watch_link', 'Watch not syncing', 'repeat'], ['watch_export', 'Gadgetbridge stuck', 'repeat'], ['battery', 'Street phone battery low', 'repeat']];
 const PRIOS = [[1, '1 · min (hidden)'], [2, '2 · low (silent)'], [3, '3 · default (sound)'], [4, '4 · high (+ vibration)'], [5, '5 · max (loudest)']];
@@ -782,6 +801,7 @@ function buildForms() {
       f.appendChild(field('Alarm at most every (s)', inp('number', 'n_' + key + '_alarm_repeat', { min: 10, max: 3600 })));
       f.appendChild(field('Timer label / phrase', inp('text', 'n_' + key + '_alarm_text', { maxlength: 60 }), 'wide'));
     }
+    if (isLevel === 'brisk') f.appendChild(field('Timer label / phrase (the alarm itself follows the sitting level with the same number)', inp('text', 'n_' + key + '_alarm_text', { maxlength: 60 }), 'wide'));
     const b = document.createElement('button'); b.textContent = 'Test'; b.onclick = () => testNotif(key, name);
     f.appendChild(b); row.appendChild(f); box.appendChild(row);
   });
@@ -792,6 +812,7 @@ function fillForm(s) {
   s.levels_min.forEach((v, i) => $('l' + i).value = v);
   $('s_move_steps').value = s.move_steps;
   $('s_move_window_min').value = Math.round(s.move_window_s / 60); $('s_stale_min').value = s.stale_min;
+  $('s_brisk_on').checked = s.brisk_on; $('s_brisk_steps').value = s.brisk_steps; $('s_brisk_window_min').value = Math.round(s.brisk_window_s / 60); $('s_brisk_every_min').value = s.brisk_every_min;
   $('s_presence_enabled').checked = s.presence_enabled; $('s_presence_name').value = s.presence_name; $('s_presence_mac').value = s.presence_mac; $('s_presence_ip').value = s.presence_ip;
   $('s_presence_every_s').value = s.presence_every_s; $('s_presence_away_min').value = s.presence_away_min; $('s_battery_warn_pct').value = s.battery_warn_pct; $('s_street_silent_min').value = s.street_silent_min; $('s_main_away_min').value = s.main_away_min; $('s_main_flat_h').value = s.main_flat_h; $('s_main_flat_steps').value = s.main_flat_steps;
   for (const k of ['main', 'watch', 'street']) for (const w of ['late', 'bad']) $('s_health_' + k + '_' + w + '_min').value = s['health_' + k + '_' + w + '_min'];
@@ -810,6 +831,7 @@ function fillForm(s) {
       $('n_' + key + '_alarm_mode').value = n.alarm_mode; $('n_' + key + '_alarm_volume').value = n.alarm_volume;
       $('n_' + key + '_alarm_repeat').value = n.alarm_repeat_s; $('n_' + key + '_alarm_text').value = n.alarm_text;
     }
+    if (isLevel === 'brisk') $('n_' + key + '_alarm_text').value = n.alarm_text;
   });
 }
 function readForm() {
@@ -821,6 +843,7 @@ function readForm() {
       alarm_mode: $('n_' + key + '_alarm_mode').value,
       alarm_volume: Number($('n_' + key + '_alarm_volume').value), alarm_repeat_s: Number($('n_' + key + '_alarm_repeat').value),
       alarm_text: $('n_' + key + '_alarm_text').value });
+    if (isLevel === 'brisk') notif[key].alarm_text = $('n_' + key + '_alarm_text').value;
   });
   const opts = [];
   for (let i = 0; i < 4; i++) if ($('o' + i + 'm').value !== '') opts.push([Number($('o' + i + 'm').value), Number($('o' + i + 'b').value || 0)]);
@@ -829,6 +852,7 @@ function readForm() {
     levels_min: [0, 1, 2, 3].map(i => Number($('l' + i).value)),
     move_steps: Number($('s_move_steps').value),
     move_window_s: Number($('s_move_window_min').value) * 60, stale_min: Number($('s_stale_min').value),
+    brisk_on: $('s_brisk_on').checked, brisk_steps: Number($('s_brisk_steps').value), brisk_window_s: Number($('s_brisk_window_min').value) * 60, brisk_every_min: Number($('s_brisk_every_min').value),
     presence_enabled: $('s_presence_enabled').checked, presence_name: $('s_presence_name').value, presence_mac: $('s_presence_mac').value,
     presence_ip: $('s_presence_ip').value, presence_every_s: Number($('s_presence_every_s').value), presence_away_min: Number($('s_presence_away_min').value), battery_warn_pct: Number($('s_battery_warn_pct').value), street_silent_min: Number($('s_street_silent_min').value), main_away_min: Number($('s_main_away_min').value), main_flat_h: Number($('s_main_flat_h').value), main_flat_steps: Number($('s_main_flat_steps').value),
     health_main_late_min: Number($('s_health_main_late_min').value), health_main_bad_min: Number($('s_health_main_bad_min').value), health_watch_late_min: Number($('s_health_watch_late_min').value), health_watch_bad_min: Number($('s_health_watch_bad_min').value), health_street_late_min: Number($('s_health_street_late_min').value), health_street_bad_min: Number($('s_health_street_bad_min').value),
@@ -1135,6 +1159,7 @@ function render(d) {
   $('sit').textContent = Math.floor(st.sitting_min);
   const m = $('mode'); m.textContent = MODES[st.mode] || st.mode; m.className = 'pill ' + st.mode;
   lightTop(st);
+  briskTop(st);
   const lv = s.levels_min, max = lv[3] * 1.15;
   $('bar').querySelectorAll('.mark').forEach(e => e.remove());
   lv.forEach((v, i) => {
@@ -1322,7 +1347,7 @@ function drawRate(m) {
   // the same numbers the sitting timer uses. Buckets are 1 min for 1 h, wider for longer ranges; time inside a
   // gap (no source reporting) does not count as data.
   const svg = $('rate'), t1 = m.now, t0 = t1 - m.hours * 3600;
-  const thr = (lastState && lastState.win_goal || settings.move_steps) / (settings.move_window_s / 60);   // lower in Light mode after a ride
+  const thr = (lastState && lastState.win_goal || settings.brisk_steps) / ((lastState && lastState.win_s || settings.brisk_window_s) / 60);   // the brisk pace; lower in Light mode after a ride
   const bw = Math.max(60, Math.round(m.hours * 3600 / 120 / 60) * 60), nb = Math.ceil((t1 - t0) / bw);
   const steps = new Array(nb).fill(0), cov = new Array(nb).fill(bw);
   let total = 0;
@@ -1476,7 +1501,8 @@ const whenLong = ts => new Date(ts * 1000).toLocaleString([], { weekday: 'short'
 // at the top), the goal in the (i) details, and once per ride a banner, until you tap OK (like the welcome-back one)
 function lightTop(st) {
   const li = st.light, g = $('goalTag');
-  $('goalN').textContent = st.win_goal;
+  $('goalN').textContent = st.main_goal; $('goalW').textContent = Math.round(st.main_s / 60);
+  if (st.brisk) { $('bkN').textContent = st.brisk.goal; $('bkW').textContent = Math.round(st.brisk.win_s / 60); $('bkE').textContent = durTxt(st.brisk.levels[0]); }
   g.classList.toggle('hidden', !li);
   if (li) g.replaceChildren(Object.assign(document.createElement('s'), { textContent: li.normal }), li.goal + ' steps');
   let seen = ''; try { seen = localStorage.getItem('stepsRideBanner') || ''; } catch (e) {}
@@ -1485,8 +1511,29 @@ function lightTop(st) {
   if (!show) return;
   $('rbTitle').textContent = 'Nice ride! Light mode for ' + li.hours + ' h';
   $('rbText').textContent = (li.dist_m / 1000).toFixed(1) + ' km, +' + li.steps.toLocaleString() + ' steps. Until ' + whenLong(li.until) + ', ' + li.goal +
-    ' steps in ' + Math.round(st.win_s / 60) + ' min count as moving (normally ' + li.normal + '), for the sitting timer and for runs.';
+    ' steps count as moving (normally ' + li.normal + '): in ' + Math.round(st.main_s / 60) + ' min for the sitting clock, in ' + Math.round(st.win_s / 60) + ' min for the brisk walk and runs.';
   $('rbOk').onclick = () => { try { localStorage.setItem('stepsRideBanner', li.ride); } catch (e) {} $('rideBanner').classList.add('hidden'); };
+}
+const durTxt = m => (m = Math.floor(m)) < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + String(m % 60).padStart(2, '0') : '');
+// The brisk clock under the sitting bar: time since the last brisk walk, filling towards its last reminder; red once due
+function briskTop(st) {
+  const b = st.brisk, el = $('bk');
+  el.classList.toggle('hidden', !b || !b.on);
+  if (!b || !b.on) return;
+  const lv = b.levels, max = lv[3] + (lv[3] - lv[0]) / 6, due = b.min >= lv[0];
+  el.classList.toggle('due', due);
+  $('bkT').textContent = 'Brisk walk ' + durTxt(b.min);
+  const li = st.light, g = $('bkG');
+  g.replaceChildren(...(li && b.goal < li.normal ? [Object.assign(document.createElement('s'), { textContent: li.normal }), ' '] : []), b.goal + ' in ' + Math.round(b.win_s / 60) + ' min');
+  $('bkD').textContent = st.mode !== 'watching' && !due ? '' : due ? 'overdue ' + durTxt(b.min - lv[0]) : 'due in ' + durTxt(Math.ceil(lv[0] - b.min));
+  $('bkF').style.width = Math.min(100, b.min / max * 100) + '%';
+  const bar = $('bkBar');
+  if (bar.dataset.lv !== lv.join()) {
+    bar.dataset.lv = lv.join();
+    bar.querySelectorAll('.mk').forEach(e => e.remove());
+    lv.forEach((v, i) => bar.insertAdjacentHTML('beforeend', '<div class="mk" style="left:' + (v / max * 100) + '%">' + (i % 3 ? '' : '<span>' + durTxt(v) + '</span>') + '</div>'));
+  }
+  el.title = 'Brisk walk: ' + b.goal + ' steps in ' + Math.round(b.win_s / 60) + ' min, at least every ' + durTxt(lv[0]) + '. It resets the sitting clock too. Reminders at ' + lv.map(durTxt).join(' / ') + ', quiet while the sitting clock is reminding you.';
 }
 // In Light mode after a ride (st.light) it is a capsule instead: the ring drains over the Light window, plus the hours left.
 function rideBtn(lr, li) {
@@ -1497,7 +1544,7 @@ function rideBtn(lr, li) {
   b.style.setProperty('--p', p.toFixed(1));
   b.querySelector('.rleft').textContent = li ? leftH(li.left_s) : '';
   const ago = h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days';
-  b.title = (li ? 'Light mode: ' + li.goal + ' steps in ' + Math.round(settings.move_window_s / 60) + ' min count as moving (normally ' + li.normal + ') for ' + leftH(li.left_s) + ' more, until ' + whenLong(li.until) + '\n' : '') + (lr ? 'Cycling rides · last ride ' + ago + ' ago · ' + (lr.dist_m / 1000).toFixed(1) + ' km · ' + lr.steps.toLocaleString() + ' steps' : 'Cycling rides');
+  b.title = (li ? 'Light mode: ' + li.goal + ' steps count as moving (normally ' + li.normal + ') for ' + leftH(li.left_s) + ' more, until ' + whenLong(li.until) + '\n' : '') + (lr ? 'Cycling rides · last ride ' + ago + ' ago · ' + (lr.dist_m / 1000).toFixed(1) + ' km · ' + lr.steps.toLocaleString() + ' steps' : 'Cycling rides');
 }
 async function refresh() {
   try { const d = await api('/api/state'); render(d); rideBtn(d.status.last_ride, d.status.light); if (PAGE === 'main') { await loadSamples(); drawHealth(await api('/api/health')); } } catch (e) { if (e.message !== 'token') msg('Cannot reach the service: ' + e.message, 'err'); }

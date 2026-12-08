@@ -2,9 +2,12 @@
 """steps: nags you through ntfy when you sit too long. Standard library only.
 
 The phone posts its cumulative step counter to /steps. If fewer than move_steps
-steps happen within move_window_s seconds, the "sitting" timer keeps running.
+steps happen within move_window_s seconds (30 min), the "sitting" timer keeps running.
 Escalation (minutes sitting): level 1 light (ntfy prio 3), 2 mid (4), 3 high (5),
 4 constant (prio 5 every repeat_s seconds) until you walk.
+A second, smaller "brisk" clock wants brisk_steps within brisk_window_s (300 in 5 min) every brisk_every_min (3 h).
+A brisk walk resets both clocks. Its reminders (brisk1-4) come at brisk_every_min plus the gaps between the sitting
+levels, with the same alarms as those levels, and stay quiet while the sitting clock is at a level.
 Snooze (30/5/1 min, the long ones only while you have not sat too long) MUTES reminders and phone
 alarms; the sitting timer keeps counting, and the level reached is sent when the snooze ends.
 
@@ -62,6 +65,7 @@ import hmac
 import re
 import ride as ridelib
 import json
+import math
 import os
 import signal
 import subprocess
@@ -147,6 +151,18 @@ NOTIF_DEFAULTS = {
     "level4": {"title": "MOVE NOW", "msg": "{min} min without moving. Get up!", "prio": 5,
                "repeat_s": int(E("REPEAT_S", "20")),
                "alarm_mode": "timer", "alarm_text": "\U0001F6B6 Time to walk! Sitting {min} min", "alarm_volume": 50, "alarm_repeat_s": 60},
+    # Brisk clock (brisk_steps in brisk_window_s every brisk_every_min): {since} = time since the last brisk walk,
+    # {goal} = steps, {win} = window minutes. Priority and repeat are their own; the phone alarm (mode, volume, gap)
+    # is the one of the sitting level with the same number, with this alarm_text.
+    "brisk1": {"title": "Brisk walk", "msg": "{since} without a brisk walk: {goal} steps in {win} min.", "prio": 3, "repeat_s": 0,
+               "alarm_text": "\U0001F45F Brisk walk, {since} since the last"},
+    "brisk2": {"title": "Brisk walk now", "msg": "{since} without a brisk walk: {goal} steps in {win} min.", "prio": 4, "repeat_s": 300,
+               "alarm_text": "\U0001F45F Brisk walk now, {since}"},
+    "brisk3": {"title": "BRISK WALK NOW", "msg": "{since} without a brisk walk. {goal} steps in {win} min, now.", "prio": 5, "repeat_s": 120,
+               "alarm_text": "\U0001F45F Brisk walk soon: {since}"},
+    "brisk4": {"title": "BRISK WALK NOW", "msg": "{since} without a brisk walk. Walk {goal} steps in {win} min!", "prio": 5, "repeat_s": 60,
+               "alarm_text": "\U0001F45F Brisk walk! {since} since the last"},
+    "brisk_moved": {"title": "Brisk walk done", "msg": "{steps} steps in {win} min. Both clocks reset.", "prio": 4},
     "moved": {"title": "Good", "msg": "Moved enough, timer reset. You can stop walking.", "prio": 4},
     "snoozed": {"title": "Snoozed", "msg": "Snoozed {snooze} min. Reminders are muted, the sitting timer keeps counting ({min} min now).", "prio": 1},
     # After the loud phase of level 4 (loud_limit_min) all sound stops and this quiet one repeats instead.
@@ -171,12 +187,18 @@ NOTIF_DEFAULTS = {
     "silent": {"title": "Main phone silent", "msg": "No step data from the main phone for {gap} min; reminders paused. It is out of the house, off, or Termux stopped.", "prio": 3, "repeat_s": 1800},
 }
 TAGS = {"level1": "walking", "level2": "warning", "level3": "rotating_light", "level4": "rotating_light",
-        "moved": "tada", "snoozed": "zzz", "snooze_end": "alarm_clock", "giveup": "hourglass_flowing_sand", "silent": "warning", "battery": "battery", "street_silent": "warning", "main_flat": "warning", "keeper_deaf": "warning", "watch_link": "warning", "watch_export": "warning"}
+        "moved": "tada", "snoozed": "zzz",
+        "brisk1": "athletic_shoe", "brisk2": "athletic_shoe,warning", "brisk3": "athletic_shoe,rotating_light", "brisk4": "athletic_shoe,rotating_light",
+        "brisk_moved": "tada,athletic_shoe", "snooze_end": "alarm_clock", "giveup": "hourglass_flowing_sand", "silent": "warning", "battery": "battery", "street_silent": "warning", "main_flat": "warning", "keeper_deaf": "warning", "watch_link": "warning", "watch_export": "warning"}
 DEFAULTS = {
     "enabled": True,
     "levels_min": [float(x) for x in E("LEVELS_MIN", "50,60,70,80").split(",")],
     "move_steps": int(E("MOVE_STEPS", "200")),
-    "move_window_s": int(E("MOVE_WINDOW_S", "300")),
+    "move_window_s": int(E("MOVE_WINDOW_S", "1800")),     # 30 min from 2026-12-08 (the 5-min goal became the brisk clock)
+    "brisk_on": True,                                   # the brisk clock: brisk_steps within brisk_window_s ...
+    "brisk_steps": 300,
+    "brisk_window_s": 300,
+    "brisk_every_min": 180,                             # ... at least this often (its first reminder; the others follow the sitting level gaps)
     "stale_min": int(E("STALE_S", "1800")) // 60,
     "quiet_enabled": True,
     "quiet_start": QS,
@@ -213,8 +235,8 @@ DEFAULTS = {
     "ride_ref_hr_pct": 60,                              # ... and this share of the heart-rate reserve count as the reference effort ...
     "ride_spm": 110,                                    # ... worth this many steps a minute (harder or easier scales it)
     "ride_max_spm": 150,                                # no minute of a ride counts more than this
-    "light_steps": 150,                                 # Light mode after a ride: this many steps in move_window_s reset the
-                                                        # sitting timer and start a run (instead of move_steps) ...
+    "light_steps": 150,                                 # Light mode after a ride: the goal of both clocks drops to this
+                                                        # (never raises it) ...
     "light_tiers": [[10000, 48], [6000, 36], [3000, 24], [1000, 12]],   # ... for this many hours after the ride ENDED, by
                                                         # the ride's steps (the first tier it reaches; under the last = none)
     "hr_rest": 60,                                      # resting and maximum heart rate (bpm) for the reserve
@@ -275,6 +297,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "kb_zero_since": 0.0, "kb_last_t": 0.0, "kb_ok_t": 0.0, "keeper_deaf_told": 0.0,   # keeper_blocks: first and last deaf reading, last hearing one
      "batt_told": 0.0, "street_silent_told": 0.0, "watch_link_told": 0.0, "watch_export_told": 0.0, "home_since": time.time(), "main_ip": "",
      "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
+     "brisk_move": time.time(), "brisk_sent": 0, "brisk_repeat": 0.0, "b4_since": 0.0, "b4_repeat": 0, "brisk_quiet": False,   # the brisk clock
      "goal_t": 0.0, "quiet_seen": 0.0, "stale_told": 0.0, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
 # Pause bank (reward.json): minutes earned by walking beyond the goal (runs) and outside (outings), spent as a real pause.
 RW = {"bank": 0.0, "cs": 0.0, "run": None, "last": None, "celebrate_t": 0.0, "log": [], "outings": [], "best": {"day": "", "level": 0}}
@@ -329,7 +352,7 @@ def save_state():
     """Snooze and the time of the last movement, so a restart does not reset the sitting timer."""
     write_json("state.json", {"snooze_until": S["snooze_until"], "snooze_kind": S["snooze_kind"],
                               "snooze_start": S["snooze_start"],
-                              "last_move": S["last_move"], "saved_at": time.time(),
+                              "last_move": S["last_move"], "brisk_move": S["brisk_move"], "saved_at": time.time(),
                               "away": S["away"], "away_start": S["away_start"], "last_home": S["last_home"],
                               "phone_ip": S["phone_ip"], "away_log": S["away_log"], "main_ip": S["main_ip"],
                               "pause_start": S["pause_start"], "pause_until": S["pause_until"], "pause_free": S["pause_free"],
@@ -528,6 +551,9 @@ def load():
         saved["snooze_opts"] = [x for x in saved["snooze_opts"] if x != [1, 0]]
     if saved.get("report_idle_s") == 60:
         saved["report_idle_s"] = DEFAULTS["report_idle_s"]
+    # settings saved before the brisk clock (2026-12-08): the 5-min goal moved to it, the sitting clock wants 30 min
+    if saved and "brisk_steps" not in saved and saved.get("move_window_s") == 300:
+        saved["move_window_s"] = DEFAULTS["move_window_s"]
     ok, _ = validate(saved)
     SET.update(ok)
     S["phone_ip"] = str(d.get("phone_ip") or "")
@@ -554,7 +580,9 @@ def load():
     # service itself was down longer than the phone-silent limit (Pi off for hours): then we know nothing.
     if isinstance(lm, (int, float)) and 0 < t - lm and 0 <= t - saved <= SET["stale_min"] * 60:
         S["last_move"] = lm
-        log("sitting timer restored:", round((t - lm) / 60, 1), "min")
+        bm = d.get("brisk_move")
+        S["brisk_move"] = bm if isinstance(bm, (int, float)) and 0 < t - bm else lm
+        log("sitting timer restored:", round((t - lm) / 60, 1), "min, brisk", round((t - S["brisk_move"]) / 60, 1), "min")
     else:
         log("sitting timer not restored (service was down", round((t - saved) / 60), "min)")
     rp = []
@@ -652,11 +680,14 @@ def validate(d):
             except ValueError:
                 err.append(f"{key} must look like 07:30")
 
-    for key in ("enabled", "quiet_enabled", "phone_alarm", "presence_enabled", "exp_on", "main_lock_idle", "night_off", "step_keeper"):
+    for key in ("enabled", "quiet_enabled", "phone_alarm", "presence_enabled", "exp_on", "main_lock_idle", "night_off", "step_keeper", "brisk_on"):
         if key in d:
             out[key] = bool(d[key])
     num("move_steps", 10, 5000)
     num("light_steps", 10, 5000)
+    num("brisk_steps", 10, 5000)
+    num("brisk_window_s", 60, 3600)
+    num("brisk_every_min", 30, 720)
     if "light_tiers" in d:
         try:
             tr = [[int(a), int(b)] for a, b in d["light_tiers"]]
@@ -786,17 +817,17 @@ def validate(d):
                     if not 1 <= p <= 5:
                         raise ValueError(f"{typ} priority must be 1-5")
                     base[typ]["prio"] = p
+                if "alarm_text" in base[typ] and "alarm_text" in v:
+                    txt = str(v["alarm_text"]).strip()
+                    # emojis allowed; no quotes, backslashes or control characters (the phone script passes it on)
+                    if not (1 <= len(txt) <= 60) or re.search(r'["\\`]|[\x00-\x1f]', txt):
+                        raise ValueError(f"{typ} alarm label must be 1-60 characters without quotes, backslashes or line breaks")
+                    base[typ]["alarm_text"] = txt
                 if "alarm_mode" in base[typ]:
                     if "alarm_mode" in v:
                         if v["alarm_mode"] not in ("off", "timer", "speech"):
                             raise ValueError(f"{typ} alarm type must be off, timer or speech")
                         base[typ]["alarm_mode"] = v["alarm_mode"]
-                    if "alarm_text" in v:
-                        txt = str(v["alarm_text"]).strip()
-                        # emojis allowed; no quotes, backslashes or control characters (the phone script passes it on)
-                        if not (1 <= len(txt) <= 60) or re.search(r'["\\`]|[\x00-\x1f]', txt):
-                            raise ValueError(f"{typ} alarm label must be 1-60 characters without quotes, backslashes or line breaks")
-                        base[typ]["alarm_text"] = txt
                     for k, lo, hi in (("alarm_volume", 10, 100), ("alarm_repeat_s", 10, 3600)):
                         if k in v:
                             x = int(v[k])
@@ -805,7 +836,7 @@ def validate(d):
                             base[typ][k] = x
                 if "repeat_s" in v and "repeat_s" in base[typ]:
                     r = int(v["repeat_s"])
-                    hi = 3600 if typ.startswith("level") else 86400     # device alerts repeat every few hours
+                    hi = 3600 if typ.startswith(("level", "brisk")) else 86400     # device alerts repeat every few hours
                     if not 0 <= r <= hi:
                         raise ValueError(f"{typ} repeat must be 0-{hi} s (0 = once)")
                     base[typ]["repeat_s"] = r
@@ -837,6 +868,42 @@ def sitting_min(t=None):
     t = t or time.time()
     end = S["away_start"] if S["away"] else min(t, S["pause_start"]) if S["pause_start"] else t
     return max(0.0, end - S["last_move"]) / 60
+
+
+def brisk_min(t=None):
+    """Minutes since the last brisk walk; frozen like the sitting timer (away, a bank pause)."""
+    t = t or time.time()
+    end = S["away_start"] if S["away"] else min(t, S["pause_start"]) if S["pause_start"] else t
+    return max(0.0, end - S["brisk_move"]) / 60
+
+
+def brisk_levels():
+    """Minutes of the 4 brisk reminders: brisk_every_min, then the gaps of the sitting levels (180, 190, 200, 210)."""
+    lv = SET["levels_min"]
+    return [SET["brisk_every_min"] + v - lv[0] for v in lv]
+
+
+def brisk_passed(t):
+    return sum(1 for v in brisk_levels() if (t - S["brisk_move"]) / 60 >= v)
+
+
+def dur_txt(m):
+    """45 min, 3 h 05."""
+    m = int(m)
+    return f"{m} min" if m < 60 else f"{m // 60} h {m % 60:02d}"
+
+
+def brisk_note(t):
+    """The line main reminders end with: when the brisk walk is due."""
+    if not SET["brisk_on"]:
+        return ""
+    left = brisk_levels()[0] - brisk_min(t)
+    return f" \U0001F45F Brisk walk due in {dur_txt(math.ceil(left))}." if left > 0 else f" \U0001F45F Brisk walk overdue {dur_txt(-left)}."
+
+
+def is_reminder(typ):
+    """level1-4 and brisk1-4: they get the snooze buttons."""
+    return typ[-1:].isdigit() and typ.startswith(("level", "brisk"))
 
 
 def avail_snoozes(mins):
@@ -885,7 +952,7 @@ def uncached(typ, n):
     at once when it was back (12-05, 3.5 h out: 13 "MOVE NOW", 2 "Still sitting" and 6 "silent" together). A phone that
     is home gets them at once anyway (the app keeps a connection, instant delivery). "silent" is useful only then: it
     goes to the phone that is silent. Sitting levels sent once (repeat 0) keep the cache."""
-    return typ in ("silent", "giveup") or (typ.startswith("level") and n.get("repeat_s", 0) > 0)
+    return typ in ("silent", "giveup") or (is_reminder(typ) and n.get("repeat_s", 0) > 0)
 
 
 class _Fmt(dict):
@@ -900,24 +967,33 @@ def send(typ, **ctx):
     ctx.setdefault("min", int(mins))
     ctx.setdefault("stale", SET["stale_min"])
     ctx.setdefault("steps", S["steps"] or 0)
+    t = time.time()
+    if typ.startswith("brisk"):
+        ctx.setdefault("since", dur_txt(brisk_min(t)))
+        ctx.setdefault("goal", brisk_goal(t))
+        ctx.setdefault("win", -(-SET["brisk_window_s"] // 60))
     try:
         msg, title = n["msg"].format_map(_Fmt(ctx)), n["title"].format_map(_Fmt(ctx))
     except (ValueError, IndexError, AttributeError):
         msg, title = n["msg"], n["title"]
-    notify(msg, n["prio"], title, TAGS.get(typ, "walking"), mins if typ.startswith("level") else None,
+    if typ.startswith("level"):
+        msg += brisk_note(t)
+    notify(msg, n["prio"], title, TAGS.get(typ, "walking"), mins if is_reminder(typ) else None,
            "-phone" if typ in PHONE_TYPES else "",
            PHONE_ICONS.get(typ, "steps-phone") if typ in PHONE_TYPES else "steps-good" if typ in ICON_GOOD else "steps-remind",
            cache=not uncached(typ, n))
 
 
-def alarm_label(lvl):
-    """The timer label / spoken phrase of this level with {min} and {time} filled in. Emojis are dropped for speech."""
-    cfg = SET["notif"][f"level{lvl}"]
-    ctx = _Fmt(min=int(sitting_min()), time=time.strftime("%H:%M"))
+def alarm_label(code):
+    """The timer label / spoken phrase of this alarm (code: n = sitting level n, 10 + n = brisk level n) with {min},
+    {since} and {time} filled in. Emojis are dropped for speech."""
+    cfg = SET["notif"][f"level{code % 10}"]
+    text = SET["notif"][f"brisk{code % 10}"]["alarm_text"] if code > 10 else cfg["alarm_text"]
+    ctx = _Fmt(min=int(sitting_min()), since=dur_txt(brisk_min()), time=time.strftime("%H:%M"))
     try:
-        txt = cfg["alarm_text"].format_map(ctx)
+        txt = text.format_map(ctx)
     except (ValueError, IndexError, AttributeError):
-        txt = cfg["alarm_text"]
+        txt = text
     if cfg["alarm_mode"] == "speech":
         txt = re.sub(r"[^\w .,!?'\-:]", "", txt).strip() or "Time to walk"
     return txt
@@ -928,13 +1004,23 @@ def alarm_levels():
     return [i for i in range(1, 5) if SET["notif"][f"level{i}"]["alarm_mode"] != "off"]
 
 
+def alarm_cur():
+    """The reminder whose phone alarm may sound: n = sitting level n, else 10 + n = brisk level n (the sitting clock
+    wins), 0 = none. A brisk level uses the alarm settings of the sitting level with the same number."""
+    if S["level_sent"] >= 1:
+        return S["level_sent"]
+    if SET["brisk_on"] and S["brisk_sent"] >= 1 and not S["brisk_quiet"]:
+        return 10 + S["brisk_sent"]
+    return 0
+
+
 def alarm_active(t):
     """True while the current level has a phone alarm and nothing pauses it."""
     snoozed = S["snooze_until"] and t < S["snooze_until"]
-    lvl = S["level_sent"]
-    return bool(SET["phone_alarm"] and SET["enabled"] and lvl >= 1 and not snoozed and not S["away"] and not S["pause_start"] and not in_quiet(t)
-                and not (lvl == 4 and S["quiet_phase"])
-                and SET["notif"][f"level{lvl}"]["alarm_mode"] != "off")
+    code = alarm_cur()
+    return bool(SET["phone_alarm"] and SET["enabled"] and code >= 1 and not snoozed and not S["away"] and not S["pause_start"] and not in_quiet(t)
+                and not (code == 4 and S["quiet_phase"])
+                and SET["notif"][f"level{code % 10}"]["alarm_mode"] != "off")
 
 
 def alarm_due(now):
@@ -945,13 +1031,13 @@ def alarm_due(now):
         S["timers_out"] = True
         return test
     if alarm_active(now):
-        lvl = S["level_sent"]
+        lvl = alarm_cur()
         # never sooner than the timer needs to finish ringing (a Clock timer keeps going until it stops by itself)
         # With a Clock app named the phone dismisses the old timers before each new one, so the alarm interval alone
         # decides (you may well have dismissed it yourself). Without one old timers cannot be cleared and keep ringing
         # for the Clock app's own time, so wait that long.
         floor = 0 if SET["alarm_package"] else SET["alarm_ring_s"] + 10
-        base = max(SET["notif"][f"level{lvl}"]["alarm_repeat_s"], floor)
+        base = max(SET["notif"][f"level{lvl % 10}"]["alarm_repeat_s"], floor)
         gap = max(S["l4_alarm_repeat"], base) if lvl == 4 else base
         if floor and S["last_alarm"] and now - S["last_alarm"] < floor:
             return 0                                  # the previous timer may still be ringing, whatever the level
@@ -1002,10 +1088,21 @@ def reset(t, why):
     S["last_move"] = t
     S["level_sent"] = 0
     S["last_repeat"] = 0.0
-    S["last_alarm_level"] = 0
+    if S["last_alarm_level"] < 10:                  # a brisk alarm stays the last one played
+        S["last_alarm_level"] = 0
     S["l4_since"], S["l4_repeat"], S["l4_alarm_repeat"], S["quiet_phase"] = 0.0, 0, 0, False
     save_state()
     log("timer reset:", why)
+
+
+def reset_brisk(t):
+    """A brisk walk ended at t: the brisk clock starts again (the caller resets the sitting clock too)."""
+    if S["brisk_sent"]:
+        want_dismiss()
+    S["brisk_move"] = t
+    S["brisk_sent"], S["brisk_repeat"], S["b4_since"], S["b4_repeat"], S["brisk_quiet"] = 0, 0.0, 0.0, 0, False
+    if S["last_alarm_level"] > 10:
+        S["last_alarm_level"] = 0
 
 
 # ---------- presence ----------
@@ -1045,12 +1142,18 @@ def resume_home(t):
         for k in ("l4_since", "last_repeat", "last_alarm"):
             if S[k]:
                 S[k] += shift
+    if S["brisk_move"] < S["away_start"]:
+        S["brisk_move"] += shift
+        for k in ("b4_since", "brisk_repeat"):
+            if S[k]:
+                S[k] += shift
     RW["outings"] = [o for o in RW["outings"] if o["e"] > t - 2 * 86400][-9:] + [{"s": S["away_start"], "e": t, "done": False}]
     save_reward()
     S["away"], S["away_start"] = False, 0.0
     S["home_since"] = t
     S["level_sent"] = sum(1 for v in SET["levels_min"] if (t - S["last_move"]) / 60 >= v)   # levels already passed while paused do not sound again
-    S["last_alarm_level"] = S["level_sent"]
+    S["brisk_sent"] = max(S["brisk_sent"], brisk_passed(t))
+    S["last_alarm_level"] = alarm_cur()
     save_state()
     log("home again after", round(shift / 60, 1), "min, timer continues at", round((t - S["last_move"]) / 60, 1), "min")
 
@@ -1400,41 +1503,75 @@ def note_data(t):
         reset(t, "step data back after a gap")
 
 
+def find_walk(t, since, win_s, goal, lw):
+    """The newest walk in the merged per-minute series after `since`: goal(minute end, light windows) steps within
+    win_s. Returns (end, steps) or None. The end is the walk's last minute; a walk that ended while away counts from the
+    return home. Minutes of the away period still running are ignored."""
+    w = max(1, -(-win_s // 60))
+    lo = -(-int(since) // 60) * 60                       # first minute that lies fully after `since`
+    cur = [(S["away_start"], t + 120)] if S["away"] else []
+    val = {m: max(r) for m, r in mins.items()
+           if lo <= m <= t and not any(a < m + 60 and m < b for a, b in cur)}
+    for m in sorted((m for m, v in val.items() if v > 0), reverse=True):
+        win = [k for k in range(m - (w - 1) * 60, m + 60, 60) if val.get(k)]
+        total = sum(val[k] for k in win)
+        if total >= goal(m + 59, lw):                   # the goal when the window's last minute ends (Light mode after a ride)
+            end = min(max(win) + 60, t)
+            for a, b in S["away_log"]:
+                if a <= end <= b:                        # the walk ended while away: it counts from the return
+                    end = min(b, t)
+            return end, total
+    return None
+
+
 def scan_walk(t):
-    """Look for a walk in the merged per-minute series: move_steps (light_steps in Light mode) within move_window_s. The timer is reset to the END
-    of that walk, so steps that arrive late (the watch syncs every few minutes, the street phone only at home) still
-    count for when they happened, and a reminder for sitting you had already stopped is never sent. Minutes before the
-    last movement and minutes of the away period still running (the timer is paused then) are ignored. Steps of past
-    away periods count: a walk outside is movement. Since the time out is not sitting either, a walk that ended while
-    away resets the timer to the moment you were back home. Caller holds the lock.
-    Returns True if the timer was reset."""
+    """Look for walks in the merged per-minute series. A brisk walk (brisk_steps within brisk_window_s) resets both
+    clocks; a slower one (move_steps within move_window_s) only the sitting clock. Each clock is reset to the END of the
+    walk, so steps that arrive late (the watch syncs every few minutes, the street phone only at home) still count for
+    when they happened, and a reminder for sitting you had already stopped is never sent. Minutes before the clock's
+    last reset and minutes of the away period still running (the timer is paused then) are ignored. Steps of past away
+    periods count: a walk outside is movement. Caller holds the lock. Returns True if a clock was reset."""
     if not SET["enabled"]:
         return False
     run_eval(t)
     outing_eval(t)
-    w = max(1, -(-SET["move_window_s"] // 60))
-    lo = -(-int(S["last_move"]) // 60) * 60                  # first minute that lies fully after the last movement
-    cur = [(S["away_start"], t + 120)] if S["away"] else []
-    val = {m: max(r) for m, r in mins.items()
-           if lo <= m <= t and not any(a < m + 60 and m < b for a, b in cur)}
     lw = light_windows()
-    for m in sorted((m for m, v in val.items() if v > 0), reverse=True):
-        win = [k for k in range(m - (w - 1) * 60, m + 60, 60) if val.get(k)]
-        total = sum(val[k] for k in win)
-        if total >= move_goal(m + 59, lw):                  # the goal when the window's last minute ends (Light mode after a ride)
-            end = min(max(win) + 60, t)
-            for a, b in S["away_log"]:
-                if a <= end <= b:                            # the walk ended while away: sitting restarts at the return
-                    end = min(b, t)
-            if S["level_sent"] >= 1:
-                send("moved", steps=total)
-            bump(lambda d: d.__setitem__("moves", d["moves"] + 1))
+    hit = False
+    if SET["brisk_on"]:
+        f = find_walk(t, S["brisk_move"], SET["brisk_window_s"], brisk_goal, lw)
+        if f:
+            end, total = f
+            wb = -(-SET["brisk_window_s"] // 60)
+            note = "brisk_moved" if S["brisk_sent"] >= 1 else "moved" if S["level_sent"] >= 1 and end > S["last_move"] else ""
+            bump(lambda d: d.__setitem__("brisk", d.get("brisk", 0) + 1))
             S["goal_t"] = t
-            reset(end, f"{total} steps in {w} min ending {time.strftime('%H:%M', time.localtime(end))}")
-            while len(samples) > 1:
-                samples.popleft()
-            return True
-    return False
+            reset_brisk(end)
+            if end > S["last_move"]:
+                bump(lambda d: d.__setitem__("moves", d["moves"] + 1))
+                reset(end, f"brisk walk: {total} steps in {wb} min ending {time.strftime('%H:%M', time.localtime(end))}")
+            else:
+                save_state()
+                log("brisk clock reset:", total, "steps ending", time.strftime('%H:%M', time.localtime(end)))
+            if note:
+                send(note, steps=total, win=wb)
+            hit = True
+    f = find_walk(t, S["last_move"], SET["move_window_s"], move_goal, lw)
+    if f:
+        end, total = f
+        if S["level_sent"] >= 1:
+            send("moved", steps=total)
+        bump(lambda d: d.__setitem__("moves", d["moves"] + 1))
+        if not SET["brisk_on"]:
+            S["goal_t"] = t
+        # brisk levels passed while the sitting clock was ringing do not sound now (like after a pause), and its repeat
+        # waits a full gap: the walk that reset the sitting clock may be the start of the brisk one
+        S["brisk_sent"], S["brisk_repeat"] = max(S["brisk_sent"], brisk_passed(t)), t
+        reset(end, f"{total} steps in {SET['move_window_s'] // 60} min ending {time.strftime('%H:%M', time.localtime(end))}")
+        hit = True
+    if hit:
+        while len(samples) > 1:
+            samples.popleft()
+    return hit
 
 
 def add_street(rows):
@@ -1608,11 +1745,18 @@ def light_windows():
     return [(r["end"], r["end"] + light_hours(r["steps"]) * 3600, r) for r in rides if light_hours(r["steps"])]
 
 
-def move_goal(t, wins=None):
-    """Steps in move_window_s that count as moving at time t: light_steps inside a ride's Light window (never more than
-    move_steps), else move_steps. Pass light_windows() when calling it for many minutes."""
+def move_goal(t, wins=None, base=None):
+    """Steps in move_window_s that reset the sitting clock at time t: light_steps inside a ride's Light window (never
+    more than move_steps), else move_steps. base: another goal (brisk_goal). Pass light_windows() when calling it for
+    many minutes."""
+    base = SET["move_steps"] if base is None else base
     wins = light_windows() if wins is None else wins
-    return min(SET["move_steps"], SET["light_steps"]) if any(a <= t < b for a, b, _ in wins) else SET["move_steps"]
+    return min(base, SET["light_steps"]) if any(a <= t < b for a, b, _ in wins) else base
+
+
+def brisk_goal(t, wins=None):
+    """Steps in brisk_window_s that reset the brisk clock (and both clocks), lower in Light mode."""
+    return move_goal(t, wins, SET["brisk_steps"])
 
 
 def light_info(t):
@@ -1954,7 +2098,8 @@ def next_report_s(t):
     # home in fast mode for the whole outing (12-06 09:30-10:10: wake-lock all along, about 140 mAh). On the return the
     # plan changes and the held request answers at once.
     if (first and SET["phone_alarm"] and SET["enabled"] and not snoozed and not S["away"] and not in_quiet(t) and not S["quiet_phase"]
-            and (S["level_sent"] >= first - 1 or sitting_min(t) >= SET["levels_min"][first - 1] - 2)):
+            and (S["level_sent"] >= first - 1 or sitting_min(t) >= SET["levels_min"][first - 1] - 2
+                 or (SET["brisk_on"] and (S["brisk_sent"] >= first - 1 or brisk_min(t) >= brisk_levels()[first - 1] - 2)))):
         n = min(n, 20)
     return n
 
@@ -1996,14 +2141,14 @@ def note_best(level, t):
 
 
 def run_eval(t):
-    """Runs: the goal (move_steps in move_window_s, light_steps in Light mode) starts a run, then every reward_step_steps more must come within
+    """Runs: the brisk goal (brisk_steps in brisk_window_s, light_steps in Light mode) starts a run, then every reward_step_steps more must come within
     reward_step_s of the previous target. Each block of steps earns reward_min_per_step minutes for the bank. The merged
     per-minute series is replayed from `cs` (steps before it were already used by an ended run, so no step pays twice),
     which keeps late data (watch syncs, a restart) right. A run only ends once a source reported after its deadline.
     Minutes while away are ignored (outings are paid separately). Caller holds the lock."""
     if not SET["enabled"]:
         return
-    w = max(1, -(-SET["move_window_s"] // 60))
+    w = max(1, -(-SET["brisk_window_s"] // 60))
     step, gap = SET["reward_step_steps"], SET["reward_step_s"]
     lw = light_windows()
     now_m = int(t) // 60 * 60
@@ -2021,7 +2166,7 @@ def run_eval(t):
         v = 0 if away else max(mins.get(m, [0]))
         if run is None:
             recent = [] if away else (recent + [v])[-w:]
-            goal = move_goal(m + 59, lw)                     # lower in Light mode after a ride
+            goal = brisk_goal(m + 59, lw)                    # lower in Light mode after a ride
             if sum(recent) >= goal:
                 run = {"m0": m, "total": sum(recent), "level": 0, "target": goal + step, "deadline": m + 60 + gap, "credited": inherit}
                 inherit = 0
@@ -2134,12 +2279,18 @@ def end_pause(t, refund=True):
         for k in ("l4_since", "last_repeat", "last_alarm"):
             if S[k]:
                 S[k] += shift
+    if S["brisk_move"] < S["pause_start"]:
+        S["brisk_move"] += shift
+        for k in ("b4_since", "brisk_repeat"):
+            if S[k]:
+                S[k] += shift
     if refund and S["pause_until"] > t and not S["pause_free"]:
         RW["bank"] = round(min(SET["bank_cap_min"], RW["bank"] + (S["pause_until"] - t) / 60), 1)
         save_reward()
     S["pause_start"], S["pause_until"], S["pause_free"] = 0.0, 0.0, False
     S["level_sent"] = sum(1 for v in SET["levels_min"] if (t - S["last_move"]) / 60 >= v)
-    S["last_alarm_level"] = S["level_sent"]
+    S["brisk_sent"] = max(S["brisk_sent"], brisk_passed(t))
+    S["last_alarm_level"] = alarm_cur()
     save_state()
 
 
@@ -2306,12 +2457,14 @@ def tick():
             S["quiet_seen"] = t                         # the morning's first data may come late (night_off): see below
             S["last_move"] = t
             S["level_sent"] = 0
+            reset_brisk(t)                              # the brisk clock starts with the day too
             return
         gone = main_away_eval(t)          # silent for main_away_min while the street phone is home: out alone, or off (a dead battery)
         stale = bool(data_age_ref() and t - max(data_age_ref(), S["quiet_seen"]) > SET["stale_min"] * 60)
         if gone or stale:
             S["last_move"] = t
             S["level_sent"] = 0
+            reset_brisk(t)
             if stale and t - S["stale_told"] >= SET["notif"]["silent"]["repeat_s"]:     # the alarm still comes: away and dead look the same       # again every repeat_s (30 min) until data returns
                 S["stale_told"] = t
                 send("silent", gap=round((t - data_age_ref()) / 60))
@@ -2328,7 +2481,7 @@ def tick():
                 lvl = i + 1
                 break
         if not lvl:
-            return
+            return brisk_tick(t)                     # the brisk clock only speaks while the sitting clock is quiet
         cfg = SET["notif"][f"level{lvl}"]
         if lvl > S["level_sent"]:                    # first time this level is reached
             S["level_sent"] = lvl
@@ -2356,6 +2509,41 @@ def tick():
         elif cfg["repeat_s"] and t - S["last_repeat"] >= cfg["repeat_s"]:
             S["last_repeat"] = t
             send(f"level{lvl}", min=int(mins))
+
+
+def brisk_tick(t):
+    """Brisk reminders: the same steps as the sitting levels (send once, repeat, level 4 doubles its gap and goes quiet
+    after loud_limit_min). Caller holds the lock; called only while the sitting clock is under its first level."""
+    if not SET["brisk_on"]:
+        return
+    if sum(max(r) for m, r in mins.items() if t - 120 <= m <= t) >= 2 * SET["walk_spm"]:
+        return                                       # walking right now: maybe the brisk walk, no nagging in the middle of it
+    bm = (t - S["brisk_move"]) / 60
+    lv = brisk_levels()
+    lvl = next((i + 1 for i in range(3, -1, -1) if bm >= lv[i]), 0)
+    if not lvl:
+        return
+    cfg = SET["notif"][f"brisk{lvl}"]
+    if lvl > S["brisk_sent"]:
+        S["brisk_sent"], S["brisk_repeat"] = lvl, t
+        if lvl == 4:
+            S["b4_since"], S["b4_repeat"], S["brisk_quiet"] = t, cfg["repeat_s"], False
+        send(f"brisk{lvl}")
+    elif lvl == 4:
+        limit = SET["loud_limit_min"] * 60
+        if S["brisk_quiet"]:
+            return
+        if limit and S["b4_since"] and t - S["b4_since"] >= limit:
+            S["brisk_quiet"] = True                  # enough noise: silent until the next brisk walk
+            want_dismiss()
+            log("brisk level 4 loud phase over, quiet until a brisk walk")
+        elif S["b4_repeat"] and t - S["brisk_repeat"] >= S["b4_repeat"]:
+            S["brisk_repeat"] = t
+            send("brisk4")
+            S["b4_repeat"] = min(S["b4_repeat"] * 2, max(SET["notif_backoff_max_s"], cfg["repeat_s"]))
+    elif cfg["repeat_s"] and t - S["brisk_repeat"] >= cfg["repeat_s"]:
+        S["brisk_repeat"] = t
+        send(f"brisk{lvl}")
 
 
 def loop():
@@ -2522,12 +2710,15 @@ def sources_today(t):
 
 
 def window_info(t):
-    """Progress towards move_steps inside the rolling window, plus the pace (steps/min), from ALL sources: the merged
-    per-minute series for the window count, and for the pace the larger of the main phone's pace over the last ~90 s
-    (finer, from its counter) and the merged steps of the last 3 minutes (the watch only has whole minutes).
-    Only minutes after the last movement count, like the timer check."""
-    lo = -(-int(S["last_move"]) // 60) * 60
-    done = sum(max(r) for m, r in mins.items() if m >= lo and m + 60 > t - SET["move_window_s"] and m <= t)
+    """Progress towards the brisk goal inside its rolling window (the page's pace coach: win_*), and towards the
+    sitting clock's goal (main_*), plus the pace (steps/min), from ALL sources: the merged per-minute series for the
+    window counts, and for the pace the larger of the main phone's pace over the last ~90 s (finer, from its counter)
+    and the merged steps of the last 3 minutes (the watch only has whole minutes).
+    Only minutes after each clock's last reset count, like the checks."""
+    def count(since, win_s):
+        lo = -(-int(since) // 60) * 60
+        return sum(max(r) for m, r in mins.items() if m >= lo and m + 60 > t - win_s and m <= t)
+    done = count(S["brisk_move"], SET["brisk_window_s"])
     pace = None
     if len(samples) >= 2:
         last_t, last_n = samples[-1]
@@ -2537,7 +2728,8 @@ def window_info(t):
     if t - data_age_ref() <= 150 or walk_active(t):          # a source is reporting fresh data
         recent = sum(max(r) for m, r in mins.items() if m + 60 > t - 180 and m <= t) / 3
         pace = round(max(pace or 0, recent), 1) if (pace is not None or recent or walk_active(t)) else None
-    return {"win_steps": done, "win_goal": move_goal(t), "win_s": SET["move_window_s"], "pace_spm": pace,
+    return {"win_steps": done, "win_goal": brisk_goal(t), "win_s": SET["brisk_window_s"], "pace_spm": pace,
+            "main_steps": count(S["last_move"], SET["move_window_s"]), "main_goal": move_goal(t), "main_s": SET["move_window_s"],
             "goal_age_s": round(t - S["goal_t"]) if S["goal_t"] else None}
 
 
@@ -2585,13 +2777,15 @@ def cur_mode(t):
 def widget_info(t):
     """The main phone's home-screen widget (phone/widget/app), sent with main-loop.sh's replies: mode ("walk" while a
     Walk runs), sitting seconds and whether they still count (the app keeps counting them itself), the reminder levels
-    (its bar fills towards the next one), steps today and in the last 60 min, and when Light mode ends (0 = not on; the
-    app counts its hours down). Not part of the plan's sig."""
+    (its bar fills towards the next one), steps today and in the last 60 min, when Light mode ends (0 = not on; the
+    app counts its hours down), and the brisk clock: seconds since the last brisk walk (-1 = off) and its 4 reminder
+    minutes (its thin bar fills towards the first). Not part of the plan's sig."""
     h1 = sum(max(r) for m, r in mins.items() if m + 60 > t - 3600 and m <= t)
     li = light_info(t)
     return {"w_md": "walk" if walk_active(t) else cur_mode(t), "w_sit": round(sitting_min(t) * 60), "w_lu": int(li["until"]) if li else 0,
             "w_run": 0 if S["away"] or S["pause_start"] else 1, "w_lv": ",".join(f"{v:g}" for v in SET["levels_min"]),
-            "w_td": int(day(t)["steps"]), "w_h1": int(h1)}
+            "w_td": int(day(t)["steps"]), "w_h1": int(h1),
+            "w_bs": round(brisk_min(t) * 60) if SET["brisk_on"] else -1, "w_bv": ",".join(f"{v:g}" for v in brisk_levels())}
 
 
 def state(t):
@@ -2613,6 +2807,8 @@ def state(t):
         "last_step_age_s": None if last_step_t(t) is None else round(t - last_step_t(t)),
         "phone_step_age_s": phone_step_age(t), "watch_tl_s": TL_S,
         "last_ride": last_ride(), "light": light_info(t),
+        "brisk": {"on": SET["brisk_on"], "min": round(brisk_min(t), 1), "level": S["brisk_sent"], "levels": brisk_levels(),
+                  "quiet": S["brisk_quiet"], "goal": brisk_goal(t), "win_s": SET["brisk_window_s"]},
         **dict(zip(("watch_age_s", "watch_last_block", "watch_blocks", "watch_lag_s"), watch_timeline(t))),
         **window_info(t)}
 
@@ -2656,8 +2852,8 @@ class H(BaseHTTPRequestHandler):
             if S["dismiss"]:
                 out["dismiss"], S["dismiss"] = 1, False       # once: the phone dismisses the timers we started
             if due:
-                cfg = SET["notif"][f"level{due}"]
-                out.update(level=due, mode=cfg["alarm_mode"], say=alarm_label(due), vol=cfg["alarm_volume"])
+                cfg = SET["notif"][f"level{due % 10}"]
+                out.update(level=due % 10, mode=cfg["alarm_mode"], say=alarm_label(due), vol=cfg["alarm_volume"])
         return self.reply(200, out)
 
     def body_json(self, limit=4096):
@@ -2953,8 +3149,8 @@ class H(BaseHTTPRequestHandler):
                 alarm = False
                 with lock:
                     send(typ, snooze=5)
-                    if typ.startswith("level") and SET["phone_alarm"] and int(typ[5:]) in alarm_levels():
-                        S["alarm_test"] = int(typ[5:])             # the phone plays this level's alarm too
+                    if is_reminder(typ) and SET["phone_alarm"] and int(typ[5:]) in alarm_levels():
+                        S["alarm_test"] = int(typ[5:]) + (10 if typ.startswith("brisk") else 0)   # the phone plays this level's alarm too
                         S["walk_until"] = time.time() + 60         # fast reports so it plays soon
                         alarm = True
                 return self.reply(200, {"ok": True, "alarm": alarm})
