@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steps Widget Layouts</title>
+<meta name="claude:search" content="A picker for a 5 by 1 Android home-screen widget that shows step-tracker status: how long you have been sitting, steps today and steps in the last hour. Five layouts are shown on a mock phone home screen, in light and dark wallpapers. Tap one to choose it, then copy the choice.">
+<style>
+/* VOICE everyday tool, a quick visual pick
+   IDEA the phone's home screen itself: each layout at true widget proportions over a wallpaper
+   PICTURE one large phone screen with the chosen widget, and each option on its own strip of wallpaper
+   COLOUR steps.lan's own palette: pink #c2185b accent, green ok, orange warn, red bad, white cards
+   TYPE Roboto, as on the phone, tabular figures for the numbers
+   LAYOUT options in a column on the left, the phone sticky on the right; stacks on a phone */
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f4,#151514);--ink:light-dark(#1d1d1b,#ecece8);--mut:light-dark(#6b6b66,#a3a39c);--line:light-dark(#e2e2dc,#33332f);--card:light-dark(#fff,#1f1f1d);--acc:light-dark(#c2185b,#f06292);--pick:light-dark(#fce4ec,#3a1f2a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Roboto,system-ui,-apple-system,'Segoe UI',sans-serif;overflow-x:clip}
+main{max-width:1180px;margin:0 auto;padding:28px max(16px,4vw) 56px;display:grid;gap:22px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.08;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h2{font-size:1.05rem;margin:0}
+p{margin:0;color:var(--mut);max-width:72ch}
+.intro{display:grid;gap:8px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:.92rem;color:var(--mut)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{all:unset;cursor:pointer;padding:0 14px;min-height:40px;display:grid;place-items:center;color:var(--ink);font-size:.9rem}
+.seg button[aria-pressed=true]{background:var(--acc);color:#fff}
+.seg button:focus-visible{outline:3px solid var(--acc);outline-offset:-3px}
+.top{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start}
+.opts{display:grid;gap:12px}
+.opt{all:unset;box-sizing:border-box;cursor:pointer;border:2px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:10px;background:var(--card)}
+.opt:hover{border-color:color-mix(in srgb,var(--acc) 50%,var(--line))}
+.opt:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.opt[aria-pressed=true]{border-color:var(--acc);background:var(--pick)}
+.nm{font-weight:600;font-size:.95rem}
+.nm small{display:block;font-weight:400;color:var(--mut);font-size:.85rem}
+.tag{display:inline-block;font-size:.72rem;font-weight:600;padding:1px 7px;border-radius:99px;background:var(--acc);color:#fff;margin-left:4px;vertical-align:1px}
+.wall{border-radius:12px;padding:14px 10px;container-type:inline-size}
+.wall.day{background:linear-gradient(160deg,#9cc3d9,#e7c6d4)}
+.wall.night{background:linear-gradient(160deg,#1f3b4d,#2c2140)}
+.phone{position:sticky;top:16px;border-radius:32px;border:8px solid #0d0f12;padding:14px 10px 18px;display:grid;gap:18px;grid-template-rows:auto auto 1fr auto;min-height:640px;container-type:inline-size}
+.sb{display:flex;justify-content:space-between;color:#fff;font-size:12px;padding:0 8px;text-shadow:0 1px 2px #0006}
+.clock{color:#fff;font-size:48px;font-weight:300;text-align:center;line-height:1;text-shadow:0 1px 3px #0005}
+.clock small{display:block;font-size:13px;margin-top:6px}
+.dock{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;justify-items:center}
+.dock i{width:46px;height:46px;border-radius:14px;background:#ffffff33;display:block}
+/* widgets: 5 columns x 1 row, about 4.6:1 */
+.w{width:100%;aspect-ratio:4.6/1;border-radius:22px;display:flex;align-items:stretch;overflow:hidden;font-variant-numeric:tabular-nums;color:#1d1d1b;background:#fff;box-shadow:0 2px 8px #0002}
+.w .lab{font-size:clamp(9px,3.1cqi,12px);color:#6b6b66;line-height:1.15;white-space:nowrap}
+.w .num{font-size:clamp(15px,6.4cqi,26px);font-weight:600;line-height:1.05;white-space:nowrap}
+.w .sm{font-size:clamp(9px,2.8cqi,11px);color:#6b6b66;white-space:nowrap}
+.cell{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 3.5cqi;gap:2px}
+.cell+.cell{border-left:1px solid #ecece6}
+.sit{flex:1.35;background:#fff3e0}
+.sit .num{color:#e65100}
+.bar{height:5px;border-radius:3px;background:#0000001a;margin-top:4px;overflow:hidden}
+.bar b{display:block;height:100%;background:#ef6c00;border-radius:3px}
+.asof{position:absolute;right:10px;bottom:6px}
+/* B: absolute times only */
+.wb{background:#ffffffe6;padding:0 4cqi;align-items:center;gap:4cqi}
+.wb .st{display:flex;flex-direction:column;gap:2px;flex:1}
+.wb .dot{width:10px;height:10px;border-radius:50%;background:#ef6c00;flex:none;align-self:center}
+/* C: hour bars */
+.wc{padding:2.5cqi 3.5cqi;gap:3.5cqi;align-items:center}
+.wc .bars{flex:1.6;height:100%;display:flex;align-items:flex-end;gap:2px;position:relative;padding-bottom:13px}
+.wc .bars span{flex:1;background:#f8bbd0;border-radius:2px 2px 0 0}
+.wc .bars span.now{background:#c2185b}
+.wc .bars em{position:absolute;bottom:0;font-style:normal;font-size:clamp(8px,2.6cqi,10px);color:#6b6b66}
+.wc .side{display:flex;flex-direction:column;gap:4px;flex:1}
+/* D: dark translucent pill */
+.wd{background:#14141299;color:#fff;backdrop-filter:blur(6px);box-shadow:none;align-items:center;padding:0 4cqi;gap:3cqi}
+.wd .lab,.wd .sm{color:#ffffffb3}
+.wd .it{display:flex;align-items:center;gap:2.4cqi;flex:1}
+.wd svg{width:clamp(18px,7cqi,28px);height:clamp(18px,7cqi,28px);flex:none}
+/* E: minimal type on the wallpaper */
+.we{background:none;box-shadow:none;color:#fff;align-items:flex-end;justify-content:space-between;padding:0 4cqi 2cqi;overflow:visible;text-shadow:0 1px 3px #0007}
+.we .lab{color:#ffffffd9}
+.we .num{font-size:clamp(22px,9cqi,38px);font-weight:300}
+.we .num.hi{font-weight:500;color:#ffd180}
+.out{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:18px}
+textarea{width:100%;min-height:64px;font:15px/1.4 ui-monospace,Menlo,Consolas,monospace;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);resize:vertical}
+.copy{justify-self:start;font:inherit;font-weight:600;min-height:44px;padding:0 20px;border-radius:10px;border:0;background:var(--acc);color:#fff;cursor:pointer}
+.copy:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+@media(max-width:860px){.top{grid-template-columns:minmax(0,1fr)}.phone{position:static;max-width:380px;justify-self:center;width:100%}}
+@media(prefers-reduced-motion:no-preference){.opt{transition:border-color .15s,background .15s}}
+</style>
+</head>
+<body>
+<main>
+  <div class="intro">
+    <h1>Steps widget, 5×1</h1>
+    <p>Five layouts for one row of five columns. Each shows how long you have been sitting, steps today and steps in the last hour, from the phone’s last upload, so the widget adds no wake-ups of its own. Tap a layout to see it on the phone; A is the suggested one. The numbers are sample data: sitting since 13:24, 6,412 steps today, 214 in the last hour, uploaded at 14:02, first reminder at 45 min.</p>
+    <div class="ctl">Wallpaper <span class="seg" id="wp"><button type="button" aria-pressed="false" data-w="day">Light</button><button type="button" aria-pressed="true" data-w="night">Dark</button></span></div>
+  </div>
+  <div class="top">
+    <div class="opts" id="opts"></div>
+    <div class="phone wall night" id="phone" aria-label="Home screen with the chosen widget">
+      <div class="sb"><span>14:05</span><span>Wi-Fi · 82%</span></div>
+      <div class="clock">14:05<small>Tue, 8 December</small></div>
+      <div id="slot" style="align-self:center"></div>
+      <div class="dock"><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+  </div>
+  <section class="out">
+    <h2>Your choice</h2>
+    <p>Copy this and paste it back to me. Add a note if you want parts of two layouts.</p>
+    <textarea id="summary" readonly aria-label="Chosen layout"></textarea>
+    <button class="copy" id="copy" type="button">Copy choice</button>
+  </section>
+</main>
+<script>
+{
+const D={since:'13:24',sit:41,first:45,today:'6,412',hour:214,asof:'14:02'};
+const HOURS=[0,0,120,860,640,310,980,1240,420,520,1110,214]; // 03:00 to 14:00, sample
+const chair='<svg viewBox="0 0 24 24" fill="none" stroke="#ffd180" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v9h10M7 12v9M17 12v9M7 16h10"/></svg>';
+const stairs='<svg viewBox="0 0 24 24" fill="none" stroke="#f48fb1" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20h5v-5h5v-5h5V5h3"/></svg>';
+const clock='<svg viewBox="0 0 24 24" fill="none" stroke="#ffffffcc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+const pct=Math.min(100,Math.round(D.sit/D.first*100));
+const OPTS=[
+ {l:'Three readouts: sitting block with a bar to the first reminder, today, last hour',
+  h:`<div class="w" style="position:relative"><div class="cell sit"><span class="lab">Sitting</span><span class="num">${D.sit} min</span><div class="bar"><b style="width:${pct}%"></b></div></div><div class="cell"><span class="lab">Today</span><span class="num">${D.today}</span></div><div class="cell"><span class="lab">Last hour</span><span class="num">${D.hour}</span><span class="sm">at ${D.asof}</span></div></div>`},
+ {l:'Times, not counters: “sitting since 13:24”, so nothing has to tick between uploads',
+  h:`<div class="w wb"><span class="dot"></span><div class="st"><span class="lab">Sitting since</span><span class="num">${D.since}</span></div><div class="st"><span class="lab">Today</span><span class="num">${D.today}</span></div><div class="st"><span class="lab">Last hour</span><span class="num">${D.hour}</span></div></div>`},
+ {l:'Hour bars: steps per hour since 03:00, the current hour in pink, totals at the side',
+  h:`<div class="w wc"><div class="bars">${HOURS.map((v,i)=>`<span class="${i===HOURS.length-1?'now':''}" style="height:${Math.max(3,v/12.4)}%"></span>`).join('')}<em style="left:0">03</em><em style="right:0">14</em></div><div class="side"><span class="lab">Today</span><span class="num">${D.today}</span><span class="sm" style="color:#e65100;font-weight:600">Sitting ${D.sit} min</span></div></div>`},
+ {l:'Dark glass pill with icons, like the clock and weather widgets',
+  h:`<div class="w wd"><div class="it">${chair}<div><div class="num" style="color:#ffd180">${D.sit}′</div><div class="lab">sitting</div></div></div><div class="it">${stairs}<div><div class="num">${D.today}</div><div class="lab">today</div></div></div><div class="it">${clock}<div><div class="num">${D.hour}</div><div class="lab">last hour</div></div></div></div>`},
+ {l:'Minimal: large light numbers straight on the wallpaper, no card',
+  h:`<div class="w we"><div><div class="num hi">${D.sit}′</div><div class="lab">sitting</div></div><div><div class="num">${D.today}</div><div class="lab">today</div></div><div><div class="num">${D.hour}</div><div class="lab">last hour · ${D.asof}</div></div></div>`}
+];
+const L='ABCDE';let chosen=0,wp='night';
+const opts=document.getElementById('opts');
+function draw(){
+  opts.innerHTML=OPTS.map((o,i)=>`<button type="button" class="opt" data-i="${i}" aria-pressed="${i===chosen}"><div class="nm">Option ${L[i]}${i===0?'<span class="tag">suggested</span>':''}<small>${o.l}</small></div><div class="wall ${wp}">${o.h}</div></button>`).join('');
+  const ph=document.getElementById('phone');ph.className='phone wall '+wp;
+  document.getElementById('slot').innerHTML=OPTS[chosen].h;
+  document.getElementById('summary').value='Steps widget: option '+L[chosen]+' ('+OPTS[chosen].l+')';
+}
+opts.addEventListener('click',e=>{const b=e.target.closest('.opt');if(!b)return;chosen=+b.dataset.i;draw();});
+document.getElementById('wp').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;wp=b.dataset.w;document.querySelectorAll('#wp button').forEach(x=>x.setAttribute('aria-pressed',x===b));draw();});
+document.getElementById('copy').addEventListener('click',()=>{const t=document.getElementById('summary');try{navigator.clipboard.writeText(t.value).catch(()=>t.select());}catch(e){t.select();}});
+draw();
+}
+</script>
+</body>
+</html>
