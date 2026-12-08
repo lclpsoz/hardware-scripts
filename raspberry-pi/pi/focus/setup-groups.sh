@@ -16,7 +16,7 @@ sql() { docker exec -i pihole pihole-FTL sqlite3 /etc/pihole/gravity.db; }
 
 declare -A RX=(
   [reddit]='(\.|^)(reddit\.com|redd\.it|redditmedia\.com|redditstatic\.com|redditinc\.com)$'
-  [globo]='(\.|^)(globo\.com|globo\.tv|glbimg\.com|globoi\.com|globovideos\.com|contem1g\.com\.br|globo)$'
+  [globo]='(\.|^)(globo\.com|globo\.tv|glbimg\.com|globoi\.com|globovideos\.com|globo)$'
   [uol]='(\.|^)(uol\.com\.br|uol\.com|bol\.com\.br|imguol\.com|imguol\.com\.br)$'
   [bbc]='(\.|^)(bbc\.com|bbc\.co\.uk|bbci\.co\.uk|bbcimg\.co\.uk)$'
 )
