@@ -59,5 +59,18 @@ class Groups(unittest.TestCase):
         self.assertIsNone(st.light_info(30 * H))
 
 
+    def test_late_upload_joins_the_group(self):
+        """A ride uploaded later (40 min after the first, which was already counted) is folded in: groups are rebuilt from
+        every stored ride at each check, so the Light mode of the first ride is recomputed with both, not doubled."""
+        st.rides[:] = [ride(1, 10, 1, 700)]
+        self.assertIsNone(st.light_info(11.5 * H))                         # alone: 700 steps, no Light mode
+        st.rides[:] = sorted(st.rides + [ride(2, 11.67, 1, 700)], key=lambda x: x["start"])   # second starts 40 min after the first ended
+        li = st.light_info(13 * H)
+        self.assertEqual((li["steps"], li["hours"], li["rides"]), (1400, 12, 2))
+        self.assertEqual(len(st.light_windows()), 1)                       # one window, not two
+        self.assertEqual(li["until"], int(12.67 * H) + 12 * H)             # from the later end
+        self.assertEqual(len(st.rides), 2)                                 # still two rides in the list
+
+
 if __name__ == "__main__":
     unittest.main()
