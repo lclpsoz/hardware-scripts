@@ -83,8 +83,8 @@
   <div id="app" class="hidden">
     <div class="split">
       <div class="card list">
-        <label class="btn primary upl">+ Upload ride<input type="file" id="file" accept=".fit,.tcx,.gpx"></label>
-        <div class="hint" id="upMsg">A .fit file is best; .tcx and .gpx work too. Steps go to the minutes you rode.</div>
+        <label class="btn primary upl">+ Upload rides<input type="file" id="file" accept=".fit,.tcx,.gpx" multiple></label>
+        <div class="hint" id="upMsg">A .fit file is best; .tcx and .gpx work too. Pick several files to upload them together; rides close in time count as one for Light mode. Steps go to the minutes you rode.</div>
         <div id="rides"></div>
       </div>
       <div class="card detail" id="detail"><p class="hint">No rides yet. Upload one on the left.</p></div>
@@ -350,17 +350,28 @@ async function load() {
 }
 
 $('file').onchange = async () => {
-  const f = $('file').files[0], out = $('upMsg');
-  if (!f) return;
-  out.className = 'hint'; out.textContent = 'Uploading ' + f.name + '…';
-  try {
-    const r = await fetch('/api/ride', { method: 'POST', cache: 'no-store', headers: { 'X-Token': token, 'Content-Type': 'application/octet-stream' }, body: f });
-    const j = await r.json().catch(() => ({}));
-    if (r.status === 403) { $('app').classList.add('hidden'); $('noTok').classList.remove('hidden'); return; }
-    if (!r.ok) throw new Error((j.error || r.status) + (r.status === 413 ? ' (limit 4 MB)' : ''));
+  const fs = [...$('file').files], out = $('upMsg');
+  if (!fs.length) return;
+  out.className = 'hint';
+  const done = [], bad = [];
+  for (const f of fs) {      // one request per file, in turn: each stays its own ride, and close ones are grouped by the server for Light mode
+    out.textContent = 'Uploading ' + f.name + (fs.length > 1 ? ' (' + (done.length + bad.length + 1) + ' of ' + fs.length + ')' : '') + '…';
+    try {
+      const r = await fetch('/api/ride', { method: 'POST', cache: 'no-store', headers: { 'X-Token': token, 'Content-Type': 'application/octet-stream' }, body: f });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 403) { $('app').classList.add('hidden'); $('noTok').classList.remove('hidden'); return; }
+      if (!r.ok) throw new Error((j.error || r.status) + (r.status === 413 ? ' (limit 4 MB)' : ''));
+      done.push(j); sel = j.id;
+    } catch (e) { bad.push(f.name + ': ' + e.message); }
+  }
+  if (done.length === 1 && !bad.length) {
+    const j = done[0];
     out.textContent = (j.replaced ? 'Replaced: ' : 'Added: ') + j.steps.toLocaleString() + ' steps for ' + km(j.dist_m) + ' km on ' + dayName(j.start) + (j.added < j.steps ? ' (' + j.added.toLocaleString() + ' new; the watch or a phone already counted the rest)' : '') + '.';
-    sel = j.id; await load();
-  } catch (e) { out.className = 'hint err'; out.textContent = 'Not added: ' + e.message; }
+  } else {
+    out.textContent = (done.length ? done.length + ' rides: ' + done.reduce((a, j) => a + j.steps, 0).toLocaleString() + ' steps for ' + km(done.reduce((a, j) => a + j.dist_m, 0)) + ' km. ' : '') + (bad.length ? 'Not added: ' + bad.join('; ') : '');
+    if (bad.length) out.className = 'hint err';
+  }
+  if (done.length) await load();
   $('file').value = '';
 };
 if (!token) $('noTok').classList.remove('hidden');
