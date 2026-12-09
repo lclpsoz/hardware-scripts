@@ -692,9 +692,10 @@
         <label class="f">Resting heart rate (bpm)<input type="number" id="s_hr_rest" min="30" max="100"></label>
         <label class="f">Maximum heart rate (bpm)<input type="number" id="s_hr_max" min="120" max="230"></label>
       </div>
-      <p class="hint" style="margin-top:14px"><b>Light mode after a ride.</b> For some hours after a ride ends, fewer steps in the window reset the sitting timer and start a run. The hours depend on the ride's steps: the first tier it reaches, written as <code>steps:hours</code> from the largest down. Two close rides do not add up: the window that ends later counts.</p>
+      <p class="hint" style="margin-top:14px"><b>Light mode after a ride.</b> For some hours after a ride ends, fewer steps in the window reset the sitting timer and start a run. The hours depend on the ride's steps: the first tier it reaches, written as <code>steps:hours</code> from the largest down. Rides starting within the gap below of the previous one's end count as one: their steps add up and the window runs from the last end. Separate rides do not add up: the window that ends later counts.</p>
       <div class="form">
         <label class="f">Steps that count as moving in Light mode<input type="number" id="s_light_steps" min="10" max="5000"></label>
+        <label class="f">Rides this close count as one (min, 0 = off)<input type="number" id="s_ride_group_gap_min" min="0" max="720"></label>
         <label class="f">Tiers (steps:hours)<input type="text" id="s_light_tiers" maxlength="80" style="width:18em;max-width:100%"></label>
       </div>
       </section>
@@ -806,7 +807,7 @@ function buildForms() {
     f.appendChild(b); row.appendChild(f); box.appendChild(row);
   });
 }
-const RIDE_KEYS = ['ride_ref_kmh', 'ride_ref_hr_pct', 'ride_spm', 'ride_max_spm', 'hr_rest', 'hr_max', 'light_steps'];
+const RIDE_KEYS = ['ride_ref_kmh', 'ride_ref_hr_pct', 'ride_spm', 'ride_max_spm', 'hr_rest', 'hr_max', 'light_steps', 'ride_group_gap_min'];
 function fillForm(s) {
   $('s_enabled').checked = s.enabled;
   s.levels_min.forEach((v, i) => $('l' + i).value = v);
@@ -1509,7 +1510,7 @@ function lightTop(st) {
   const show = !!li && seen !== li.ride;
   $('rideBanner').classList.toggle('hidden', !show);
   if (!show) return;
-  $('rbTitle').textContent = 'Nice ride! Light mode for ' + li.hours + ' h';
+  $('rbTitle').textContent = (li.rides > 1 ? 'Nice rides! ' : 'Nice ride! ') + 'Light mode for ' + li.hours + ' h';
   $('rbText').textContent = (li.dist_m / 1000).toFixed(1) + ' km, +' + li.steps.toLocaleString() + ' steps. Until ' + whenLong(li.until) + ', ' + li.goal +
     ' steps count as moving (normally ' + li.normal + '): in ' + Math.round(st.main_s / 60) + ' min for the sitting clock, in ' + Math.round(st.win_s / 60) + ' min for the brisk walk and runs.';
   $('rbOk').onclick = () => { try { localStorage.setItem('stepsRideBanner', li.ride); } catch (e) {} $('rideBanner').classList.add('hidden'); };

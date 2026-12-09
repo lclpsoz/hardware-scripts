@@ -60,7 +60,7 @@ For some hours after a ride **ends** (the ride's own time, not the upload), fewe
 | 1,000+ | 12 h |
 | under 1,000 | none |
 
-Two close rides do not add up: the window that ends later counts. A Walk works as before and shows as Walk while it runs. The check is per minute, so a ride uploaded late still lowers the goal for the minutes after it ended.
+**Rides close in time count as one.** A ride that starts at most `ride_group_gap_min` (60) minutes after the previous one ended (or overlaps it) joins its group, and a chain of rides is one group. For Light mode the group's steps are added up, the tier is picked from the sum (two rides of 700 steps give 1,400: 12 h) and the window runs from the **last** ride's end. Only this check is combined: the rides page still lists each ride with its own data, steps and Delete, and nothing about the steps in the series changes. Set the gap to 0 (Settings → Cycling) to turn grouping off. Rides further apart do not add up: the window that ends later counts. A Walk works as before and shows as Walk while it runs. The check is per minute, so a ride uploaded late still lowers the goal for the minutes after it ended.
 
 Where it shows:
 
@@ -75,6 +75,7 @@ The options it was chosen from are in `pi/steps/design/light-mode/` (`gen.py` bu
 | --- | --- |
 | `pi/steps/ride.py` | parser (FIT, TCX, GPX; XML read piece by piece to stay within the container's 48 MB), converter, and `details()` for the full-resolution view; stdlib only; `python3 -I ride.py file.fit` prints a summary |
 | `pi/steps/steps.py` | fourth source in `mins` (`[main, street, watch, ride]`), `POST /api/ride`, `GET /api/rides`, `GET /api/ride?id=` (with per-minute speed and heart rate), `POST /api/ride/delete?id=`, `rides.json`, `last_ride` in the state, six settings |
+| `pi/steps/test_ride_groups.py` | tests of the grouping, `python3 -I test_ride_groups.py` |
 | `pi/steps/rides.html` | the rides page, `/rides` |
 | `pi/steps/ui.html` | the bike circle, a "Cycling" bar in today's sources, ride in the chart tooltip |
 | `pi/proxy/nginx.conf` | `/api/ride` on steps.lan accepts 4 MB (the rest of steps.lan stays at 8k) |

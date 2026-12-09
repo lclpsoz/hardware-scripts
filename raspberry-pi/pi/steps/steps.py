@@ -239,6 +239,8 @@ DEFAULTS = {
                                                         # (never raises it) ...
     "light_tiers": [[10000, 48], [6000, 36], [3000, 24], [1000, 12]],   # ... for this many hours after the ride ENDED, by
                                                         # the ride's steps (the first tier it reaches; under the last = none)
+    "ride_group_gap_min": 60,                           # rides starting within this many minutes of the previous one's end count as ONE
+                                                        # activity for Light mode (steps added up, window from the last end); 0 = off
     "hr_rest": 60,                                      # resting and maximum heart rate (bpm) for the reserve
     "hr_max": 185,
     "watch_every_s": 1200,                              # watch loop: sync and upload this often normally (20 min from 2026-12-01)
@@ -685,6 +687,7 @@ def validate(d):
             out[key] = bool(d[key])
     num("move_steps", 10, 5000)
     num("light_steps", 10, 5000)
+    num("ride_group_gap_min", 0, 720)
     num("brisk_steps", 10, 5000)
     num("brisk_window_s", 60, 3600)
     num("brisk_every_min", 30, 720)
@@ -1740,9 +1743,29 @@ def light_hours(steps):
     return next((h for lo, h in SET["light_tiers"] if steps >= lo), 0)
 
 
+def ride_groups():
+    """Rides that follow each other closely, as one activity for Light mode: a ride starting at most ride_group_gap_min
+    minutes after the previous one ended (or overlapping it) joins its group, so a chain of rides is one group. Returns
+    dicts with start, end, steps, dist_m (sums), ride (id of the group's last ride) and n (rides in it). The rides
+    themselves stay separate everywhere else."""
+    gap = SET["ride_group_gap_min"] * 60
+    out = []
+    for r in sorted(rides, key=lambda x: x["start"]):
+        g = out[-1] if out else None
+        if g and gap > 0 and r["start"] - g["end"] <= gap:
+            g["end"] = max(g["end"], r["end"])
+            g["steps"] += r["steps"]
+            g["dist_m"] += r["dist_m"]
+            g["ride"] = r["id"]
+            g["n"] += 1
+        else:
+            out.append({"start": r["start"], "end": r["end"], "steps": r["steps"], "dist_m": r["dist_m"], "ride": r["id"], "n": 1})
+    return out
+
+
 def light_windows():
-    """[start, until, ride] of each ride's Light mode window: from the ride's end, for light_hours of its steps."""
-    return [(r["end"], r["end"] + light_hours(r["steps"]) * 3600, r) for r in rides if light_hours(r["steps"])]
+    """[start, until, group] of each activity's Light mode window: from its end, for light_hours of its combined steps."""
+    return [(g["end"], g["end"] + light_hours(g["steps"]) * 3600, g) for g in ride_groups() if light_hours(g["steps"])]
 
 
 def move_goal(t, wins=None, base=None):
@@ -1760,13 +1783,13 @@ def brisk_goal(t, wins=None):
 
 
 def light_info(t):
-    """The Light mode running at t, or None: the window that ends last wins (windows of close rides do not add up).
+    """The Light mode running at t, or None: the window that ends last wins (windows of separate activities do not add up; close rides are one activity, see ride_groups).
     For the page (capsule, banner, goal tag) and the widget."""
     w = max((x for x in light_windows() if x[0] <= t < x[1]), key=lambda x: x[1], default=None)
     if not w:
         return None
     a, b, r = w
-    return {"ride": r["id"], "start": a, "until": b, "hours": round((b - a) / 3600), "left_s": round(b - t),
+    return {"ride": r["ride"], "rides": r["n"], "start": a, "until": b, "hours": round((b - a) / 3600), "left_s": round(b - t),
             "steps": r["steps"], "dist_m": r["dist_m"], "goal": min(SET["move_steps"], SET["light_steps"]), "normal": SET["move_steps"]}
 
 
