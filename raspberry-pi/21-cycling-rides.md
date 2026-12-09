@@ -6,7 +6,7 @@ The rides page (`steps.lan/rides`, the bike circle in the top right of the steps
 
 - **FIT** is the best format: every record has time, distance, speed and heart rate. Bike computers and apps (iGPSport included) export it. Check the app's export or share menu for "FIT" or "original file".
 - **TCX** works (time, distance, heart rate). **GPX** works too; distance is then computed from the positions, and heart rate is read when the file has it.
-- Up to 4 MB, rides up to 60 days old. Upload from the page, or `curl -H "X-Token: ..." --data-binary @ride.fit http://steps.lan/api/ride`.
+- Up to 4 MB, rides up to 60 days old. Upload from the page (pick several files at once: each is sent in turn and stays its own ride), or `curl -H "X-Token: ..." --data-binary @ride.fit http://steps.lan/api/ride`.
 
 ## How it converts (`pi/steps/ride.py`)
 
@@ -60,7 +60,7 @@ For some hours after a ride **ends** (the ride's own time, not the upload), fewe
 | 1,000+ | 12 h |
 | under 1,000 | none |
 
-**Rides close in time count as one.** A ride that starts at most `ride_group_gap_min` (60) minutes after the previous one ended (or overlaps it) joins its group, and a chain of rides is one group. For Light mode the group's steps are added up, the tier is picked from the sum (two rides of 700 steps give 1,400: 12 h) and the window runs from the **last** ride's end. Only this check is combined: the rides page still lists each ride with its own data, steps and Delete, and nothing about the steps in the series changes. Set the gap to 0 (Settings → Cycling) to turn grouping off. Rides further apart do not add up: the window that ends later counts. A Walk works as before and shows as Walk while it runs. The check is per minute, so a ride uploaded late still lowers the goal for the minutes after it ended.
+**Rides close in time count as one.** A ride that starts at most `ride_group_gap_min` (60) minutes after the previous one ended (or overlaps it) joins its group, and a chain of rides is one group. For Light mode the group's steps are added up, the tier is picked from the sum (two rides of 700 steps give 1,400: 12 h) and the window runs from the **last** ride's end. Only this check is combined: the rides page still lists each ride with its own data, steps and Delete, and nothing about the steps in the series changes. The groups are rebuilt from every stored ride each time, so a ride uploaded later (say 40 minutes after the first) joins the existing group at once: the Light mode, the banner and the walk check use the new sum. Set the gap to 0 (Settings → Cycling) to turn grouping off. Rides further apart do not add up: the window that ends later counts. A Walk works as before and shows as Walk while it runs. The check is per minute, so a ride uploaded late still lowers the goal for the minutes after it ended.
 
 Where it shows:
 
