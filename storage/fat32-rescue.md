@@ -129,6 +129,8 @@ How to tell: if only the written range differs, the write did not land (a contro
 
 What to do then: the files extracted from the first image are the good copies (re-check the ones in the changed area with a strict test, such as `pdftotext`/`pdfinfo` for PDFs and a headless LibreOffice conversion for Office files). The affected range can be rewritten from the repaired image (`write --allow-changed`), but a stick that changes data by itself should not be trusted: hand the files back on other media and say the stick is failing.
 
+Here the rewrite was tried: the rewritten range then read correctly, but about 0.9 MB of the backup FAT, which had been fine and was not written, turned to zeros. On a failing controller each write can disturb another area, so after one rewrite and read-back, stop writing. As long as the primary FAT and the files check out (`fat32-rescue.py extract <readback> --fat 1` then `diff -r` against the recovered copies), a damaged backup FAT does not stop the stick from opening.
+
 ## Lessons
 
 - Unplugging a FAT stick while it is writing can corrupt the two FAT copies differently. Linux and Windows read only FAT 1, so one bad sector there makes the whole stick "unreadable" while every file is still present.
