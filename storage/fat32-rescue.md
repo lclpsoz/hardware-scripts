@@ -4,7 +4,9 @@ A method for a stick (or SD card) that the system detects but refuses to mount, 
 
 Rule throughout: **image first, then work only on copies of the image.** The stick is read once, written at most once at the very end, and only in the metadata area.
 
-Tool: [fat32-rescue.py](fat32-rescue.py) (Python 3, standard library only, reads images and never touches devices).
+Tools:
+- [fat32-rescue.py](fat32-rescue.py): Python 3, standard library only. It reads images and never touches devices.
+- [stick-rescue.sh](stick-rescue.sh): guarded device steps (`image`, `readback`, `write`). Each step prints what it is doing before it starts, and a write only goes ahead when the device still matches the first image over that range.
 
 ## 1. Symptoms and first look (read-only)
 
@@ -109,8 +111,28 @@ udisksctl power-off -b /dev/sdX                          # then replug and open 
 
 Reading the whole stick back with direct I/O (no cache) and matching the repaired image's checksum proves the write landed and that the stick returns what was written.
 
+The same steps with the script (it finds the device by USB ID and size, and lists the differing sectors instead of just saying "mismatch"):
+
+```bash
+sudo bash stick-rescue.sh write --usb VID:PID --sectors N --dir . --from fixed.img --range 0-<last changed sector>
+```
+
+## 6. When the read-back does not match
+
+On this stick the read-back did not match. Comparing it sector by sector (`stick-rescue.sh readback`, or `cmp`) told the story:
+
+- The metadata that was written (sectors 0 to 15377) matched the repaired image exactly, so the write itself worked.
+- About 2.3 MB of file data, in 13 runs between 375 and 392 MB into the stick, differed from **both** images. Nothing had written there. About two thirds of those sectors now read as zeros, and the rest held unrelated data.
+- That area overlapped the only file damage found at the first read. So that region of flash was already failing and kept degrading between two reads an hour apart: a stick that loses data with no writes.
+
+How to tell: if only the written range differs, the write did not land (a controller that ignores writes or has gone read-only). If something you did not write differs from the first image, the flash itself is unstable.
+
+What to do then: the files extracted from the first image are the good copies (re-check the ones in the changed area with a strict test, such as `pdftotext`/`pdfinfo` for PDFs and a headless LibreOffice conversion for Office files). The affected range can be rewritten from the repaired image (`write --allow-changed`), but a stick that changes data by itself should not be trusted: hand the files back on other media and say the stick is failing.
+
 ## Lessons
 
 - Unplugging a FAT stick while it is writing can corrupt the two FAT copies differently. Linux and Windows read only FAT 1, so one bad sector there makes the whole stick "unreadable" while every file is still present.
 - Comparing both FAT copies and checking chain lengths against file sizes says clearly whether a merge is safe. Generic `fsck` repairs guess instead: on this stick, trusting FAT 1 would likely have cut 98 newer files short.
 - Keep the master image read-only and checksummed, and do every experiment on copies.
+- Always read the whole device back after a write and compare it sector by sector. A checksum alone says that something differs; the sector list says what kind of problem it is.
+- Scripts that run for minutes should print each step before starting it. A silent `sha256sum` of an 8 GB image looks like a hang.
