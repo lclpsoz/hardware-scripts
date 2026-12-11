@@ -521,6 +521,13 @@
         <input type="range" id="pzRange" min="1" max="24" value="15" aria-label="Minutes to pause">
         <div class="row" style="justify-content:space-between"><span class="hint" id="pzMax">bank: 24 min</span><span class="row" style="margin:0"><button id="pzCancel">Cancel</button><button class="primary" id="pzGo">Pause 15 min</button></span></div>
       </div>
+      <div class="pausebox hidden" id="reasonBox">
+        <div class="row" style="justify-content:space-between;margin:0"><span class="hint" style="margin:0">Pause with a reason: how long? (up to 60 min; for longer, pause again with a new reason)</span><b id="rzLabel">30 min</b></div>
+        <input type="range" id="rzRange" min="1" max="60" value="30" aria-label="Minutes to pause">
+        <textarea id="rzText" rows="2" style="width:100%;box-sizing:border-box;margin-top:6px" placeholder="Why? At least five words, e.g. packing the bags for the trip"></textarea>
+        <div class="row" style="justify-content:space-between"><span class="hint" id="rzHint">0 / 5 words · also takes 30 min off the sitting clock</span><span class="row" style="margin:0"><button id="rzCancel">Cancel</button><button class="primary" id="rzGo" disabled>Pause 30 min</button></span></div>
+      </div>
+      <details class="hidden" id="reasonLog" style="margin-top:8px"><summary class="hint" style="cursor:pointer">Pauses with a reason</summary><ul id="reasonList" class="hint" style="margin:4px 0 0;padding-left:18px"></ul></details>
     </div>
     <div class="today">
       <div class="tchip" style="--c:var(--accent)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><ellipse cx="9" cy="8" rx="3.2" ry="4.6"/><ellipse cx="9" cy="17.5" rx="2.2" ry="2.3"/><ellipse cx="16" cy="6" rx="3" ry="4.2" opacity=".55"/><ellipse cx="16" cy="14.5" rx="2" ry="2.1" opacity=".55"/></svg></div><div><div class="v" id="tSteps">0</div><div class="n">Steps</div></div></div>
@@ -902,15 +909,38 @@ function renderReward(st) {
   $('heroCard').classList.toggle('froz', !!p.active);
   if (p.active) {
     $('mode').textContent = p.kind === 'day' ? 'paused · rest of the day' : 'paused · ' + mmss(p.left_s);
+    if (p.kind === 'reason') $('mode').title = p.reason;
     $('fill').style.width = (p.total_s ? p.left_s / p.total_s * 100 : 0) + '%'; $('fill').style.background = 'var(--away)';
-    $('next').textContent = 'clock frozen at ' + Math.floor(st.sitting_min) + ' min, no reminders until ' + (p.kind === 'day' ? 'midnight' : 'the pause ends');
+    $('next').textContent = 'clock frozen at ' + Math.floor(st.sitting_min) + ' min, no reminders until ' + (p.kind === 'day' ? 'midnight' : 'the pause ends') + (p.kind === 'reason' ? ' · ' + p.reason : '');
   }
+  if (p.active || st.mode === 'away') RZ.open = false;
+  $('reasonBox').classList.toggle('hidden', !RZ.open);
+  if (RZ.open) rzUpdate();
+  const rs = rw.reasons || [];
+  $('reasonLog').classList.toggle('hidden', !rs.length);
+  $('reasonList').innerHTML = '';
+  rs.forEach(r => { const li = document.createElement('li'); const d = new Date(r.t * 1000);
+    li.textContent = d.toLocaleDateString([], { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · ' + r.min + ' min · ' + r.reason + ' (sitting ' + Math.floor(r.sit_before) + ' → ' + Math.floor(r.sit_after) + ' min)';
+    $('reasonList').appendChild(li); });
   // welcome back: the newest outing credit, shown until you tap OK
   const o = (rw.log || []).find(x => x[1] === 'outing'), seen = (() => { try { return Number(localStorage.getItem('stepsWelcome') || 0); } catch (e) { return 0; } })();
   const show = !!o && o[0] > seen && Date.now() / 1000 - o[0] < 86400;
   $('welcome').classList.toggle('hidden', !show);
   if (show) { $('welTitle').textContent = 'Welcome back! +' + o[2] + ' min of pause'; $('welText').textContent = o[3] + ' (300 steps per hour outside earn nothing; every ' + rw.step + ' more earn ' + rw.min_per_step + ' min).'; $('welOk').onclick = () => { try { localStorage.setItem('stepsWelcome', String(o[0])); } catch (e) {} $('welcome').classList.add('hidden'); }; }
 }
+const RZ = { open: false };
+const rzWords = () => $('rzText').value.trim().split(/\s+/).filter(Boolean).length;
+function rzUpdate() {
+  const v = $('rzRange').value, w = rzWords();
+  $('rzLabel').textContent = v + ' min'; $('rzGo').textContent = 'Pause ' + v + ' min'; $('rzGo').disabled = w < 5;
+  $('rzHint').textContent = Math.min(w, 5) + ' / 5 words · also takes ' + v + ' min off the sitting clock';
+}
+$('rzRange').oninput = rzUpdate; $('rzText').oninput = rzUpdate;
+$('rzCancel').onclick = () => { RZ.open = false; $('reasonBox').classList.add('hidden'); };
+$('rzGo').onclick = async () => {
+  try { await api('/api/pause/reason', { method: 'POST', body: JSON.stringify({ minutes: Number($('rzRange').value), reason: $('rzText').value }) });
+    RZ.open = false; $('rzText').value = ''; refresh(); } catch (e) { msg(e.message, 'err'); }
+};
 function pzUpdate() { const v = $('pzRange').value; $('pzLabel').textContent = v + ' min'; $('pzGo').textContent = 'Pause ' + v + ' min'; }
 $('pzRange').oninput = pzUpdate;
 $('pzCancel').onclick = () => { PZ.open = false; $('pauseBox').classList.add('hidden'); };
@@ -1201,6 +1231,12 @@ function render(d) {
   $('tripBanner').classList.toggle('hidden', !trip);
   if (trip) $('tripText').textContent = 'The home network is not used to decide if you are away, so the sitting timer runs from the steps of the phones and watch you carry. It ends by itself when ' + (pr.name || 'the phone') + ' answers at home' + (pr.trip_auto_off_min ? ' for ' + pr.trip_auto_off_min + ' min' : ' (never, auto-off is 0)') + '.';
   $('tripEnd').onclick = () => setTrip(false);
+  if (trip) $('tripRoute').textContent = 'Reminders go to the ' + (pr.route === 'street' ? 'street phone (it moved last; the main phone stays quiet)' : 'main phone') +
+    (pr.street_up_age_s != null ? ' · street phone last moved ' + fmtAge(pr.street_up_age_s) : ' · no steps from the street phone yet') + '.';
+  $('tripSub').onclick = async () => {
+    try { const j = await api('/api/street/subscribe'); location.href = j.app; setTimeout(() => msg('If the ntfy app did not open, subscribe to the topic shown in the ntfy app by hand: ' + j.topic + ' on server ntfy.lan.', 'ok'), 1500); }
+    catch (e) { msg('Could not get the link: ' + e.message, 'err'); }
+  };
   renderPresence(pr);
   renderPace(st);
   followTick(st);
@@ -1231,12 +1267,7 @@ function render(d) {
       if (!isAway) {
         head('Pause: freeze the sitting clock');
         item('From the bank · ' + bank + ' min…', () => { SNZ.open = false; PZ.open = true; const r = $('pzRange'); r.max = bank; r.value = Math.min(15, bank); render(lastData); }, bank < 1, bank < 1 ? 'Walk beyond the goal to earn pause time.' : 'Choose how many minutes to pause.');
-  if (trip) $('tripRoute').textContent = 'Reminders go to the ' + (pr.route === 'street' ? 'street phone (it moved last; the main phone stays quiet)' : 'main phone') +
-    (pr.street_up_age_s != null ? ' · street phone last moved ' + fmtAge(pr.street_up_age_s) : ' · no steps from the street phone yet') + '.';
-  $('tripSub').onclick = async () => {
-    try { const j = await api('/api/street/subscribe'); location.href = j.app; setTimeout(() => msg('If the ntfy app did not open, subscribe to the topic shown in the ntfy app by hand: ' + j.topic + ' on server ntfy.lan.', 'ok'), 1500); }
-    catch (e) { msg('Could not get the link: ' + e.message, 'err'); }
-  };
+        item('With a reason…', () => { SNZ.open = false; RZ.open = true; render(lastData); }, false, 'Up to 60 min, free, with a reason of at least five words. It also takes those minutes off the sitting clock.');
         if (dp) item(dp.available ? 'For the day' : 'For the day · ' + dp.steps_today.toLocaleString() + ' / ' + dp.steps_needed.toLocaleString() + ' steps',
           async () => { SNZ.open = false; try { await api('/api/pause/day', { method: 'POST' }); refresh(); } catch (e) { msg(e.message, 'err'); } }, !dp.available,
           dp.available ? 'Pauses the sitting clock and all reminders until midnight. Free; End pause undoes it.' : 'Available once you reach ' + dp.steps_needed.toLocaleString() + ' steps today.');
