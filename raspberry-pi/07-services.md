@@ -60,7 +60,7 @@ docker exec pihole pihole-FTL --config dns.hosts '[]'  # remove the names
 
 ## Fixed address for the laptop (needed for jellyfin.lan)
 
-`jellyfin.lan` is a Pi-hole record pointing at the laptop, so the laptop must always have the same address. If your router cannot reserve addresses (check its DHCP pages), set a static one on the laptop, outside the router's DHCP pool so it never collides with a lease.
+`jellyfin.lan` is a Pi-hole record pointing at the laptop, so the laptop must always have the same address. The ZTE router cannot reserve addresses (no reservation page), so the laptop has a static one (`<laptop address>`, set on the laptop itself), outside the router's DHCP pool so it never collides with a lease.
 
 1. Pick an address outside the pool, on the same subnet.
 2. On the laptop, per connection profile (find names with `nmcli con show`): `nmcli con mod "<profile>" ipv4.method manual ipv4.addresses <ADDRESS>/24 ipv4.gateway <ROUTER> ipv4.dns <PI> && nmcli con up "<profile>"`. Do it for the Wi-Fi and the Ethernet profile.
