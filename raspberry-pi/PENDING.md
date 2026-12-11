@@ -6,7 +6,7 @@ What is still open on the Pi and the laptop-side services, in priority order. Up
 
 | Item | What to do |
 | --- | --- |
-| **Run the root script (apt limit + faster power.lan)** | `sudo bash ~/apply-apt-limit-and-uvweb.sh` on the Pi. Then tell me and I verify it. |
+| ~~Run the root script (apt limit + faster power.lan)~~ | **Already applied on 2026-11-21** (checked 2026-12-11: apt drop-ins in place, CPU quota 30%, power.lan answers in 6 ms). Do not run it again: the staged `~/root-changes/uv-web.py` is older than the installed one. To lift the apt limit later: `sudo bash ~/apply-apt-limit-and-uvweb.sh --undo` (only removes the apt drop-ins). |
 | **Steps review fixes: phone install, then check (2026-12-06)** | Fixes 1-7 of the review are on the Pi since 16:27 ([20](20-main-phone-step-counter.md#review-of-6-dec-evening), [CHANGES](CHANGES.md)). Run the install line on the main phone once (fixes 2, 3 and the phone half of 4). Then check: battery readings carry `kb` (blocks per 10 min while the phone sleeps: sets how safe the 30-min deaf restart is); the first keeper night (`step keeper stopped` at 22:00 after a last upload); change rows in `reports.jsonl` during a walk; and test `main_away` (main phone out 20+ min in the day, street phone home). |
 | **Check the Gadgetbridge watchdog** | Its connect step is in (2026-12-01) and, from 2026-12-06, a failed connect sends "Watch not syncing" ([12](12-sedentary-reminders.md#watch-gadgetbridge)). Check `ssh pi 'docker logs steps \| grep -E "watchdog\|watch link"'` and the red gaps in the watch strip of the Connections block on steps.lan. |
 | NetAlertX "new device" alert | Enabled but not yet seen working: it fires when the next unknown device joins. Tell me if it doesn't. |
