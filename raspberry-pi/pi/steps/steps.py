@@ -291,7 +291,7 @@ lock = threading.Lock()
 S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze_kind": "", "last_sample": 0.0, "walk_until": 0.0, "stats_flush": 0.0, "alarm_test": 0, "last_alarm": 0.0, "last_alarm_level": 0,
      "l4_since": 0.0, "l4_repeat": 0, "l4_alarm_repeat": 0, "quiet_phase": False,
      "timers_out": False, "dismiss": False,
-     "street": {"last_t": 0.0, "last_n": None, "uploaded_at": 0.0, "battery": None, "plugged": None},
+     "street": {"last_t": 0.0, "last_n": None, "uploaded_at": 0.0, "battery": None, "plugged": None, "up_t": 0.0},
      "watch": {"through": 0, "uploaded_at": 0.0, "final": 0},     # newest watch minute received, and when we last heard from the watch loop
      "walk": {"start": 0.0, "last_step": 0.0},        # Walk button: fast mode runs while steps keep coming
      "pause_start": 0.0, "pause_until": 0.0, "pause_free": False,           # pause bank spent: the sitting clock is frozen between these
@@ -624,7 +624,7 @@ def load():
         S["last_ping"] = pings[-1]
     sj = read_json("street.json")
     if isinstance(sj, dict) and isinstance(sj.get("last_n"), int):
-        S["street"].update({k: sj[k] for k in ("last_t", "last_n", "uploaded_at", "battery", "plugged") if k in sj})
+        S["street"].update({k: sj[k] for k in ("last_t", "last_n", "uploaded_at", "battery", "plugged", "up_t") if k in sj})
     # Rows with the extra fields (temperature, mA, state...) have 4 to 9 items. Before 2026-11-30 only 3-item rows were
     # loaded, so after a restart the page lost the extra fields until the file was rewritten.
     for name, dq, keep_h in (("battery.jsonl", battery_log, KEEP_BATT_H), ("battery_main.jsonl", battery_main, KEEP_BATT_MAIN_H)):
@@ -946,6 +946,7 @@ def notify(msg, prio=3, title="Move!", tags="walking", mins=None, topic_suffix="
         h["Cache"] = "no"
     if mins is not None:
         h["Actions"] = action_buttons(mins)
+NTFY_PUBLIC_HOST = E("NTFY_PUBLIC_HOST", "ntfy.lan")       # how the phones reach ntfy (for the street phone's subscribe link)
     try:
         req = urllib.request.Request(f"{NTFY_URL}/{TOPIC}{topic_suffix}", data=msg.encode(), headers=h, method="POST")
         urllib.request.urlopen(req, timeout=5).read()
@@ -975,6 +976,18 @@ def send(typ, **ctx):
     ctx.setdefault("steps", S["steps"] or 0)
     t = time.time()
     if typ.startswith("brisk"):
+def route_street(t=None):
+    """Trip mode only: when the street phone's counter rose more recently than the main phone's, the street phone is
+    the one in your pocket (the main phone was left in the room). Then sitting reminders go to the street phone's
+    ntfy topic (TOPIC-street) instead of the main one, the main phone plays no alarm, and the main phone's
+    "counter flat" alert is not sent. Logs when the choice changes."""
+    want = "street" if SET["trip_mode"] and S["street"].get("up_t", 0.0) > S["main_up"] else "main"
+    if want != S["route"]:
+        S["route"] = want
+        log("reminders now go to the", want, "phone" + (" (it moved last)" if SET["trip_mode"] else " (trip mode off)"))
+    return want == "street"
+
+
         ctx.setdefault("since", dur_txt(brisk_min(t)))
         ctx.setdefault("goal", brisk_goal(t))
         ctx.setdefault("win", -(-SET["brisk_window_s"] // 60))
@@ -985,7 +998,7 @@ def send(typ, **ctx):
     if typ.startswith("level"):
         msg += brisk_note(t)
     notify(msg, n["prio"], title, TAGS.get(typ, "walking"), mins if is_reminder(typ) else None,
-           "-phone" if typ in PHONE_TYPES else "",
+           "-phone" if typ in PHONE_TYPES else "-street" if route_street(t) else "",
            PHONE_ICONS.get(typ, "steps-phone") if typ in PHONE_TYPES else "steps-good" if typ in ICON_GOOD else "steps-remind",
            cache=not uncached(typ, n))
 
@@ -1036,7 +1049,7 @@ def alarm_due(now):
     if test:
         S["timers_out"] = True
         return test
-    if alarm_active(now):
+    if alarm_active(now) and not route_street(now):         # trip, street phone carried: the main phone stays quiet
         lvl = alarm_cur()
         # never sooner than the timer needs to finish ringing (a Clock timer keeps going until it stops by itself)
         # With a Clock app named the phone dismisses the old timers before each new one, so the alarm interval alone
@@ -1615,7 +1628,10 @@ def add_street(rows):
     total, pt, pn = 0, st["last_t"], st["last_n"]
     for ts, n in good:
         if pn is not None:
-            total += spread(1, pt, pn, ts, n, restart_counts=True)
+            c = spread(1, pt, pn, ts, n, restart_counts=True)
+            if c > 0:
+                st["up_t"] = max(st.get("up_t", 0.0), float(ts))      # the street phone moved: see route_street
+            total += c
         pt, pn = ts, n
     if good:
         st["last_t"], st["last_n"] = float(good[-1][0]), good[-1][1]
@@ -2449,8 +2465,8 @@ def main_flat_eval(t):
     phone's readings show its keeper hearing termux-sensor (kb > 0 within the hour, see keeper_blocks): then the counter
     is flat because the phone was not carried. Day hours only. Caller holds the lock."""
     lim = SET["main_flat_h"] * 3600
-    if not lim or not SET["step_keeper"] or not SET["enabled"] or in_quiet(t) or S["main_away"]:
-        return
+    if not lim or not SET["step_keeper"] or not SET["enabled"] or in_quiet(t) or S["main_away"] or route_street(t):
+        return                                          # (trip, street phone carried: the main phone is flat because it was left behind)
     if not S["last_sample"] or t - S["last_sample"] > 1800:     # not sending at all: the "silent" alarm covers that
         return
     ref = max(S["main_up"], S["flat_ref"], S["quiet_seen"], S["started"])
@@ -2615,7 +2631,8 @@ def presence_state(t):
     lp = S["last_ping"]
     recent = [x for x in pings if x[0] >= t - 3600]
     return {"enabled": on, "name": SET["presence_name"], "mac": SET["presence_mac"],
-            "trip": bool(SET["trip_mode"]), "trip_auto_off_min": SET["trip_auto_off_min"],
+            "trip": bool(SET["trip_mode"]), "trip_auto_off_min": SET["trip_auto_off_min"], "route": "street" if route_street(t) else "main",
+            "street_up_age_s": round(t - S["street"]["up_t"]) if S["street"].get("up_t") else None,
             "trip_home_min": round((t - S["trip_home_since"]) / 60, 1) if S["trip_home_since"] else 0,
             "state": "off" if not on else "away" if S["away"] else "home",
             "ip": S["phone_ip"], "away_min": SET["presence_away_min"], "every_s": SET["presence_every_s"],
