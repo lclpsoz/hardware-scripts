@@ -278,6 +278,8 @@ DEFAULTS = {
     "street_silent_min": 120,                           # street phone home (answers pings) but no upload for this long: notify (0 = off)
     "battery_warn_pct": 40,                             # street phone: warn at or below this battery % (when not charging)
     "presence_away_min": 8,                             # no ping reply for this long = away
+    "trip_mode": False,                                 # on a trip the home network is not there: presence is ignored (never away), the timer runs from the steps you carry
+    "trip_auto_off_min": 10,                            # trip mode ends by itself once the presence phone has answered the Pi's pings for this long (0 = never)
     "health_main_late_min": 30, "health_main_bad_min": 50,       # Connections block: orange / red when the main phone's last step sample is this old (20 min uploads)
     "health_watch_late_min": 30, "health_watch_bad_min": 60,     # the watch's newest minute (20 min syncs)
     "health_street_late_min": 30, "health_street_bad_min": 240,  # the street phone's last ping answer or sample
@@ -298,7 +300,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "main_up": 0.0, "flat_ref": 0.0, "flat_n": 0, "keeper_rk": 0,     # main counter last rose; main_flat_eval's window start, count, restart id
      "kb_zero_since": 0.0, "kb_last_t": 0.0, "kb_ok_t": 0.0, "keeper_deaf_told": 0.0,   # keeper_blocks: first and last deaf reading, last hearing one
      "batt_told": 0.0, "street_silent_told": 0.0, "watch_link_told": 0.0, "watch_export_told": 0.0, "home_since": time.time(), "main_ip": "",
-     "away": False, "away_start": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
+     "away": False, "away_start": 0.0, "trip_home_since": 0.0, "last_home": time.time(), "phone_ip": "", "last_ping": None,
      "brisk_move": time.time(), "brisk_sent": 0, "brisk_repeat": 0.0, "b4_since": 0.0, "b4_repeat": 0, "brisk_quiet": False,   # the brisk clock
      "goal_t": 0.0, "quiet_seen": 0.0, "stale_told": 0.0, "level_sent": 0, "last_repeat": 0.0, "steps": None, "started": time.time()}
 # Pause bank (reward.json): minutes earned by walking beyond the goal (runs) and outside (outings), spent as a real pause.
@@ -682,7 +684,7 @@ def validate(d):
             except ValueError:
                 err.append(f"{key} must look like 07:30")
 
-    for key in ("enabled", "quiet_enabled", "phone_alarm", "presence_enabled", "exp_on", "main_lock_idle", "night_off", "step_keeper", "brisk_on"):
+    for key in ("enabled", "quiet_enabled", "phone_alarm", "presence_enabled", "exp_on", "main_lock_idle", "night_off", "step_keeper", "brisk_on", "trip_mode"):
         if key in d:
             out[key] = bool(d[key])
     num("move_steps", 10, 5000)
@@ -757,6 +759,7 @@ def validate(d):
             err.append("exp_variants must be a list of 1-12 of: " + ", ".join(names))
     num("presence_every_s", 10, 300)
     num("presence_away_min", 1, 240)
+    num("trip_auto_off_min", 0, 1440)
     for k in ("main", "watch", "street"):
         num(f"health_{k}_late_min", 1, 1440)
         num(f"health_{k}_bad_min", 1, 2880)
@@ -1109,8 +1112,29 @@ def reset_brisk(t):
 
 
 # ---------- presence ----------
-def presence_on():
+def presence_probe_on():
+    """The Pi pings the presence phone (also during a trip, to notice that you are home again)."""
     return bool(SET["presence_enabled"] and SET["presence_mac"])
+
+
+def presence_on():
+    """Presence pauses the timer. Not on a trip: away from home nobody can ping the phone, so it would count as away for days."""
+    return bool(presence_probe_on() and not SET["trip_mode"])
+
+
+def trip_home_check(t, answered):
+    """Trip mode ends by itself when the presence phone has answered pings for trip_auto_off_min in a row (you are home).
+    Caller holds the lock."""
+    if not SET["trip_mode"] or not answered:
+        S["trip_home_since"] = 0.0
+        return
+    S["trip_home_since"] = S["trip_home_since"] or t
+    lim = SET["trip_auto_off_min"] * 60
+    if lim and t - S["trip_home_since"] >= lim:
+        SET["trip_mode"] = False
+        S["trip_home_since"] = 0.0
+        save_settings()
+        log("trip mode ended by itself:", SET["presence_name"], "answered at home for", SET["trip_auto_off_min"], "min")
 
 
 def mark_home(t, ip=""):
@@ -1221,7 +1245,7 @@ def presence_loop():
         every = 30
         try:
             with lock:
-                on, every = presence_on(), SET["presence_every_s"]
+                on, every = presence_probe_on(), SET["presence_every_s"]
             if on:
                 ip, rtt = probe_phone()
                 t = time.time()
@@ -1236,6 +1260,7 @@ def presence_loop():
                         compact_pings()
                     if rtt is not None:
                         mark_home(t, ip)
+                    trip_home_check(t, rtt is not None)
                 # The main phone answers too (Wi-Fi on, even while its loop sleeps). Only after MAIN_PING_AFTER_S without a
                 # request from it (its held requests come every 45 s or less and mark it seen), and not in quiet hours
                 # (main_away_eval does not look then): every ping wakes it (dumpsys wifi counts ICMP wake-ups).
@@ -2590,6 +2615,8 @@ def presence_state(t):
     lp = S["last_ping"]
     recent = [x for x in pings if x[0] >= t - 3600]
     return {"enabled": on, "name": SET["presence_name"], "mac": SET["presence_mac"],
+            "trip": bool(SET["trip_mode"]), "trip_auto_off_min": SET["trip_auto_off_min"],
+            "trip_home_min": round((t - S["trip_home_since"]) / 60, 1) if S["trip_home_since"] else 0,
             "state": "off" if not on else "away" if S["away"] else "home",
             "ip": S["phone_ip"], "away_min": SET["presence_away_min"], "every_s": SET["presence_every_s"],
             "seen_age_s": round(t - S["last_home"]), "away_since": S["away_start"] if S["away"] else 0,
@@ -2720,7 +2747,7 @@ def health_view(t):
     if on:
         sruns = build(pts, pings[0][0] if pings else None, 3 * ev_ + 60, ev_, "ping answers", None, 0, 3, "no answer: the phone is out of range or off the home Wi-Fi")
     else:
-        sruns = [{"s": int(t0), "e": int(t0 + N * SL), "v": 3, "why": "presence check is off"}]
+        sruns = [{"s": int(t0), "e": int(t0 + N * SL), "v": 3, "why": "trip mode: presence is ignored" if SET["trip_mode"] else "presence check is off"}]
     devs.append({"id": "street", "name": SET["presence_name"], "sub": "last ping answered", "age_s": age,
                  "level": lvl(age, SET["health_street_late_min"], SET["health_street_bad_min"]), "runs": sruns})
     return {"now": int(t), "t0": int(t0), "t1": int(t0 + N * SL), "devices": devs}

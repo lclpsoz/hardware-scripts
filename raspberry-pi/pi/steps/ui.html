@@ -497,6 +497,12 @@
     <div class="banner hidden" id="welcome"><div class="ic">🏠</div><div><b id="welTitle"></b><div class="hint" id="welText" style="margin:2px 0 0"></div></div><button id="welOk">OK</button></div>
     <div class="topgrid">
     <div class="card" id="heroCard">
+      <div id="tripBanner" class="away-banner hidden">
+        <div class="ic">🧳</div>
+        <div><b>Trip mode: presence is ignored</b>
+          <div class="hint" id="tripText" style="margin:2px 0 0"></div></div>
+        <button id="tripEnd" type="button">End trip mode</button>
+      </div>
       <div id="awayBanner" class="away-banner hidden">
         <div class="ic">🚪</div>
         <div><b id="awayTitle">Away from home: timer paused</b>
@@ -625,6 +631,8 @@
       <section class="card setsec" id="sec-phones"><h3>Phones and presence</h3>
       <p class="hint" style="margin-top:14px"><b>Phone at home.</b> The Pi pings the phone (found by its Wi-Fi address, since the IP changes). If it neither answers nor reports for a while, you are away and the sitting timer is paused until it is back. Keep the phone's Wi-Fi on.</p>
       <div class="orow"><label class="check"><input type="checkbox" id="s_presence_enabled"> Pause the timer when the phone is not home</label></div>
+      <div class="orow"><label class="check"><input type="checkbox" id="s_trip_mode"> Trip mode: ignore presence (away from home for days)</label></div>
+      <div class="form" style="margin-top:8px"><label class="f">Trip mode ends by itself after the phone answered at home for (min, 0 = never)<input type="number" id="s_trip_auto_off_min" min="0" max="1440"></label></div>
       <div class="form" style="margin-top:8px">
         <label class="f">Device name<input type="text" id="s_presence_name" maxlength="40" style="width:100%"></label>
         <label class="f">Wi-Fi (MAC) address<input type="text" id="s_presence_mac" maxlength="17" style="width:100%" placeholder="aa:bb:cc:dd:ee:ff"></label>
@@ -814,6 +822,7 @@ function fillForm(s) {
   $('s_move_steps').value = s.move_steps;
   $('s_move_window_min').value = Math.round(s.move_window_s / 60); $('s_stale_min').value = s.stale_min;
   $('s_brisk_on').checked = s.brisk_on; $('s_brisk_steps').value = s.brisk_steps; $('s_brisk_window_min').value = Math.round(s.brisk_window_s / 60); $('s_brisk_every_min').value = s.brisk_every_min;
+  $('s_trip_mode').checked = s.trip_mode; $('s_trip_auto_off_min').value = s.trip_auto_off_min;
   $('s_presence_enabled').checked = s.presence_enabled; $('s_presence_name').value = s.presence_name; $('s_presence_mac').value = s.presence_mac; $('s_presence_ip').value = s.presence_ip;
   $('s_presence_every_s').value = s.presence_every_s; $('s_presence_away_min').value = s.presence_away_min; $('s_battery_warn_pct').value = s.battery_warn_pct; $('s_street_silent_min').value = s.street_silent_min; $('s_main_away_min').value = s.main_away_min; $('s_main_flat_h').value = s.main_flat_h; $('s_main_flat_steps').value = s.main_flat_steps;
   for (const k of ['main', 'watch', 'street']) for (const w of ['late', 'bad']) $('s_health_' + k + '_' + w + '_min').value = s['health_' + k + '_' + w + '_min'];
@@ -854,6 +863,7 @@ function readForm() {
     move_steps: Number($('s_move_steps').value),
     move_window_s: Number($('s_move_window_min').value) * 60, stale_min: Number($('s_stale_min').value),
     brisk_on: $('s_brisk_on').checked, brisk_steps: Number($('s_brisk_steps').value), brisk_window_s: Number($('s_brisk_window_min').value) * 60, brisk_every_min: Number($('s_brisk_every_min').value),
+    trip_mode: $('s_trip_mode').checked, trip_auto_off_min: Number($('s_trip_auto_off_min').value),
     presence_enabled: $('s_presence_enabled').checked, presence_name: $('s_presence_name').value, presence_mac: $('s_presence_mac').value,
     presence_ip: $('s_presence_ip').value, presence_every_s: Number($('s_presence_every_s').value), presence_away_min: Number($('s_presence_away_min').value), battery_warn_pct: Number($('s_battery_warn_pct').value), street_silent_min: Number($('s_street_silent_min').value), main_away_min: Number($('s_main_away_min').value), main_flat_h: Number($('s_main_flat_h').value), main_flat_steps: Number($('s_main_flat_steps').value),
     health_main_late_min: Number($('s_health_main_late_min').value), health_main_bad_min: Number($('s_health_main_bad_min').value), health_watch_late_min: Number($('s_health_watch_late_min').value), health_watch_bad_min: Number($('s_health_watch_bad_min').value), health_street_late_min: Number($('s_health_street_late_min').value), health_street_bad_min: Number($('s_health_street_bad_min').value),
@@ -1186,6 +1196,10 @@ function render(d) {
     $('awayTitle').textContent = 'Away from home: the sitting timer is paused';
     $('awayText').textContent = pr.name + ' has not been seen on the home network for ' + fmtDur(pr.away_for_min) + ' (no ping answer). The timer is frozen at ' + Math.floor(st.sitting_min) + ' min and carries on when the phone is back. No reminders until then.';
   }
+  const trip = !!pr.trip;
+  $('tripBanner').classList.toggle('hidden', !trip);
+  if (trip) $('tripText').textContent = 'The home network is not used to decide if you are away, so the sitting timer runs from the steps of the phones and watch you carry. It ends by itself when ' + (pr.name || 'the phone') + ' answers at home' + (pr.trip_auto_off_min ? ' for ' + pr.trip_auto_off_min + ' min' : ' (never, auto-off is 0)') + '.';
+  $('tripEnd').onclick = () => setTrip(false);
   renderPresence(pr);
   renderPace(st);
   followTick(st);
@@ -1196,6 +1210,7 @@ function render(d) {
   const snz = $('snz'); snz.textContent = '';
   const add = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls; b.onclick = fn; snz.appendChild(b); return b; };
   add(st.walk.active ? 'Walking… ' + st.walk.left_s + ' s' : 'Walk', walk, 'primary');
+  if (!(st.presence || {}).trip) add('Trip mode', () => setTrip(true));
   const rw = st.reward || { bank_min: 0, pause: {} };
   if (rw.pause.active) add('End pause', async () => { await api('/api/pause/end', { method: 'POST' }); refresh(); }, 'primary');
   const dp = rw.day_pause, bank = Math.floor(rw.bank_min), isAway = st.mode === 'away';
@@ -1254,11 +1269,15 @@ function render(d) {
 }
 
 function fmtDur(m) { return m < 90 ? Math.round(m) + ' min' : (m / 60).toFixed(1).replace(/\.0$/, '') + ' h'; }
+async function setTrip(on) {
+  try { await api('/api/settings', { method: 'POST', body: JSON.stringify({ trip_mode: on }) }); refresh(); }
+  catch (e) { msg('Could not change trip mode: ' + e.message, 'err'); }
+}
 function renderPresence(p) {
   $('pName').textContent = p.name || 'phone';
   const st = p.state || 'off';
   $('pDot').className = 'dot ' + st;
-  const pill = $('pPill'); pill.textContent = st === 'home' ? 'home' : st === 'away' ? 'not home' : 'check off'; pill.className = 'pill ' + (st === 'home' ? 'watching' : st === 'away' ? 'away' : 'off');
+  const pill = $('pPill'); pill.textContent = p.trip ? 'trip mode' : st === 'home' ? 'home' : st === 'away' ? 'not home' : 'check off'; pill.className = 'pill ' + (st === 'home' ? 'watching' : st === 'away' ? 'away' : 'off');
   const lp = p.last_ping, bits = [];
   if (p.ip) bits.push(p.ip);
   if (p.mac) bits.push(p.mac);
@@ -1266,7 +1285,7 @@ function renderPresence(p) {
   $('pLine').textContent = bits.join(' · ');
   const sp = p.street || {};
   $('pSteps').textContent = sp.upload_age_s == null ? 'Steps from this phone: none uploaded yet.' : 'Steps from this phone today: ' + (sp.steps_today || 0).toLocaleString() + ' · last upload ' + fmtAge(sp.upload_age_s) + ' (it sends its steps when it is back on the home Wi-Fi).';
-  $('pNote').textContent = !p.enabled ? 'Presence check is off in the settings.' :
+  $('pNote').textContent = p.trip ? 'Trip mode is on: the Pi still pings the phone, but a missing answer does not pause the timer.' : !p.enabled ? 'Presence check is off in the settings.' :
     (p.n_1h ? p.ok_1h + ' of ' + p.n_1h + ' pings answered in the last hour. ' : '') +
     (st === 'away' ? 'Not seen for ' + fmtDur((p.seen_age_s || 0) / 60) + '.' : 'Seen ' + fmtAge(p.seen_age_s) + ' (a ping answer); away after ' + p.away_min + ' min without one.');
 }
