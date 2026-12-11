@@ -3149,7 +3149,7 @@ class H(BaseHTTPRequestHandler):
                     ok = del_ride((q.get("id") or [""])[0])
                 return self.reply(200 if ok else 404, {"ok": ok})
             if u.path == "/api/settings" and self.command == "POST":
-                ok, err = validate(self.body_json())
+                ok, err = validate(self.body_json(65536))   # the full settings form is over 4 KiB (notification texts)
                 if err:
                     return self.reply(400, {"errors": err})
                 with lock:
