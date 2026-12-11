@@ -500,8 +500,9 @@
       <div id="tripBanner" class="away-banner hidden">
         <div class="ic">🧳</div>
         <div><b>Trip mode: presence is ignored</b>
-          <div class="hint" id="tripText" style="margin:2px 0 0"></div></div>
-        <button id="tripEnd" type="button">End trip mode</button>
+          <div class="hint" id="tripText" style="margin:2px 0 0"></div>
+          <div class="hint" id="tripRoute" style="margin:2px 0 0"></div></div>
+        <span class="row" style="margin:0;flex-direction:column;gap:4px"><button id="tripEnd" type="button">End trip mode</button><button id="tripSub" type="button" title="Open this on the street phone: subscribes its ntfy app to the street reminders">Street phone: subscribe</button></span>
       </div>
       <div id="awayBanner" class="away-banner hidden">
         <div class="ic">🚪</div>
@@ -1230,6 +1231,12 @@ function render(d) {
       if (!isAway) {
         head('Pause: freeze the sitting clock');
         item('From the bank · ' + bank + ' min…', () => { SNZ.open = false; PZ.open = true; const r = $('pzRange'); r.max = bank; r.value = Math.min(15, bank); render(lastData); }, bank < 1, bank < 1 ? 'Walk beyond the goal to earn pause time.' : 'Choose how many minutes to pause.');
+  if (trip) $('tripRoute').textContent = 'Reminders go to the ' + (pr.route === 'street' ? 'street phone (it moved last; the main phone stays quiet)' : 'main phone') +
+    (pr.street_up_age_s != null ? ' · street phone last moved ' + fmtAge(pr.street_up_age_s) : ' · no steps from the street phone yet') + '.';
+  $('tripSub').onclick = async () => {
+    try { const j = await api('/api/street/subscribe'); location.href = j.app; setTimeout(() => msg('If the ntfy app did not open, subscribe to the topic shown in the ntfy app by hand: ' + j.topic + ' on server ntfy.lan.', 'ok'), 1500); }
+    catch (e) { msg('Could not get the link: ' + e.message, 'err'); }
+  };
         if (dp) item(dp.available ? 'For the day' : 'For the day · ' + dp.steps_today.toLocaleString() + ' / ' + dp.steps_needed.toLocaleString() + ' steps',
           async () => { SNZ.open = false; try { await api('/api/pause/day', { method: 'POST' }); refresh(); } catch (e) { msg(e.message, 'err'); } }, !dp.available,
           dp.available ? 'Pauses the sitting clock and all reminders until midnight. Free; End pause undoes it.' : 'Available once you reach ' + dp.steps_needed.toLocaleString() + ' steps today.');
