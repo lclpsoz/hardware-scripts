@@ -37,7 +37,7 @@ What is still open on the Pi and the laptop-side services, in priority order. Up
 | Encrypted DNS | A week of data on net.lan | Compare the weeks before and after 2026-11-20 22:07 ([08](08-internet-quality.md), [09](09-encrypted-dns.md)) |
 | **TV clock (check)** | The TV's next start | 2026-12-02: the Pi's own answer did not work (the TV asks over HTTPS, port 443, and the Pi had only port 80). The local record was removed again, so the real Samsung server answers and only the exact allow in group 12 is needed. Check the TV's time queries stop after the first answer ([18](18-tv-apps-network-error.md#result-2026-12-02-the-tv-asks-over-https-the-local-answer-fails)) |
 | TV clock mock (idea, parked) | The next time the TV breaks, and owner's go-ahead | Test whether the TV accepts a self-signed certificate: nginx on 443 with a self-signed cert for `time.samsungcloudsolution.com` answering the same 16 bytes, DNS record back for the test window, watch the handshake and request path in the proxy logs. If the TV rejects the certificate, drop it (a TV cannot be given a custom CA) |
-| Router DHCP reservations | Owner configuring them | Set the static-IP flag in NetAlertX for the tablet and phones |
+| Router DHCP reservations | The ZTE F689 has no reservation page (checked 2026-12-10); the laptop and the Pi have static addresses set on the devices | Only a label: set the static-IP flag in NetAlertX for the tablet and phones if wanted; leave their addresses on DHCP |
 
 ## 4. Decisions and how-tos
 
