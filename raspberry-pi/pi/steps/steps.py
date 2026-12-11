@@ -48,6 +48,8 @@ Endpoints (token in header X-Token or ?t=):
   GET  /api/samples?hours=1   phone reports (time, counter) of the last 1-24 h, thinned to ~900 points
   GET  /phone.sh              the Termux loop script (no token)
   POST /api/settings          JSON body with any settings, validated
+  POST /api/pause/reason      {"minutes": 1-60, "reason": "at least five words"}: free pause, also takes the minutes off the sitting clock (log in /data/pauses.jsonl)
+  GET  /api/street/subscribe  the street phone's ntfy topic (TOPIC-street) as an app link: trip mode sends reminders there when the street phone moved last
   POST /api/test              {"type": "level2"|"moved"|...} send that notification
   GET  /api/battery?hours=168 street phone (or with &device=main the main phone's) battery rows [time, percent, charging, temp*10, mA, status, flags, ms, state] (kept in
                               /data/battery.jsonl, 60 days; older rows and old-phone rows have only the first three)
@@ -294,7 +296,7 @@ S = {"last_move": time.time(), "snooze_start": 0.0, "snooze_until": 0.0, "snooze
      "street": {"last_t": 0.0, "last_n": None, "uploaded_at": 0.0, "battery": None, "plugged": None, "up_t": 0.0},
      "watch": {"through": 0, "uploaded_at": 0.0, "final": 0},     # newest watch minute received, and when we last heard from the watch loop
      "walk": {"start": 0.0, "last_step": 0.0},        # Walk button: fast mode runs while steps keep coming
-     "pause_start": 0.0, "pause_until": 0.0, "pause_free": False,           # pause bank spent: the sitting clock is frozen between these
+     "pause_start": 0.0, "pause_until": 0.0, "pause_free": False, "pause_reason": "", "route": "main",           # pause bank spent: the sitting clock is frozen between these
      "away_log": [],                                   # [[start, end], ...] of past away periods (a walk in one resets the timer to its end)
      "main_seen": time.time(), "main_away": False, "main_away_since": 0.0,
      "main_up": 0.0, "flat_ref": 0.0, "flat_n": 0, "keeper_rk": 0,     # main counter last rose; main_flat_eval's window start, count, restart id
@@ -313,6 +315,7 @@ rides = []            # uploaded cycling activities (rides.json), newest last: i
 mins_appended = 0
 watch_ups = deque()   # [unix time, newest watch minute] of every watch upload, last 24 h (tells when the watch data was alive)
 reports = deque()     # [unix time, counter value(, 1 if added by hand)] of every phone report, last 24 h
+reason_log = deque(maxlen=200)   # justified pauses, newest last: {"t", "min", "reason", "sit_before", "sit_after"} (pauses.jsonl)
 pings = deque()       # [unix time, 1 if the phone answered else 0, round-trip ms or None, address tried] every presence ping, last 7 days
 battery_log = deque()   # [unix time, percent, 1 if charging(, more)] of every reading from the street phone, last 60 days
 battery_main = deque()  # the same for the main phone (main-loop.sh), last 30 days
@@ -360,6 +363,7 @@ def save_state():
                               "away": S["away"], "away_start": S["away_start"], "last_home": S["last_home"],
                               "phone_ip": S["phone_ip"], "away_log": S["away_log"], "main_ip": S["main_ip"],
                               "pause_start": S["pause_start"], "pause_until": S["pause_until"], "pause_free": S["pause_free"],
+                              "pause_reason": S["pause_reason"],
                               **{k: S[k] for k in TOLD_KEYS}})
 
 
@@ -564,6 +568,7 @@ def load():
     S["main_ip"] = str(d.get("main_ip") or "")
     if float(d.get("pause_until") or 0) > time.time() and float(d.get("pause_start") or 0) > 0:   # a pause running across a restart
         S["pause_start"], S["pause_until"], S["pause_free"] = float(d["pause_start"]), float(d["pause_until"]), bool(d.get("pause_free"))
+        S["pause_reason"] = str(d.get("pause_reason") or "")
     rw = read_json("reward.json")
     if isinstance(rw, dict):
         RW.update({k: rw[k] for k in RW if k in rw})
@@ -622,6 +627,15 @@ def load():
     if pings:
         compact_pings()
         S["last_ping"] = pings[-1]
+    try:
+        with open(os.path.join(DATA, "pauses.jsonl")) as f:
+            for line in f:
+                try:
+                    reason_log.append(json.loads(line))
+                except ValueError:
+                    pass
+    except OSError:
+        pass
     sj = read_json("street.json")
     if isinstance(sj, dict) and isinstance(sj.get("last_n"), int):
         S["street"].update({k: sj[k] for k in ("last_t", "last_n", "uploaded_at", "battery", "plugged", "up_t") if k in sj})
@@ -932,6 +946,7 @@ PHONE_ICONS = {"silent": "steps-main", "main_flat": "steps-main", "keeper_deaf":
 PHONE_TYPES = ("battery", "silent", "street_silent", "main_flat", "keeper_deaf", "watch_link", "watch_export")
 # Icon beside each notification (PNG files served by the proxy, sources in pi/ntfy/icons/).
 ICON_BASE = E("NTFY_ICON_BASE", "http://ntfy.lan/icons").rstrip("/")
+NTFY_PUBLIC_HOST = E("NTFY_PUBLIC_HOST", "ntfy.lan")       # how the phones reach ntfy (for the street phone's subscribe link)
 ICON_GOOD = ("moved", "snoozed", "snooze_end")
 
 
@@ -946,7 +961,6 @@ def notify(msg, prio=3, title="Move!", tags="walking", mins=None, topic_suffix="
         h["Cache"] = "no"
     if mins is not None:
         h["Actions"] = action_buttons(mins)
-NTFY_PUBLIC_HOST = E("NTFY_PUBLIC_HOST", "ntfy.lan")       # how the phones reach ntfy (for the street phone's subscribe link)
     try:
         req = urllib.request.Request(f"{NTFY_URL}/{TOPIC}{topic_suffix}", data=msg.encode(), headers=h, method="POST")
         urllib.request.urlopen(req, timeout=5).read()
@@ -960,6 +974,18 @@ def uncached(typ, n):
     is home gets them at once anyway (the app keeps a connection, instant delivery). "silent" is useful only then: it
     goes to the phone that is silent. Sitting levels sent once (repeat 0) keep the cache."""
     return typ in ("silent", "giveup") or (is_reminder(typ) and n.get("repeat_s", 0) > 0)
+
+
+def route_street(t=None):
+    """Trip mode only: when the street phone's counter rose more recently than the main phone's, the street phone is
+    the one in your pocket (the main phone was left in the room). Then sitting reminders go to the street phone's
+    ntfy topic (TOPIC-street) instead of the main one, the main phone plays no alarm, and the main phone's
+    "counter flat" alert is not sent. Logs when the choice changes."""
+    want = "street" if SET["trip_mode"] and S["street"].get("up_t", 0.0) > S["main_up"] else "main"
+    if want != S["route"]:
+        S["route"] = want
+        log("reminders now go to the", want, "phone" + (" (it moved last)" if SET["trip_mode"] else " (trip mode off)"))
+    return want == "street"
 
 
 class _Fmt(dict):
@@ -976,18 +1002,6 @@ def send(typ, **ctx):
     ctx.setdefault("steps", S["steps"] or 0)
     t = time.time()
     if typ.startswith("brisk"):
-def route_street(t=None):
-    """Trip mode only: when the street phone's counter rose more recently than the main phone's, the street phone is
-    the one in your pocket (the main phone was left in the room). Then sitting reminders go to the street phone's
-    ntfy topic (TOPIC-street) instead of the main one, the main phone plays no alarm, and the main phone's
-    "counter flat" alert is not sent. Logs when the choice changes."""
-    want = "street" if SET["trip_mode"] and S["street"].get("up_t", 0.0) > S["main_up"] else "main"
-    if want != S["route"]:
-        S["route"] = want
-        log("reminders now go to the", want, "phone" + (" (it moved last)" if SET["trip_mode"] else " (trip mode off)"))
-    return want == "street"
-
-
         ctx.setdefault("since", dur_txt(brisk_min(t)))
         ctx.setdefault("goal", brisk_goal(t))
         ctx.setdefault("win", -(-SET["brisk_window_s"] // 60))
@@ -2331,6 +2345,36 @@ def begin_day_pause(t):
     log("pause for the day until", time.strftime("%H:%M", time.localtime(S["pause_until"])), "- steps today", day(t)["steps"])
 
 
+REASON_MIN_WORDS, REASON_MAX_MIN = 5, 60
+
+
+def begin_reason_pause(m, reason, t):
+    """A pause of m minutes (1 to REASON_MAX_MIN) with a written reason, free, as often as needed (each one needs a new
+    reason). It also takes m minutes off the sitting and brisk clocks at the start (not below 0), so a long pause
+    does not end straight back at a loud level. Caller holds the lock."""
+    want_dismiss()
+    if S["snooze_until"]:
+        end_snooze(t)
+    if S["pause_start"]:
+        end_pause(t)
+    before = sitting_min(t)
+    S["last_move"] = min(t - 1, S["last_move"] + m * 60)     # 1 s before now, so end_pause still shifts it by the pause
+    S["brisk_move"] = min(t - 1, S["brisk_move"] + m * 60)
+    S["level_sent"] = sum(1 for v in SET["levels_min"] if (t - S["last_move"]) / 60 >= v)
+    S["pause_start"], S["pause_until"], S["pause_free"], S["pause_reason"] = t, t + m * 60, True, reason
+    rec = {"t": int(t), "min": m, "reason": reason, "sit_before": round(before, 1), "sit_after": round(sitting_min(t), 1)}
+    reason_log.append(rec)
+    try:
+        with open(os.path.join(DATA, "pauses.jsonl"), "a") as f:
+            f.write(json.dumps(rec) + "\n")
+    except OSError as e:
+        log("pause reason not saved:", e)
+    RW["log"] = (RW["log"] + [[int(t), "reason", 0, reason[:80]]])[-30:]
+    save_reward()
+    save_state()
+    log("pause with a reason:", m, "min, sitting", rec["sit_before"], "->", rec["sit_after"], "min |", reason)
+
+
 def end_pause(t, refund=True):
     """The pause is over (or ended by hand): the sitting clock carries on from where it froze, minutes not used go back
     to the bank. Caller holds the lock."""
@@ -2351,7 +2395,7 @@ def end_pause(t, refund=True):
     if refund and S["pause_until"] > t and not S["pause_free"]:
         RW["bank"] = round(min(SET["bank_cap_min"], RW["bank"] + (S["pause_until"] - t) / 60), 1)
         save_reward()
-    S["pause_start"], S["pause_until"], S["pause_free"] = 0.0, 0.0, False
+    S["pause_start"], S["pause_until"], S["pause_free"], S["pause_reason"] = 0.0, 0.0, False, ""
     S["level_sent"] = sum(1 for v in SET["levels_min"] if (t - S["last_move"]) / 60 >= v)
     S["brisk_sent"] = max(S["brisk_sent"], brisk_passed(t))
     S["last_alarm_level"] = alarm_cur()
@@ -2364,7 +2408,9 @@ def reward_state(t):
            "min_per_step": SET["reward_min_per_step"], "log": R["log"][-8:][::-1], "best_level": best_level(t),
            "run": None, "last": R["last"], "celebrate_age_s": round(t - R["celebrate_t"]) if R["celebrate_t"] else None,
            "day_pause": {"steps_needed": SET["day_pause_steps"], "steps_today": day(t)["steps"], "available": day(t)["steps"] >= SET["day_pause_steps"]},
-           "pause": {"active": bool(S["pause_start"]), "kind": "day" if S["pause_free"] else "bank", "left_s": max(0, round(S["pause_until"] - t)) if S["pause_start"] else 0,
+           "reasons": list(reason_log)[-10:][::-1], "reason_max_min": REASON_MAX_MIN, "reason_min_words": REASON_MIN_WORDS,
+           "pause": {"active": bool(S["pause_start"]), "kind": "reason" if S["pause_reason"] else "day" if S["pause_free"] else "bank",
+                     "reason": S["pause_reason"], "left_s": max(0, round(S["pause_until"] - t)) if S["pause_start"] else 0,
                      "total_s": round(S["pause_until"] - S["pause_start"]) if S["pause_start"] else 0}}
     if run:
         out["run"] = {"level": run["level"], "total": run["total"], "target": run["target"], "seg": run["total"] - (run["target"] - SET["reward_step_steps"]),
@@ -3080,6 +3126,26 @@ class H(BaseHTTPRequestHandler):
                         return self.reply(400, {"error": f"needs {SET['day_pause_steps']} steps today, you have {day(now)['steps']}"})
                     begin_day_pause(now)
                 return self.reply(200, {"ok": True})
+            if u.path == "/api/street/subscribe":
+                if not TOPIC:
+                    return self.reply(404, {"error": "no ntfy topic set"})
+                host = NTFY_PUBLIC_HOST
+                return self.reply(200, {"topic": TOPIC + "-street", "app": f"ntfy://{host}/{TOPIC}-street?secure=false",
+                                        "web": f"http://{host}/{TOPIC}-street"})
+            if u.path == "/api/pause/reason" and self.command == "POST":
+                b = self.body_json()
+                m, reason = int(b["minutes"]), " ".join(str(b.get("reason", "")).split())[:300]
+                if not 1 <= m <= REASON_MAX_MIN:
+                    return self.reply(400, {"error": f"a pause with a reason is 1 to {REASON_MAX_MIN} min; for longer, pause again with a new reason when it ends"})
+                if len(reason.split()) < REASON_MIN_WORDS:
+                    return self.reply(400, {"error": f"write the reason in at least {REASON_MIN_WORDS} words"})
+                with lock:
+                    now = time.time()
+                    if S["away"]:
+                        return self.reply(400, {"error": "the timer is already paused while away"})
+                    begin_reason_pause(m, reason, now)
+                    left = round(sitting_min(now), 1)
+                return self.reply(200, {"ok": True, "sitting_min": left})
             if u.path == "/api/pause/end" and self.command == "POST":
                 with lock:
                     end_pause(time.time())
