@@ -13,12 +13,16 @@
 # network, device or account: only the battery numbers and 0/1/2/3 flags for a fixed list of switches.
 #
 # `bash ~/street-steps.sh exp "label"` / `exp off`: battery experiment mode (see below). `signal on|off`: mobile signal strength.
+# `bash ~/street-steps.sh sync` does one run now (sample + battery + upload) and says what happened on screen and as a toast:
+#   the button for a trip, see street-setup.sh. After a walk it makes the Pi credit the steps at once instead of at the next 15-minute job.
 # `bash ~/street-steps.sh battopt` opens Android's battery exemption list (Doze defers the job otherwise).
 # `bash ~/street-steps.sh probe` and `probe2` send nothing and queue nothing: they print what this phone offers (see below).
 . ~/.steps-env
 Q=~/.steps-queue
 LOG=~/street-steps.log
 log() { echo "$(date +%m-%d\ %H:%M:%S) $*" >> "$LOG"; }
+SYNC=0; [ "$1" = sync ] && SYNC=1
+say() { [ "$SYNC" = 1 ] && { echo "$*"; termux-toast "$*" 2>/dev/null; }; return 0; }     # only a manual sync talks
 
 # Probe: run by hand once. Prints (on screen only, nothing is stored or sent) the battery fields, the switches this
 # script reads, which of them the phone answers, and other settings that may matter for battery (sharing, scanning,
@@ -162,7 +166,7 @@ fi
 LK=~/.street-run.lock
 if ! mkdir "$LK" 2>/dev/null; then
   if [ -n "$(find "$LK" -maxdepth 0 -mmin +3 2>/dev/null)" ]; then rmdir "$LK" 2>/dev/null; mkdir "$LK" 2>/dev/null || exit 0
-  else log "skipped: another run is in progress"; exit 0; fi
+  else log "skipped: another run is in progress"; say "Sync: another run is in progress, try again in a moment"; exit 0; fi
 fi
 trap 'rmdir "$LK" 2>/dev/null' EXIT
 
@@ -172,7 +176,7 @@ TMP=$(mktemp)
 timeout -k 2 20 termux-sensor -s "Step Counter" -n 1 > "$TMP" 2>/dev/null < /dev/null
 n=$(grep -A2 '"values"' "$TMP" | grep -oE '[0-9]+(\.[0-9]+)?' | head -1 | cut -d. -f1)
 rm -f "$TMP"
-[ -n "$n" ] && echo "$(date +%s) $n" >> "$Q" || log "no step counter reading"
+[ -n "$n" ] && echo "$(date +%s) $n" >> "$Q" || { log "no step counter reading"; say "Sync: no step counter reading"; }
 
 # Battery and phone state: read on every run, queued in $BQ as
 #   "time pct plugged temp*10 mA status flags ms x"      ("-" = the phone did not say)
@@ -230,7 +234,7 @@ if [ -n "$pct" ]; then
   echo "$(date +%s) $pct $pl ${tmp:--} ${cur:--} ${stc:--} $flags $ms $x" >> "$BQ"
   tail -n 500 "$BQ" > "$BQ.tmp" && mv "$BQ.tmp" "$BQ"          # about five days at one reading per 15 min
 fi
-[ -s "$Q" ] || exit 0
+[ -s "$Q" ] || { say "Sync: nothing to send"; exit 0; }
 tail -n 700 "$Q" > "$Q.tmp" && mv "$Q.tmp" "$Q"        # keep about a week at one sample per 15 min
 
 cnt=$(wc -l < "$Q")
@@ -251,8 +255,11 @@ if r=$(curl -fsS -m 10 --connect-timeout 4 -X POST -H "X-Token: $TOKEN" -H "Cont
   tail -n +$((cnt + 1)) "$Q" > "$Q.tmp"; mv "$Q.tmp" "$Q"    # sent: drop exactly what was sent
   [ "$bcnt" -gt 0 ] && { tail -n +$((bcnt + 1)) "$BQ" > "$BQ.tmp"; mv "$BQ.tmp" "$BQ"; }
   log "sent $cnt samples, $bcnt battery readings (state read in ${ms:-?} ms): $r"
+  cr=$(echo "$r" | grep -oE '"credited": *[0-9]+' | grep -oE '[0-9]+$'); rs=$(echo "$r" | grep -oE '"reset": *[a-z]+' | grep -oE '[a-z]+$')
+  say "Synced: $cnt samples sent, ${cr:-0} steps credited$([ "$rs" = true ] && echo ', sitting timer reset')"
 else
   log "Pi not reachable, $cnt samples kept"
+  say "Pi not reachable, $cnt samples kept. Is Tailscale on?"
 fi
 # keep the log small
 [ "$(wc -c < "$LOG")" -gt 100000 ] && tail -n 200 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
