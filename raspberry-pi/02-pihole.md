@@ -139,6 +139,8 @@ No rate-limit message has appeared in any log yet, but 953 is 95% of the limit. 
 1. **Now:** raise the limit to 5000 per 60 s. With about 10 devices there is no flood risk to protect against.
 2. **Later:** stop the router from offering itself as an IPv6 DNS server (the ZTE's DHCPv6 and RA DNS settings). Then Pi-hole sees real devices and per-device rules apply to them too. Pointing the router at the Pi's IPv6 address works, but Claro can change the prefix, which would break it. So check what the router allows first.
 
+   **Checked 2026-12-10 (read through the admin pages):** the router has no option to stop this. Rede > IPv6 LAN only shows an empty lease table; Rede > DHCPv6 has the server off and one "delegated DNS type" setting (Auto or Manual) whose effect on the advertisement is unknown and could affect the ISP connection, so it was left alone. The fix has to be on each device: Linux `nmcli con mod <wifi> ipv6.ignore-auto-dns yes`, Mac `networksetup -setdnsservers Wi-Fi <Pi address>`.
+
 ## 5. Upstream latency samples
 
 These are single DNS lookups from inside the Pi-hole container to each resolver, taken on 20 Nov around 19:50. Random uncached names force a full lookup; `google.com` measures the round trip only.
