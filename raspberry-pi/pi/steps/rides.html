@@ -78,7 +78,7 @@
 <body>
 <main>
   <div class="hd"><a href="/">← Steps</a><h1>Cycling rides</h1></div>
-  <div class="card hidden" id="noTok">This page uses the token saved by the steps page. <a href="/">Open the steps page</a> and enter it there first.</div>
+  <div class="card hidden" id="noTok">The Pi asks for a token (<code>STEPS_REQUIRE_TOKEN=1</code>). <a href="/">Open the steps page</a> and enter it there first.</div>
 
   <div id="app" class="hidden">
     <div class="split">
@@ -366,16 +366,15 @@ $('file').onchange = async () => {
   }
   if (done.length === 1 && !bad.length) {
     const j = done[0];
-    out.textContent = (j.replaced ? 'Replaced: ' : 'Added: ') + j.steps.toLocaleString() + ' steps for ' + km(j.dist_m) + ' km on ' + dayName(j.start) + (j.added < j.steps ? ' (' + j.added.toLocaleString() + ' new; the watch or a phone already counted the rest)' : '') + '.';
+    out.textContent = (j.replaced ? 'Replaced: ' : 'Added: ') + j.steps.toLocaleString() + ' steps for ' + km(j.dist_m) + ' km on ' + dayName(j.start) + (j.added < j.steps ? ' (' + j.added.toLocaleString() + ' new; the watch or a phone already counted the rest)' : '') + '.' + (j.bank ? ' +' + Math.round(j.bank) + ' min in the pause bank.' : '');
   } else {
-    out.textContent = (done.length ? done.length + ' rides: ' + done.reduce((a, j) => a + j.steps, 0).toLocaleString() + ' steps for ' + km(done.reduce((a, j) => a + j.dist_m, 0)) + ' km. ' : '') + (bad.length ? 'Not added: ' + bad.join('; ') : '');
+    out.textContent = (done.length ? done.length + ' rides: ' + done.reduce((a, j) => a + j.steps, 0).toLocaleString() + ' steps for ' + km(done.reduce((a, j) => a + j.dist_m, 0)) + ' km. ' + (done.some(j => j.bank) ? '+' + Math.round(done.reduce((a, j) => a + (j.bank || 0), 0)) + ' min in the pause bank. ' : '') : '') + (bad.length ? 'Not added: ' + bad.join('; ') : '');
     if (bad.length) out.className = 'hint err';
   }
   if (done.length) await load();
   $('file').value = '';
 };
-if (!token) $('noTok').classList.remove('hidden');
-else { $('app').classList.remove('hidden'); load().catch(e => { if (e.message !== 'token') $('detail').textContent = 'Cannot reach the service: ' + e.message; }); }
+$('app').classList.remove('hidden'); load().catch(e => { if (e.message !== 'token') $('detail').textContent = 'Cannot reach the service: ' + e.message; });
 </script>
 </body>
 </html>

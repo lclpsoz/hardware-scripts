@@ -487,7 +487,7 @@
 
   <div id="login" class="card hidden">
     <b>Token needed</b>
-    <p class="hint">Paste the <code>STEPS_TOKEN</code> from <code>~/steps/config.env</code> on the Pi. It is kept in this browser only.</p>
+    <p class="hint">The Pi asks for a token again (<code>STEPS_REQUIRE_TOKEN=1</code>). Paste the <code>STEPS_TOKEN</code> from <code>~/steps/config.env</code> on the Pi. It is kept in this browser only.</p>
     <div class="row"><input type="password" id="tok" autocomplete="off" placeholder="token"><button class="primary" id="tokOk">Save</button></div>
   </div>
 
@@ -714,9 +714,14 @@
         <label class="f">Rides this close count as one (min, 0 = off)<input type="number" id="s_ride_group_gap_min" min="0" max="720"></label>
         <label class="f">Tiers (steps:hours)<input type="text" id="s_light_tiers" maxlength="80" style="width:18em;max-width:100%"></label>
       </div>
+      <p class="hint" style="margin-top:14px"><b>Pause minutes for a ride.</b> A ride also puts minutes in the pause bank (the same bank that walks fill), spent with the Pause button: this share of its moving minutes, up to the most per ride, when it is uploaded within the hours below of its end. Sending the same ride again adds nothing.</p>
+      <div class="form">
+        <label class="f">Share of moving minutes (%)<input type="number" id="s_ride_bank_pct" min="0" max="200"></label>
+        <label class="f">Most per ride (min)<input type="number" id="s_ride_bank_max_min" min="0" max="180"></label>
+        <label class="f">Only if uploaded within (h)<input type="number" id="s_ride_bank_fresh_h" min="1" max="168"></label>
+      </div>
       </section>
       <section class="card setsec" id="sec-advanced"><h3>Advanced</h3>
-      <div class="row"><button id="tokClear">Forget token</button><span class="hint" style="margin:0">Removes the token from this browser; the page asks for it again.</span></div>
       <h3 style="margin-top:18px">Debug tools (for testing)</h3>
       <p class="hint">Both act on the real service, so reminders and notifications really fire.</p>
       <div class="row">
@@ -823,7 +828,7 @@ function buildForms() {
     f.appendChild(b); row.appendChild(f); box.appendChild(row);
   });
 }
-const RIDE_KEYS = ['ride_ref_kmh', 'ride_ref_hr_pct', 'ride_spm', 'ride_max_spm', 'hr_rest', 'hr_max', 'light_steps', 'ride_group_gap_min'];
+const RIDE_KEYS = ['ride_ref_kmh', 'ride_ref_hr_pct', 'ride_spm', 'ride_max_spm', 'hr_rest', 'hr_max', 'light_steps', 'ride_group_gap_min', 'ride_bank_pct', 'ride_bank_max_min', 'ride_bank_fresh_h'];
 function fillForm(s) {
   $('s_enabled').checked = s.enabled;
   s.levels_min.forEach((v, i) => $('l' + i).value = v);
@@ -1613,7 +1618,6 @@ function start() {
 }
 
 $('tokOk').onclick = () => { token = $('tok').value.trim(); try { localStorage.setItem('stepsToken', token); } catch (e) {} start(); };
-$('tokClear').onclick = () => { try { localStorage.removeItem('stepsToken'); } catch (e) {} token = ''; showLogin(); };
 $('app').addEventListener('input', e => { if (/^(s_|l\d|n_|o\d)/.test(e.target.id)) formDirty = true; });
 $('save').onclick = async () => {
   try { await api('/api/settings', { method: 'POST', body: JSON.stringify(readForm()) }); formDirty = false; msg('Saved.', 'ok'); refresh(); }
@@ -1721,7 +1725,7 @@ function dkTick(d) {
   }
 }
 async function dkPoll() {                              // background tabs: the page's own timers are throttled, a worker's are not
-  if (!DK.on || !document.hidden || !token) return;
+  if (!DK.on || !document.hidden) return;
   try { dkTick(await api('/api/state')); } catch (e) {}
 }
 function dkWorker(on) {
@@ -1757,7 +1761,7 @@ document.querySelectorAll('[data-dk]').forEach(b => b.onclick = async () => {
 dkUi(); if (DK.on) dkWorker(true);
 
 buildForms();
-if (token) start(); else showLogin();
+start();                                               // no token needed since 2026-12-12; the login card only shows if the Pi answers 403
 </script>
 </body>
 </html>

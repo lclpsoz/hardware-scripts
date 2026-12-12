@@ -19,8 +19,10 @@ Settings (editable in the web page, saved to /data/settings.json) start from the
 environment variables below. Daily stats are kept in /data/stats.json (30 days),
 written every 15 minutes when changed, so the SD card sees very few writes.
 
-Endpoints (token in header X-Token or ?t=):
-  GET  /  or /ui              web page (no token; it asks for the token itself)
+Endpoints. Since 2026-12-12 no token is needed: the service is reachable only from the home network and
+the tailnet (the owner's choice). A token sent in X-Token or ?t= is still accepted and ignored, so the phone
+scripts and the ntfy buttons keep working unchanged. STEPS_REQUIRE_TOKEN=1 turns the check back on.
+  GET  /  or /ui              web page
   GET  /steps?steps=N         phone reports its cumulative step counter; the reply says
                               {"next_s": seconds to wait} (normal or walking interval)
   POST /steps/batch?device=main  the main phone's queue of counter samples {"samples": [[unix time, counter], ...]} (one per
@@ -83,6 +85,7 @@ E = os.environ.get
 NTFY_URL = E("NTFY_URL", "http://127.0.0.1:2586").rstrip("/")
 TOPIC = E("NTFY_TOPIC", "")
 TOKEN = E("STEPS_TOKEN", "")
+REQUIRE_TOKEN = E("STEPS_REQUIRE_TOKEN", "0") == "1"   # off since 2026-12-12: LAN and tailnet only
 PORT = int(E("STEPS_PORT", "8097"))
 PUBLIC = E("STEPS_PUBLIC_URL", "http://192.168.0.250:8097")  # used by the snooze buttons
 DATA = E("DATA_DIR", "/data")
@@ -243,6 +246,9 @@ DEFAULTS = {
                                                         # the ride's steps (the first tier it reaches; under the last = none)
     "ride_group_gap_min": 60,                           # rides starting within this many minutes of the previous one's end count as ONE
                                                         # activity for Light mode (steps added up, window from the last end); 0 = off
+    "ride_bank_pct": 50,                                # a ride puts this % of its moving minutes in the pause bank (50 = 1 min per 2) ...
+    "ride_bank_max_min": 60,                            # ... at most this many per ride (still under bank_cap_min) ...
+    "ride_bank_fresh_h": 24,                            # ... and only when it is uploaded within this many hours of its end (since 2026-12-12)
     "hr_rest": 60,                                      # resting and maximum heart rate (bpm) for the reserve
     "hr_max": 185,
     "watch_every_s": 1200,                              # watch loop: sync and upload this often normally (20 min from 2026-12-01)
@@ -741,6 +747,9 @@ def validate(d):
     num("reward_step_s", 30, 900)
     num("reward_min_per_step", 1, 60)
     num("bank_cap_min", 10, 1440)
+    num("ride_bank_pct", 0, 200)
+    num("ride_bank_max_min", 0, 180)
+    num("ride_bank_fresh_h", 1, 168)
     num("outing_base_per_h", 0, 5000)
     num("outing_min_min", 5, 600)
     num("watch_every_s", 30, 3600)
@@ -1781,10 +1790,31 @@ def add_ride(raw, t):
                 pass
     rides[:] = keep
     write_json("rides.json", rides)
+    r["bank"] = ride_bank(r, old, t)
     scan_walk(t)
     flush_stats()
     log(f"ride {r['id']}:", r["sport"], f"{r['dist_m'] / 1000:.1f} km,", r["steps"], "steps,", r["added"], "added to the merged series" + (" (replaced the earlier upload)" if old else ""))
     return r
+
+
+def ride_bank(r, old, t):
+    """Pause-bank minutes for a ride: ride_bank_pct of its moving minutes, at most ride_bank_max_min, only for a ride
+    uploaded within ride_bank_fresh_h of its end and only the first time (sending the same ride again keeps what it
+    earned and adds nothing). They go in the same bank as runs and outings and are spent with the Pause button.
+    Caller holds the lock. Returns the minutes added."""
+    if old:
+        r["banked"] = old.get("banked", 0)
+        return 0
+    if t - r["end"] > SET["ride_bank_fresh_h"] * 3600:
+        r["banked"] = 0
+        return 0
+    mins = min(r["moving_s"] / 60 * SET["ride_bank_pct"] / 100, SET["ride_bank_max_min"])
+    got = bank_add(mins, "ride", f"{r['dist_m'] / 1000:.1f} km, {round(r['moving_s'] / 60)} min", t) if mins > 0 else 0
+    r["banked"] = got
+    if got:
+        save_reward()
+        write_json("rides.json", rides)
+    return got
 
 
 def last_ride():
@@ -3018,9 +3048,10 @@ class H(BaseHTTPRequestHandler):
                     return self.reply(200, f.read(), "text/plain; charset=utf-8")
             except OSError:
                 return self.reply(404, {"error": "no script"})
-        tok = self.headers.get("X-Token") or (q.get("t") or [""])[0]
-        if not TOKEN or not hmac.compare_digest(tok, TOKEN):
-            return self.reply(403, {"error": "forbidden"})
+        if REQUIRE_TOKEN:
+            tok = self.headers.get("X-Token") or (q.get("t") or [""])[0]
+            if not TOKEN or not hmac.compare_digest(tok, TOKEN):
+                return self.reply(403, {"error": "forbidden"})
         try:
             if u.path == "/steps":
                 return self.phone_reply(add_sample(int(float(q["steps"][0]))))
