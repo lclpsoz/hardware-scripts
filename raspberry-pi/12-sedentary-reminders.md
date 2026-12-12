@@ -34,7 +34,7 @@ All numbers are settings. They start from the optional values in `~/steps/config
 
 Shows the sitting timer with the reminder levels, the mode (watching, snoozed, quiet hours, no phone data), snooze buttons, today's steps, reminders, longest sitting and how many times you got up, steps per hour, the last 14 days, and every setting (levels, step threshold and window, quiet hours, snooze lengths and when they are offered, the text, priority and repeat of every notification with a Test button, on/off).
 
-- The page asks for the `STEPS_TOKEN` once and keeps it in the browser. The settings are saved in `~/steps/data/settings.json` and apply at once.
+- No token is needed since 2026-12-12 (the owner's choice: the port is reachable only from the home network and the tailnet). `STEPS_REQUIRE_TOKEN=1` in `config.env` turns the check back on; the page then asks for the `STEPS_TOKEN` once and keeps it in the browser. The settings are saved in `~/steps/data/settings.json` and apply at once.
 - Stats are kept for a year in `~/steps/data/stats.json` and written at every phone report (and every 15 minutes).
 - **Steps in the window** (under *Steps per hour today*): a bar of the steps counted in the brisk walk's window (300 in 5 min by default, from the settings; the sitting clock's 30-min window was this one until 2026-12-08) with a striped part showing where the current pace (steps per minute over the last ~90 s) takes a full window. Green means the pace is at least 15% above the needed `goal / window` (40 steps/min by default), orange means barely above it, red means too slow; the headline gives the time to finish at this pace. When the goal is hit the card shows a glow and confetti for 30 s (`goal_age_s` in `/api/state`, which also carries `win_steps`, `win_goal`, `win_s` (the brisk window), `main_steps`, `main_goal`, `main_s` (the sitting clock's), `pace_spm`, and a `brisk` block). The pace needed is the steady-state one because the window rolls.
 - **Follow my walking** (Settings, desktop browsers only, on by default, stored per browser in `localStorage`): when the service reports walking, the page scrolls to put *Steps in the window* in the middle of the screen; 10 s after the walking flag ends (it is held 60 s after the last walking report) it scrolls back to the top. It does nothing while the tab is hidden or while you are editing a setting.
@@ -66,7 +66,7 @@ Moving, a snooze, going away or quiet hours close the pop-up and clear the title
 | [pi/steps/steps.py](pi/steps/steps.py) | The service (standard library only) |
 | [pi/steps/ui.html](pi/steps/ui.html) | The web page |
 | [pi/steps/docker-compose.yml](pi/steps/docker-compose.yml) | Container: 48 MB, 0.15 CPU, read-only |
-| `~/steps/config.env` (Pi only) | `NTFY_TOPIC` and `STEPS_TOKEN`, both secret |
+| `~/steps/config.env` (Pi only) | `NTFY_TOPIC` and `STEPS_TOKEN`, both secret (the token is still sent by the phones and the ntfy buttons, but not checked unless `STEPS_REQUIRE_TOKEN=1`) |
 | [pi/steps/main-loop.sh](pi/steps/main-loop.sh) | The main phone's one Termux loop (steps, watch, battery, experiment); served at `/main.sh` |
 | [pi/steps/steps-loop.sh](pi/steps/steps-loop.sh) | The old step loop (until 2026-11-30); served at `/phone.sh` |
 | [pi/steps/watch-loop.sh](pi/steps/watch-loop.sh) | The old watch loop (until 2026-11-30); served at `/watch.sh` |
@@ -74,7 +74,7 @@ Moving, a snooze, going away or quiet hours close the pop-up and clear the title
 
 ## Endpoints
 
-Token in `X-Token` or `?t=`. `/steps?steps=N`, `POST /steps/batch?device=main|street` (JSON `{"samples": [[time, counter], ...]}`), `POST /steps/watch` and `GET /steps/watch` (rows and plan), `GET /steps/plan` (with `?wait=N&sig=S` held until the plan changes), `GET /api/battery?device=main`, `GET /api/exp?days=14`, `POST /walk`, `POST /snooze?min=5` (only lengths offered right now), `/resume`, `/status`, `/api/state`, `POST /api/settings`, `POST /api/test` (JSON `{"type": "level2"}`), `POST /api/debug/steps`, `POST /api/debug/sitting`, `POST /api/debug/dismiss` and `POST /api/debug/alarm` (JSON `{"n": N}` and `{"min": M}`); `/`, `/health`, `/phone.sh`, `/main.sh`, `/street.sh` and `/watch.sh` need no token.
+No token needed since 2026-12-12; one sent in `X-Token` or `?t=` is accepted and ignored (needed again only with `STEPS_REQUIRE_TOKEN=1`). `/steps?steps=N`, `POST /steps/batch?device=main|street` (JSON `{"samples": [[time, counter], ...]}`), `POST /steps/watch` and `GET /steps/watch` (rows and plan), `GET /steps/plan` (with `?wait=N&sig=S` held until the plan changes), `GET /api/battery?device=main`, `GET /api/exp?days=14`, `POST /walk`, `POST /snooze?min=5` (only lengths offered right now), `/resume`, `/status`, `/api/state`, `POST /api/settings`, `POST /api/test` (JSON `{"type": "level2"}`), `POST /api/debug/steps`, `POST /api/debug/sitting`, `POST /api/debug/dismiss` and `POST /api/debug/alarm` (JSON `{"n": N}` and `{"min": M}`); `/`, `/health`, `/phone.sh`, `/main.sh`, `/street.sh` and `/watch.sh` need no token.
 
 ## Phone setup
 
@@ -244,5 +244,5 @@ Whether a notification shows on the lock screen is decided by Android, per ntfy 
 ## Limits
 
 - Only the phone is measured: if you leave it on the desk while walking, you get reminders anyway (press a snooze, or carry it).
-- The port is plain HTTP on the LAN, protected by the token only.
+- The port is plain HTTP on the LAN with no token since 2026-12-12: any device on the home Wi-Fi or the tailnet can read and change it (the owner's choice). `STEPS_REQUIRE_TOKEN=1` in `config.env` brings the token back.
 - Undo: `cd ~/steps && docker compose down`.

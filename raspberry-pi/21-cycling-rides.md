@@ -6,7 +6,13 @@ The rides page (`steps.lan/rides`, the bike circle in the top right of the steps
 
 - **FIT** is the best format: every record has time, distance, speed and heart rate. Bike computers and apps (iGPSport included) export it. Check the app's export or share menu for "FIT" or "original file".
 - **TCX** works (time, distance, heart rate). **GPX** works too; distance is then computed from the positions, and heart rate is read when the file has it.
-- Up to 4 MB, rides up to 60 days old. Upload from the page (pick several files at once: each is sent in turn and stays its own ride), or `curl -H "X-Token: ..." --data-binary @ride.fit http://steps.lan/api/ride`.
+- Up to 4 MB, rides up to 60 days old. Upload from the page (pick several files at once: each is sent in turn and stays its own ride), or `curl --data-binary @ride.fit http://steps.lan/api/ride`.
+
+## Pause minutes for a ride (since 2026-12-12)
+
+A ride also puts minutes in the pause bank, the same bank that runs and outings fill, spent with the Pause button on the steps page (no reason needed). It earns `ride_bank_pct` (50) % of its moving minutes, at most `ride_bank_max_min` (60) per ride, and only when it is uploaded within `ride_bank_fresh_h` (24) hours of its end, so old rides sent later do not fill the bank. Sending the same ride again adds nothing. The bank cap (`bank_cap_min`, 180) still applies. The upload message says how many minutes went in; the bank log shows them as `ride`. Settings → Cycling holds the three numbers. Code: `ride_bank()` in `steps.py`, test `test_ride_bank.py`.
+
+(The owner's choice was 1 minute per 2 ridden, up to 60, within 24 h. An expiry for ride minutes alone was left out: the bank has no expiry for any minute, and one rule for all is simpler.)
 
 ## How it converts (`pi/steps/ride.py`)
 
