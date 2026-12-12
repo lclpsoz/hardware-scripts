@@ -1,0 +1,7 @@
+# Copy to local/heat.conf on the Pi and put the laptop's LAN address in.
+# heat-web (laptop-guard's heat gate) runs on the laptop; devices.lan /heat/ forwards GETs to it for the Main laptop
+# card. heat-web sees the Pi as a home-network client, so it answers read-only.
+# The real file is not committed (see ../.gitignore).
+upstream heat_laptop {
+    server LAPTOP_IP:8790;
+}

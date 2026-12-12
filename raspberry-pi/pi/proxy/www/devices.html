@@ -68,13 +68,13 @@
 <body>
 <main>
   <div id="login" class="card hidden" style="max-width:460px;margin:60px auto">
-    <h2>Devices</h2><p class="sub">Enter the same token as steps.lan.</p>
+    <h2>Devices</h2><p class="sub">The Pi asks for a token again (STEPS_REQUIRE_TOKEN=1). Enter the same token as steps.lan.</p>
     <p style="margin-top:12px"><input type="password" id="tok" autocomplete="current-password" aria-label="Token"> <button class="btn" id="tokok">Open</button></p>
   </div>
 
   <div id="app">
     <div class="top">
-      <div><h1 id="title">Devices</h1><p class="sub" id="subtitle">Phones and the watch, battery first.</p></div>
+      <div><h1 id="title">Devices</h1><p class="sub" id="subtitle">Phones, the watch and the main laptop.</p></div>
       <div id="tools" class="hidden"><span class="seg" id="rng"><button data-d="1">1 d</button><button data-d="3">3 d</button><button data-d="7" class="on">7 d</button><button data-d="night" id="rng-night">Last night</button></span></div>
     </div>
     <div id="err" class="small err"></div>
@@ -522,6 +522,51 @@ function wireDrain() {
   svg.addEventListener('pointerleave', () => { tip.style.opacity = 0; $('dxh').style.display = 'none'; });
 }
 
+/* Main laptop: the heat gate's live data through this page's /heat/ (the Pi proxy forwards GETs to the laptop's
+   heat-web, which treats the Pi as a home-network client: read-only). The full page, with changes behind a login, is
+   http://heat.lan:8790/. */
+let heatKey = '';
+async function loadHeat() {
+  try {
+    const r = await fetch('/heat/live?range=0&have=' + encodeURIComponent(heatKey), { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (j.chart) { S.heatChart = j.chart; heatKey = j.chart_key || ''; }
+    S.heat = j; S.heatAt = Date.now();
+  } catch (e) { S.heat = { error: e.message }; }
+}
+const TEMP_C = { 't-ok': 'var(--ok)', 't-warm': 'var(--amber)', 't-hot': 'var(--warn)', 't-bad': 'var(--bad)' };
+function heatSpark(W, ch) {
+  const pts = (ch && ch.samples || []).filter(p => p[1] != null); if (pts.length < 2) return '';
+  const H = 46, t0 = ch.start, t1 = ch.end, lo = Math.min(40, ...pts.map(p => p[1])), hi = Math.max(ch.hot_at || 85, ...pts.map(p => p[1]));
+  const X = t => (t - t0) / (t1 - t0) * W, Y = v => H - 3 - (v - lo) / (hi - lo) * (H - 6);
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" aria-label="CPU temperature, last 30 minutes"><line x1="0" x2="${W}" y1="${Y(ch.hot_at || 85)}" y2="${Y(ch.hot_at || 85)}" stroke="var(--bad)" stroke-dasharray="4 4" opacity=".5"/><path d="${pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('')}" fill="none" stroke="var(--warn)" stroke-width="2" stroke-linejoin="round"/></svg>`;
+}
+function laptopCard() {
+  const h = S.heat;
+  if (!h || h.error) return `<a class="card dev soon" href="http://heat.lan:8790/" style="cursor:pointer"><h3><span class="dot bad"></span>Main laptop</h3><div class="big sm">–</div><div class="small">The heat gate does not answer${h && h.error ? ' (' + esc(h.error) + ')' : ''}: the laptop may be off or asleep. Opens heat.lan.</div></a>`;
+  const [temp, tcls, second, clock] = h.live || [];
+  const hot = tcls === 't-hot' || tcls === 't-bad';
+  const dot = !h.running ? 'bad' : hot ? 'warn' : 'ok';
+  const res = (h.resources && h.resources.items || []).map(i => `<span class="pill"><b>${esc(i.text)}</b> ${esc(i.name)}</span>`).join('');
+  return `<a class="card dev" href="http://heat.lan:8790/" aria-label="Open Laptop heat (heat.lan)">
+    <h3><span class="dot ${dot}"></span>Main laptop</h3>
+    <div class="hero"><span class="big" style="color:${TEMP_C[tcls] || 'inherit'}">${esc(temp || '–')}</span><span class="pill ${h.running ? 'ok' : 'bad'}"><b>${h.running ? 'gate running' : 'gate stopped'}</b></span></div>
+    <div class="small">${esc(second || '')}${clock ? ' · ' + esc(clock) : ''}</div>
+    <div style="margin:8px 0 2px">${heatSpark(260, S.heatChart)}</div>
+    <div class="small">${esc(h.banner || h.stats || '')}${h.banner && h.stats ? ' · ' + esc(h.stats) : ''}</div>
+    <div class="chips">${res}${h.services_summary ? `<span class="pill">${esc(h.services_summary)}</span>` : ''}</div></a>`;
+}
+function watchCard() {
+  if (!S.watch || !S.watch.length) return '<div class="card dev soon"><h3><span class="dot"></span>Watch</h3><div class="big sm">–</div><div class="small">No battery readings yet. They come from Gadgetbridge\'s export through the main phone: run the install line of main-loop.sh on the main phone once (see 12-sedentary-reminders).</div></div>';
+  const l = S.watch[S.watch.length - 1], age = Date.now() - l.t, late = age > 12 * HR;
+  const day = S.watch.filter(r => r.t >= Date.now() - 24 * HR); const d = day.length > 1 ? day[0].p - l.p : null;
+  return `<div class="card dev"><h3><span class="dot ${late ? 'warn' : 'ok'}"></span>Watch</h3>
+    <div class="hero"><span class="big">${l.p}%</span>${l.p <= 20 ? '<span class="pill bad"><b>charge soon</b></span>' : ''}</div>
+    <div class="small">last reading ${ago(age)}${late ? ' (late)' : ''} · from Gadgetbridge</div>
+    ${S.watch.length > 1 ? `<div style="margin:8px 0 2px">${spark(260, 3, S.watch)}</div>` : ''}
+    <div class="small">${d != null && d > 0 ? '−' + d + ' points in the last 24 h · ' : ''}last 3 days</div></div>`;
+}
 function drawOverview() {
   let h = '';
   if (S.street.length) {
@@ -544,7 +589,7 @@ function drawOverview() {
       <div class="small">${idle != null ? 'typical idle drain −' + idle.toFixed(2) + ' %/h · ' : ''}night experiment: ${hrs ? hrs.toFixed(1) + ' h measured' : 'no full hour yet'}</div>
       <div class="chips">${st.chips}</div></a>`;
   } else h += '<div class="card dev soon"><h3><span class="dot"></span>Main phone</h3><div class="big sm">–</div><div class="small">No readings yet: install main-loop.sh on the phone (see 12-sedentary-reminders).</div></div>';
-  h += '<div class="card dev soon"><h3><span class="dot"></span>Watch</h3><div class="big sm">–</div><div class="small">The Gadgetbridge export already has a battery table.</div></div>';
+  h += watchCard() + laptopCard();
   $('overview').innerHTML = h;
 }
 function drawDetail() {
@@ -575,7 +620,7 @@ function route() {
   $('overview').classList.toggle('hidden', detail); $('detail').classList.toggle('hidden', !detail); $('tools').classList.toggle('hidden', !detail);
   document.querySelectorAll('.st-only').forEach(e => e.classList.toggle('hidden', dev !== 'street'));
   document.querySelectorAll('.main-only').forEach(e => e.classList.toggle('hidden', dev !== 'main'));
-  $('title').textContent = detail ? name : 'Devices'; $('subtitle').textContent = detail ? (dev === 'main' ? 'Battery, the Termux loop and the night experiment.' : 'Battery and what it was doing.') : 'Phones and the watch, battery first.';
+  $('title').textContent = detail ? name : 'Devices'; $('subtitle').textContent = detail ? (dev === 'main' ? 'Battery, the Termux loop and the night experiment.' : 'Battery and what it was doing.') : 'Phones, the watch and the main laptop.';
   document.title = detail ? name + ' · Devices' : 'Devices';
   $('rng-night').classList.toggle('hidden', dev !== 'main');
   if (detail && dev !== S.dev) { S.days = dev === 'main' ? 'night' : 7; document.querySelectorAll('#rng button').forEach(x => x.classList.toggle('on', x.dataset.d === String(S.days))); }
@@ -598,8 +643,8 @@ async function load() {
   try {
     $('err').textContent = '';
     const soft = p => api(p).catch(e => { if (e.message === 'token') throw e; return null; });   // an older Pi lacks the main phone's endpoints
-    const [b, p, m, x, u] = await Promise.all([api('/api/battery?hours=1440'), api('/api/pings?hours=168'), soft('/api/battery?hours=720&device=main'), soft('/api/exp?days=14'), soft('/api/usage?hours=720')]);
-    S.street = prep(b.battery); S.main = m ? prep(m.battery) : []; S.pings = p.pings; S.now = b.now; S.exp = x; S.usage = u ? u.bins : []; S.useInfo = u;
+    const [b, p, m, x, u, w] = await Promise.all([api('/api/battery?hours=1440'), api('/api/pings?hours=168'), soft('/api/battery?hours=720&device=main'), soft('/api/exp?days=14'), soft('/api/usage?hours=720'), soft('/api/battery?hours=720&device=watch'), loadHeat()]);
+    S.street = prep(b.battery); S.main = m ? prep(m.battery) : []; S.watch = w ? prep(w.battery) : []; S.pings = p.pings; S.now = b.now; S.exp = x; S.usage = u ? u.bins : []; S.useInfo = u;
     S.periodsBy = { street: findPeriods(S.street, pingsInfo(S.pings).away), main: findPeriods(S.main, []) };
     route();
   } catch (e) { if (e.message !== 'token') $('err').textContent = 'Cannot load: ' + e.message; }
