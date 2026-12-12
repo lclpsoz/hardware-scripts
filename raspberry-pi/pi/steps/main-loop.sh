@@ -526,7 +526,7 @@ export_read() {   # export Gadgetbridge's database and read it: rows (steps sinc
   tcall timeout -k 2 15 am broadcast -a "$PKG.command.TRIGGER_EXPORT" "$PKG" > /dev/null 2>&1 < /dev/null
   [ "$TMS" -gt "${TM[1]}" ] && TM[1]=$TMS
   sleep 2
-  rows=; snap=; through=0; dbst=0,0
+  rows=; snap=; through=0; dbst=0,0; bat=
   if [ ! -f "$DB" ]; then log "no database at $DB (set Gadgetbridge's automatic export)"; return 1; fi
   if [ "$MARK" -nt "$DB" ]; then TM[3]=$(( TM[3] + 1 )); gbdead=$(( gbdead + 1 )); else gbdead=0; fi   # the export is older than the request: data may be late, and Gadgetbridge may not be listening
   [ "$since" -gt 0 ] && rows=$(sqlite3 -readonly -separator ',' "$DB" \
@@ -538,6 +538,10 @@ export_read() {   # export Gadgetbridge's database and read it: rows (steps sinc
     "select TIMESTAMP, coalesce(SOURCE,-1), coalesce(STEPS,-1) from HUAWEI_ACTIVITY_SAMPLE order by TIMESTAMP desc limit 10" 2>>"$LOG" \
     | awk -F, 'NF==3 {printf "%s[%s,%s,%s]", (n++?",":""), $1, $2, $3}')
   through=${snap#[}; through=${through%%,*}; [[ $through =~ ^[0-9]+$ ]] || through=0
+  # the watch's battery: Gadgetbridge's newest BATTERY_LEVEL rows (since 2026-12-12; the Pi keeps only the new ones)
+  bat=$(sqlite3 -readonly -separator ',' "$DB" \
+    "select TIMESTAMP, LEVEL from BATTERY_LEVEL order by TIMESTAMP desc limit 12" 2>/dev/null \
+    | awk -F, 'NF==2 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {printf "%s[%s,%s]", (n++?",":""), $1, $2}')
   dbst=$(stat -c '%Y,%s' "$DB" 2>/dev/null); [[ $dbst =~ ^[0-9]+,[0-9]+$ ]] || dbst=0,0   # export time and size
   return 0
 }
@@ -593,7 +597,7 @@ send_watch() {    # the rows the Pi does not have, and the study fields
   local r
   if [ "$since" -le 0 ]; then log "watch: no plan from the Pi yet, rows wait"; return; fi
   if r=$(curl -fsS -m 15 --connect-timeout 4 -X POST -H "X-Token: $TOKEN" -H "Content-Type: application/json" \
-         -d "{\"rows\":[$rows],\"through\":$through,\"syncs\":[$syncs],\"sms\":[$sms],\"snap\":[$snap],\"db\":[$mk,$dbst],\"att\":[$att],\"heal\":[$healrec]}" "$PI/steps/watch" 2>&1); then
+         -d "{\"rows\":[$rows],\"through\":$through,\"syncs\":[$syncs],\"sms\":[$sms],\"snap\":[$snap],\"db\":[$mk,$dbst],\"att\":[$att],\"heal\":[$healrec],\"bat\":[$bat]}" "$PI/steps/watch" 2>&1); then
     pn "$r" since since
     log "watch: sent rows since $since (data through $through): ${r:0:160}"
     syncs=; sms=; nsync=0; att=; natt=0; healrec=

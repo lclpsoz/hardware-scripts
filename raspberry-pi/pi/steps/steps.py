@@ -53,7 +53,7 @@ scripts and the ntfy buttons keep working unchanged. STEPS_REQUIRE_TOKEN=1 turns
   POST /api/pause/reason      {"minutes": 1-60, "reason": "at least five words"}: free pause, also takes the minutes off the sitting clock (log in /data/pauses.jsonl)
   GET  /api/street/subscribe  the street phone's ntfy topic (TOPIC-street) as an app link: trip mode sends reminders there when the street phone moved last
   POST /api/test              {"type": "level2"|"moved"|...} send that notification
-  GET  /api/battery?hours=168 street phone (or with &device=main the main phone's) battery rows [time, percent, charging, temp*10, mA, status, flags, ms, state] (kept in
+  GET  /api/battery?hours=168 street phone (or with &device=main the main phone's, &device=watch the watch's) battery rows [time, percent, charging, temp*10, mA, status, flags, ms, state] (kept in
                               /data/battery.jsonl, 60 days; older rows and old-phone rows have only the first three)
   GET  /api/health            Connections block: age of the last data, level and 24 h strip of the main phone, the watch and the street phone
   GET  /api/pings?hours=3     ping results of the last 1-168 h (kept in /data/pings.jsonl, so a restart keeps them)
@@ -104,6 +104,7 @@ KEEP_DAYS = 365
 KEEP_REPORTS_H = 24
 KEEP_BATT_H = 1440          # street phone battery history: 60 days, about 96 lines a day (60 bytes each)
 KEEP_BATT_MAIN_H = 720      # main phone battery history: 30 days (one reading per 10 min, per 5 min in the experiment)
+KEEP_BATT_WATCH_H = 720     # watch battery history (Gadgetbridge's BATTERY_LEVEL rows, sent by main-loop.sh): 30 days
 KEEP_WATCH_H = 168          # watch uploads and per-minute watch changes: a week, to study how fresh the watch data is
 KEEP_USAGE_H = 720          # main phone use from Pi-hole, 5-minute bins: 30 days
 PIHOLE_URL = E("PIHOLE_URL", "http://127.0.0.1:8080").rstrip("/")
@@ -325,6 +326,7 @@ reason_log = deque(maxlen=200)   # justified pauses, newest last: {"t", "min", "
 pings = deque()       # [unix time, 1 if the phone answered else 0, round-trip ms or None, address tried] every presence ping, last 7 days
 battery_log = deque()   # [unix time, percent, 1 if charging(, more)] of every reading from the street phone, last 60 days
 battery_main = deque()  # the same for the main phone (main-loop.sh), last 30 days
+battery_watch = deque() # the watch's battery level [time, percent, 0] from Gadgetbridge's export (since 2026-12-12), last 30 days
 wrows_appended = 0      # lines appended to watch_rows.jsonl since it was last rewritten
 usage = deque()         # [5-minute bin start, queries, different domains] of the main phone in Pi-hole, last 30 days
 pings_appended = 0    # lines appended to pings.jsonl since it was last rewritten
@@ -647,7 +649,8 @@ def load():
         S["street"].update({k: sj[k] for k in ("last_t", "last_n", "uploaded_at", "battery", "plugged", "up_t") if k in sj})
     # Rows with the extra fields (temperature, mA, state...) have 4 to 9 items. Before 2026-11-30 only 3-item rows were
     # loaded, so after a restart the page lost the extra fields until the file was rewritten.
-    for name, dq, keep_h in (("battery.jsonl", battery_log, KEEP_BATT_H), ("battery_main.jsonl", battery_main, KEEP_BATT_MAIN_H)):
+    for name, dq, keep_h in (("battery.jsonl", battery_log, KEEP_BATT_H), ("battery_main.jsonl", battery_main, KEEP_BATT_MAIN_H),
+                             ("battery_watch.jsonl", battery_watch, KEEP_BATT_WATCH_H)):
         try:
             with open(os.path.join(DATA, name)) as f:
                 for line in f:
@@ -1408,6 +1411,31 @@ def clean_battery_rows(rows, last, t):
             g.pop()
         out.append(g)
     return out
+
+
+def add_watch_battery(rows, t):
+    """The watch's battery readings from Gadgetbridge's export ([[time, level], ...], newest first or not; times in
+    seconds or milliseconds). Only readings newer than the last kept one are stored, as [time, percent, 0] (the
+    export has no charging flag). Caller holds the lock. Returns how many were kept."""
+    if not isinstance(rows, list):
+        return 0
+    good = []
+    for r in rows[:200]:
+        try:
+            ts, lv = float(r[0]), int(r[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if ts > 1e11:
+            ts /= 1000
+        if 0 <= lv <= 100 and t - KEEP_BATT_WATCH_H * 3600 <= ts <= t + 300:
+            good.append([int(ts), lv, 0])
+    last = battery_watch[-1][0] if battery_watch else 0
+    kept = 0
+    for g in sorted(good):
+        if g[0] > last:
+            save_battery(g, t, battery_watch, "battery_watch.jsonl", KEEP_BATT_WATCH_H)
+            last, kept = g[0], kept + 1
+    return kept
 
 
 def save_battery(rec, t, dq=None, name="battery.jsonl", keep_h=KEEP_BATT_H):
@@ -3109,6 +3137,8 @@ class H(BaseHTTPRequestHandler):
                     with lock:
                         kept, added = add_watch(rows, body.get("through", 0), time.time(), body.get("syncs"),
                                                 {k: body.get(k) for k in ("sms", "snap", "db", "att", "heal")})
+                        if body.get("bat"):
+                            add_watch_battery(body["bat"], time.time())
                         flush_stats()
                         return self.reply(200, dict(watch_plan(time.time()), kept=kept, added=added))
                 with lock:
@@ -3213,12 +3243,13 @@ class H(BaseHTTPRequestHandler):
                     k = len(rows) // 900 + 1
                     rows = [x for i, x in enumerate(rows) if not x[1] or i % k == 0 or i == len(rows) - 1]
                 return self.reply(200, {"now": int(t), "hours": h, "pings": rows})
-            if u.path == "/api/battery":                 # ?device=main for the main phone (default: street)
-                main = (q.get("device") or [""])[0] == "main"
-                h = max(1, min(KEEP_BATT_MAIN_H if main else KEEP_BATT_H, int((q.get("hours") or [168])[0])))
+            if u.path == "/api/battery":                 # ?device=main for the main phone, ?device=watch for the watch (default: street)
+                dev = (q.get("device") or [""])[0]
+                dq, keep = {"main": (battery_main, KEEP_BATT_MAIN_H), "watch": (battery_watch, KEEP_BATT_WATCH_H)}.get(dev, (battery_log, KEEP_BATT_H))
+                h = max(1, min(keep, int((q.get("hours") or [168])[0])))
                 t = time.time()
                 with lock:
-                    rows = [x for x in (battery_main if main else battery_log) if x[0] >= t - h * 3600]
+                    rows = [x for x in dq if x[0] >= t - h * 3600]
                 return self.reply(200, {"now": int(t), "hours": h, "warn": SET["battery_warn_pct"], "battery": rows})
             if u.path == "/api/usage":                   # main phone use from Pi-hole: [bin start, queries, domains] per 5 min
                 h = max(1, min(KEEP_USAGE_H, int((q.get("hours") or [48])[0])))

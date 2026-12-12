@@ -23,6 +23,12 @@ check(s.ride_bank(old, None, t) == 0, "uploaded more than 24 h after its end -> 
 s.RW["bank"] = s.SET["bank_cap_min"] - 5
 check(s.ride_bank(dict(ride, id="d"), None, t) == 5, "never above the bank cap")
 
+# watch battery from Gadgetbridge's export: ms or s, only newer rows kept
+s.battery_watch.clear()
+n = s.add_watch_battery([[int((t - 600) * 1000), 80], [int(t - 1200), 82], ["x", 1], [t, 150]], t)
+check(n == 2 and [r[1] for r in s.battery_watch] == [82, 80], "two good readings kept, oldest first")
+check(s.add_watch_battery([[int(t - 600), 80]], t) == 0, "the same reading again is not kept twice")
+
 # no token: a GET of the state answers 200 without X-Token
 srv = s.ThreadingHTTPServer(("127.0.0.1", 0), s.H)
 if srv:
