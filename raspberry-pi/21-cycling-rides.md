@@ -14,6 +14,18 @@ A ride also puts minutes in the pause bank, the same bank that runs and outings 
 
 (The owner's choice was 1 minute per 2 ridden, up to 60, within 24 h. An expiry for ride minutes alone was left out: the bank has no expiry for any minute, and one rule for all is simpler.)
 
+## Automatic import: research only (2026-12-12, nothing built)
+
+Today a ride reaches the Pi only by an upload from the rides page. Three ways to make it (more) automatic, for the owner to pick:
+
+1. **Share to Termux (suggested first).** In the iGPSport app, share the ride's .fit to Termux. Termux runs `~/bin/termux-file-editor <file>` for a shared file. A five-line script there would `curl --data-binary @"$1" http://<pi>:8097/api/ride` and show a toast with the answer (steps and pause minutes added). Two taps per ride, no cloud login, nothing new on the Pi, and the main phone already has Termux and the steps scripts. Not fully hands-free.
+2. **iGPSport cloud, polled from the Pi.** iGPSport has no public API. Its app talks to its own cloud, and the open-source "intervals.icu Sync" app (Windows and Android) logs in there to pull recent rides as their original .fit. A Pi job could do the same: fully automatic, but it keeps the iGPSport password on the Pi and depends on endpoints that can change without notice.
+3. **Through intervals.icu.** Let that sync app (or any route) put rides in intervals.icu, which has a documented API with a personal API key. The Pi then polls intervals.icu for new activities and downloads each original file. Fully automatic and with a stable API, but it needs an intervals.icu account and a third-party app on the phone. Check that the downloaded file keeps the per-second records before relying on it.
+
+No Android folder was found where the iGPSport app leaves its files for other apps, and Android's storage rules keep Termux out of the app's private folder. So a "watch a folder" Termux job is not possible without a manual export step anyway: that is option 1 with more steps.
+
+Sources: [intervals.icu Sync Tools (forum)](https://forum.intervals.icu/t/intervals-icu-sync-tools-free-and-open-source/130444), [request for an iGPSPORT integration (forum)](https://forum.intervals.icu/t/request-to-add-igpsport-integration/91944/56), [TrainingPeaks iGPSport partner page](https://www.trainingpeaks.com/partners/igpsport/).
+
 ## How it converts (`pi/steps/ride.py`)
 
 Per minute of riding:
