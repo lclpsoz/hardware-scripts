@@ -76,3 +76,7 @@ Since Pi-hole forwards to dnsproxy ([09](09-encrypted-dns.md)), the page measure
 - **Not included:** Pi-hole's "maximum concurrent queries" warnings. They need the Pi-hole API, which requires a password or app password, and netq has none. Read them with `docker exec pihole grep -c "Maximum number" /var/log/pihole/FTL.log` or in Pi-hole's Diagnosis page.
 - **Cost:** two more small DNS probes a minute, about 19 MB of RAM for netq in total. Existing history is kept.
 - **Palette:** the new line colors passed `validate_palette.js` in light and dark.
+
+## Update 2026-12-12: travel laptop tab
+
+A **Travel laptop** tab at the top of net.lan opens `net.lan/netwatch/`: the dashboard of a separate private project that records the internet quality a travel laptop sees (pinged every second). nginx forwards GETs only to it, on the laptop's Tailscale address (upstream `netwatch_laptop` in `pi/proxy/local/netwatch.conf`, not committed; see `netwatch.conf.example`). home.lan has a card for it. Nothing new runs on the Pi.

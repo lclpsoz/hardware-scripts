@@ -1,0 +1,7 @@
+# Copy to local/netwatch.conf on the Pi and put the laptop's Tailscale address in.
+# netwatch (a private project on the laptop) records the internet quality a travel laptop sees and serves a dashboard
+# on the laptop's Tailscale address only; net.lan/netwatch/ forwards GETs to it. The proxy runs with host networking,
+# so it reaches the tailnet directly. The real file is not committed (see ../.gitignore).
+upstream netwatch_laptop {
+    server LAPTOP_TAILNET_IP:8791;
+}

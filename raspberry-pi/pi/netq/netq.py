@@ -920,7 +920,11 @@ th:first-child, td:first-child, th.txt, td.txt { text-align: left; } th { color:
 .ctl input { font: inherit; width: 64px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--ring); background: var(--page); color: var(--ink); }
 .ctl button { font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--ring); background: var(--surface); color: var(--ink); cursor: pointer; }
 .empty { color: var(--muted); font-size: 13px; padding: 18px 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.tabs a { font-size: 14px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--ring); background: var(--surface); color: var(--ink); text-decoration: none; }
+.tabs a.on { font-weight: 600; border-color: var(--ink2); }
 </style></head><body><main>
+<nav class="tabs"><a class="on" href="/">Home internet</a><a href="/netwatch/">Travel laptop &rarr;</a></nav>
 <h1>Internet quality</h1>
 <p class="sub">Measured from the Raspberry Pi every minute · <span id="last"></span></p>
 <div class="bar" id="ranges"></div>
