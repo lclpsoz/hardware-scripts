@@ -34,7 +34,7 @@
   .big { font-size: 40px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
   .big.sm { font-size: 32px; }
   .small { font-size: 12.5px; color: var(--muted); }
-  .pill { display: inline-block; font-size: 12.5px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .pill { display: inline-block; font-size: 12.5px; padding: 2px 10px; border-radius: 12px; border: 1px solid var(--line); color: var(--muted); }
   .pill b { color: var(--text); font-weight: 600; }
   .pill.ok { color: var(--ok); border-color: var(--ok); } .pill.warn { color: var(--warn); border-color: var(--warn); } .pill.bad { color: var(--bad); border-color: var(--bad); }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--wait); }
@@ -111,8 +111,14 @@ const ago = ms => { const m = Math.round(ms / 60000); return m < 1 ? 'just now' 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const mid = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
-async function api(path) {
-  const r = await fetch(path, { cache: 'no-store', headers: { 'X-Token': token } });
+// any script error shows on the page instead of leaving it blank
+window.addEventListener('error', e => { $('err').textContent = 'Page error: ' + e.message + (e.lineno ? ' (line ' + e.lineno + ')' : ''); });
+window.addEventListener('unhandledrejection', e => { $('err').textContent = 'Page error: ' + (e.reason && e.reason.message || e.reason); });
+async function api(path, ms = 20000) {       // every request gives up after 20 s so one slow answer cannot stall the page
+  const ac = new AbortController(), tm = setTimeout(() => ac.abort(), ms);
+  let r; try { r = await fetch(path, { cache: 'no-store', headers: { 'X-Token': token }, signal: ac.signal }); }
+  catch (e) { throw new Error(path.split('?')[0] + (e.name === 'AbortError' ? ' timed out' : ' failed: ' + e.message)); }
+  finally { clearTimeout(tm); }
   if (r.status === 403) { $('login').classList.remove('hidden'); $('app').classList.add('hidden'); throw new Error('token'); }
   if (!r.ok) throw new Error(path + ' ' + r.status);
   return r.json();
@@ -339,7 +345,7 @@ function pingChart(W) {
   const [t0, t1] = domain(), l = 34, r = 10, top = 10, h = 110, X = xscale(W, l, r, t0, t1), Y = v => top + h - Math.min(v, 700) / 700 * h;
   let s = `<svg width="${W}" height="${top + h + 26}" viewBox="0 0 ${W} ${top + h + 26}">`;
   [0, 250, 500].forEach(v => s += `<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`);
-  pi.away.forEach(([a, b]) => s += `<rect x="${X(a)}" y="${top}" width="${Math.max(X(b) - X(a), 2)}" height="${h}" fill="var(--away)" fill-opacity=".25"/>`);
+  pi.away.forEach(([a, b]) => { a = Math.max(a, t0); b = Math.min(b, t1); if (b > a) s += `<rect x="${X(a)}" y="${top}" width="${Math.max(X(b) - X(a), 2)}" height="${h}" fill="var(--away)" fill-opacity=".25"/>`; });
   S.periods.filter(p => p.kind === 'charge' || p.kind === 'burst').forEach(p => s += `<rect x="${X(p.a)}" y="${top}" width="${Math.max(X(p.b) - X(p.a), 2)}" height="${h}" fill="${kc(p.kind)}" fill-opacity=".18"/>`);
   let d = '', pen = false; pi.lat.forEach(([t, v]) => { if (v == null || t < t0 || t > t1) { pen = false; return; } d += (pen ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; });
   return s + `<path d="${d}" fill="none" stroke="var(--away)" stroke-width="1.5"/>` + ticks(W, l, r, t0, t1, top + h) + '</svg>';
@@ -365,7 +371,7 @@ function state(R) {                        // the latest values, with how old th
   if (x.ap) chips.push(`<span class="pill warn"><span class="dot warn"></span><b>Notifications from</b> ${esc(x.ap.split('+').join(', '))}</span>`);
   return { last, age, chips: chips.join(''), home, x };
 }
-function typicalIdle(P) { const v = P.filter(p => p.kind === 'slow').sort((a, b) => (b.b - b.a) - (a.b - a.a)).slice(0, 4).map(p => p.rate); return v.length ? v.reduce((a, b) => a + b) / v.length : null; }
+function typicalIdle(P) { const v = P.filter(p => p.kind === 'slow' && p.rate > 0).sort((a, b) => (b.b - b.a) - (a.b - a.a)).slice(0, 4).map(p => p.rate); return v.length ? v.reduce((a, b) => a + b) / v.length : null; }
 // ---------- main phone (main-loop.sh): state field v, ca, cc, cy, cs, cn, lb experiment, lk wake-lock, sl s asleep, nw rounds ----------
 const EXPV = { base: 'normal pace (sample 1 min, upload and watch 5 min)', poll30: 'normal pace, plan checked every 30 s like the old loops',
   slow: 'sample 3 min, upload and watch 15 min', nolock: 'normal pace, wake-lock released', 'nolock-slow': 'slow pace, wake-lock released',
@@ -528,7 +534,8 @@ function wireDrain() {
 let heatKey = '';
 async function loadHeat() {
   try {
-    const r = await fetch('/heat/live?range=0&have=' + encodeURIComponent(heatKey), { cache: 'no-store' });
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
+    const r = await fetch('/heat/live?range=0&have=' + encodeURIComponent(heatKey), { cache: 'no-store', signal: ac.signal }).finally(() => clearTimeout(tm));
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     if (j.chart) { S.heatChart = j.chart; heatKey = j.chart_key || ''; }
@@ -639,18 +646,23 @@ function filter() {
   const a = S.rows[0].t, pi = pingsInfo(S.pings); S.away = S.dev === 'street' ? pi.away : [];
   S.periods = findPeriods(S.rows, S.away.filter(w => w[1] > a));
 }
+let loaded = false;
+function show() { try { route(); } catch (e) { $('err').textContent = 'Page error: ' + e.message; console.error(e); } }
 async function load() {
+  // each part draws as soon as its data is in: a slow or failing request only blanks its own card
+  const fails = [], soft = p => api(p).catch(e => { if (e.message === 'token') throw e; fails.push(e.message); return null; });
+  if (!loaded) $('err').textContent = 'Loading…';
+  loadHeat().then(() => { if (loaded && !devOf()) show(); });
   try {
-    $('err').textContent = '';
-    const soft = p => api(p).catch(e => { if (e.message === 'token') throw e; return null; });   // an older Pi lacks the main phone's endpoints
-    const [b, p, m, x, u, w] = await Promise.all([api('/api/battery?hours=1440'), api('/api/pings?hours=168'), soft('/api/battery?hours=720&device=main'), soft('/api/exp?days=14'), soft('/api/usage?hours=720'), soft('/api/battery?hours=720&device=watch'), loadHeat()]);
-    S.street = prep(b.battery); S.main = m ? prep(m.battery) : []; S.watch = w ? prep(w.battery) : []; S.pings = p.pings; S.now = b.now; S.exp = x; S.usage = u ? u.bins : []; S.useInfo = u;
+    const [b, p, m, x, u, w] = await Promise.all([soft('/api/battery?hours=1440'), soft('/api/pings?hours=168'), soft('/api/battery?hours=720&device=main'), soft('/api/exp?days=14'), soft('/api/usage?hours=720'), soft('/api/battery?hours=720&device=watch')]);
+    S.street = b ? prep(b.battery) : []; S.main = m ? prep(m.battery) : []; S.watch = w ? prep(w.battery) : []; S.pings = p ? p.pings : []; S.now = b ? b.now : Date.now() / 1000; S.exp = x; S.usage = u ? u.bins : []; S.useInfo = u;
     S.periodsBy = { street: findPeriods(S.street, pingsInfo(S.pings).away), main: findPeriods(S.main, []) };
-    route();
+    loaded = true; $('err').textContent = fails.length ? 'Could not load: ' + fails.join('; ') : '';
+    show();
   } catch (e) { if (e.message !== 'token') $('err').textContent = 'Cannot load: ' + e.message; }
 }
 document.querySelectorAll('#rng button').forEach(b => b.onclick = () => { S.days = b.dataset.d === 'night' ? 'night' : +b.dataset.d; document.querySelectorAll('#rng button').forEach(x => x.classList.toggle('on', x === b)); route(); });
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', show);
 let rt; new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(redraw, 80); }).observe(document.body);
 setInterval(() => { if (!document.hidden) load(); }, 60000);
 load();
