@@ -7,7 +7,7 @@ Running since 2026-11-20 21:06 at **http://net.lan**. It records how the interne
 | Every | Probe | What it tells you |
 | --- | --- | --- |
 | 1 min | Ping (5 packets) to the **router** (192.168.0.1) | LAN and router health |
-| 1 min | Ping to the **ISP gateway** (100.66.64.1, Claro's first hop) | The fibre and access network |
+| 1 min | Ping to the **ISP hop**: the first hop past the router that answers ping, found by itself (see the 2026-12-19 update) | The fibre and access network |
 | 1 min | Ping to **Cloudflare** (1.1.1.1) and **Google** (8.8.8.8) | The path to the wider internet |
 | 1 min | DNS through **Pi-hole** (a popular, usually cached name) | Whether Pi-hole answers fast |
 | 1 min | DNS through **Pi-hole** with a new random name each time | The full path: Pi-hole, then the forwarder, then the internet |
@@ -80,3 +80,13 @@ Since Pi-hole forwards to dnsproxy ([09](09-encrypted-dns.md)), the page measure
 ## Update 2026-12-12: travel laptop tab
 
 A **Travel laptop** tab at the top of net.lan opens `net.lan/netwatch/`: the dashboard of a separate private project that records the internet quality a travel laptop sees (pinged every second). nginx forwards GETs only to it, on the laptop's Tailscale address (upstream `netwatch_laptop` in `pi/proxy/local/netwatch.conf`, not committed; see `netwatch.conf.example`). home.lan has a card for it. Nothing new runs on the Pi.
+
+## Update 2026-12-19: the ISP hop is found by itself
+
+The ISP gateway (100.66.64.1, Claro's carrier-NAT hop) stopped answering ping on 2026-12-06 at 23:02, so the page showed 100% loss for it from then on, while the line itself was fine (traceroute shows that hop as "no reply" and every hop after it answering). The dead target also hid the laptop Wi-Fi alert: that alert only fires when the Pi sees the ISP leg healthy, which it never did.
+
+- `NETQ_PING` now says `isp=auto`: netq runs a short traceroute toward `NETQ_ISP_TRACE_TO` (1.1.1.1), skips the router and private addresses (carrier NAT, 100.64.0.0/10, is kept) and uses the first hop that answers a direct ping. The page names it, "ISP hop (address)", and `/api/summary` has it in `isp_hop`.
+- It looks again every `NETQ_ISP_RECHECK_H` hours (6), and after 10 minutes without a reply (a failed search waits 10 minutes). Each ping row keeps the address it went to, so a change shows in the data.
+- A fixed address still works: `isp=<address>`.
+- The new hop is one step further than the old one, so expect about 1 to 2 ms more than the old 2.2 ms.
+- The traceroute needs the raw socket the container already has (`NET_RAW`).
