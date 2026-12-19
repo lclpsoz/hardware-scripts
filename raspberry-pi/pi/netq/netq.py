@@ -20,6 +20,7 @@ Standard library only. Samples are kept in RAM and written to SQLite every
 """
 import glob
 import hmac
+import ipaddress
 import http.client
 import json
 import os
@@ -55,7 +56,12 @@ BIND = env("NETQ_BIND", "127.0.0.1")
 PORT = int(env("NETQ_PORT", "8098"))
 DB_PATH = env("NETQ_DB", "/data/netq.db")
 INTERVAL = int(env("NETQ_INTERVAL", "60"))
-PING_TARGETS = pairs(env("NETQ_PING", "router=192.168.0.1,isp=100.66.64.1,cloudflare=1.1.1.1,google=8.8.8.8"))
+PING_TARGETS = pairs(env("NETQ_PING", "router=192.168.0.1,isp=auto,cloudflare=1.1.1.1,google=8.8.8.8"))
+# isp=auto: the first hop past the router that answers ping, found with a traceroute toward ISP_TRACE_TO.
+# Found again every ISP_RECHECK_H hours, and soon after it stops answering (ISPs often stop answering on a hop).
+ISP_TRACE_TO = env("NETQ_ISP_TRACE_TO", "1.1.1.1")
+ISP_RECHECK_H = float(env("NETQ_ISP_RECHECK_H", "6"))
+ISP_DEAD_MIN = 10            # this many minutes with no reply from the ISP hop = look for a new one
 # host or host:port. "pihole" asks a popular name (cached); every other target asks a new random name.
 # pihole_new: the same Pi-hole with a new name; forwarder: dnsproxy (encrypted upstream) on 127.0.0.1:5053.
 DNS_TARGETS = pairs(env("NETQ_DNS", "pihole=127.0.0.1,pihole_new=127.0.0.1,forwarder=127.0.0.1:5053,cloudflare=1.1.1.1,google=8.8.8.8"))
@@ -82,7 +88,7 @@ KEEP_DAYS = int(env("NETQ_KEEP_DAYS", "60"))
 FLUSH_EVERY = int(env("NETQ_FLUSH_EVERY", "300"))
 UA = "netq/1.0 (home network quality logger)"
 
-LABELS = {"router": "Router", "isp": "ISP gateway", "cloudflare": "Cloudflare",
+LABELS = {"router": "Router", "isp": "ISP hop", "cloudflare": "Cloudflare",
           "google": "Google", "pihole": "Pi-hole (cached name)", "pihole_new": "Pi-hole (new name)",
           "forwarder": "Encrypted forwarder"}
 RANGES = {"6h": (6 * 3600, 60, 900), "24h": (86400, 300, 3600),
@@ -90,7 +96,11 @@ RANGES = {"6h": (6 * 3600, 60, 900), "24h": (86400, 300, 3600),
 STOP = threading.Event()
 STATE = {"speed_running": False, "speed_last_start": 0.0, "started": time.time(),
          "laptop_req": None, "laptop_last_start": 0.0, "laptop_active_until": 0.0, "laptop_last_hb": None,
-         "laptop_every_min": LAPTOP_EVERY_MIN, "laptop_plan": None, "laptop_last_light": 0.0}
+         "laptop_every_min": LAPTOP_EVERY_MIN, "laptop_plan": None, "laptop_last_light": 0.0,
+         "isp": {"auto": dict(PING_TARGETS).get("isp") == "auto", "host": None, "found": 0.0, "tried": 0.0,
+                 "dead_since": None, "trace": []}}
+if not STATE["isp"]["auto"]:
+    STATE["isp"]["host"] = dict(PING_TARGETS).get("isp")
 LAPTOP_LOCK = threading.Lock()
 
 
@@ -149,6 +159,98 @@ def ping(host, count=5, gap=0.2, timeout=1.0):
             "loss": round(1 - len(got) / count, 3),
             "min": round(min(got), 2) if got else None,
             "max": round(max(got), 2) if got else None}
+
+
+def trace_hops(dest, max_ttl=6, timeout=1.0):
+    """Hop addresses 1..max_ttl toward dest (None = that hop did not answer). ICMP echo with a TTL per probe;
+    needs a raw socket (NET_RAW). Stops at dest."""
+    try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP)
+    except OSError:
+        return []
+    ident, hops = random.randint(1, 0xFFFF), []
+    try:
+        for ttl in range(1, max_ttl + 1):
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_TTL, ttl)
+            payload = b"netq-trace" + b"\0" * 22
+            header = struct.pack("!BBHHH", 8, 0, 0, ident, ttl)
+            sock.sendto(struct.pack("!BBHHH", 8, 0, _checksum(header + payload), ident, ttl) + payload, (dest, 0))
+            got, end = None, time.monotonic() + timeout
+            while got is None:
+                left = end - time.monotonic()
+                if left <= 0 or not select.select([sock], [], [], left)[0]:
+                    break
+                data, addr = sock.recvfrom(2048)
+                icmp = data[(data[0] & 0x0F) * 4:]
+                if len(icmp) < 8:
+                    continue
+                if icmp[0] == 0:                        # echo reply: dest itself
+                    echo = icmp[:8]
+                elif icmp[0] == 11 and len(icmp) >= 28:  # time exceeded: our IP header + first 8 bytes inside
+                    inner = icmp[8:]
+                    echo = inner[(inner[0] & 0x0F) * 4:][:8]
+                else:
+                    continue
+                if len(echo) == 8 and struct.unpack("!HH", echo[4:8]) == (ident, ttl):
+                    got = addr[0]
+            hops.append(got)
+            if got == dest:
+                break
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    return hops
+
+
+def find_isp_hop():
+    """For isp=auto: the first hop past the router that is not a private address and answers a direct ping."""
+    st, now = STATE["isp"], time.time()
+    st["tried"] = now
+    router = dict(PING_TARGETS).get("router")
+    hops = trace_hops(ISP_TRACE_TO)
+    st["trace"] = hops
+    for h in hops:
+        if not h or h in (router, ISP_TRACE_TO) or ipaddress.ip_address(h).is_private:
+            continue                                   # 100.64.0.0/10 (carrier NAT) is not "private": kept
+        if ping(h, count=3)["rtt"] is not None:
+            if h != st["host"]:
+                print(f"netq: ISP hop {st['host'] or '(none)'} -> {h} (trace {hops})", flush=True)
+            st.update(host=h, found=now, dead_since=None)
+            return h
+    print(f"netq: no ISP hop answers (trace {hops}), keeping {st['host'] or '(none)'}", flush=True)
+    return st["host"]
+
+
+def isp_tick(now, answered):
+    """After each ISP ping (answered = True/False, None = no ping): look for a new hop when due."""
+    st = STATE["isp"]
+    if not st["auto"]:
+        return
+    if answered is False:
+        st["dead_since"] = st["dead_since"] or now
+    elif answered:
+        st["dead_since"] = None
+    due = now - st["found"] >= ISP_RECHECK_H * 3600
+    dead = st["dead_since"] is not None and now - st["dead_since"] >= ISP_DEAD_MIN * 60
+    if (st["host"] is None or due or dead) and now - st["tried"] >= 600:   # a failed search waits 10 min
+        find_isp_hop()
+
+
+def ping_targets():
+    """PING_TARGETS with the ISP hop filled in (left out while isp=auto has found none)."""
+    out = []
+    for name, host in PING_TARGETS:
+        if name == "isp":
+            host = STATE["isp"]["host"]
+        if host:
+            out.append((name, host))
+    return out
+
+
+def labels():
+    host = STATE["isp"]["host"]
+    return dict(LABELS, isp=f"ISP hop ({host})" if host else LABELS["isp"])
 
 
 def dns_query(server, name, timeout=2.0):
@@ -415,7 +517,7 @@ def laptop_tick(hb):
             req = STATE["laptop_req"]
     router = dict(PING_TARGETS).get("router")
     on_home = not router or hb.get("gateway") == router
-    ping = {k: v for k, v in PING_TARGETS if k in ("router", "isp", "cloudflare")}
+    ping = {k: v for k, v in ping_targets() if k in ("router", "isp", "cloudflare")}
     run = None
     if req and not req["issued"]:
         if STATE["speed_running"]:
@@ -658,10 +760,14 @@ def probe_loop():
         if start < STATE["laptop_active_until"]:      # the laptop is saturating the line: do not measure that
             STOP.wait(3)
             continue
-        for name, host in PING_TARGETS:
+        isp_answered = None
+        for name, host in ping_targets():
             r = ping(host)
-            STORE.add(start, "ping", name, r["rtt"] is not None, r["rtt"], r["loss"],
-                      {"min": r["min"], "max": r["max"]})
+            extra = {"min": r["min"], "max": r["max"]}
+            if name == "isp":
+                isp_answered, extra["host"] = r["rtt"] is not None, host
+            STORE.add(start, "ping", name, r["rtt"] is not None, r["rtt"], r["loss"], extra)
+        isp_tick(start, isp_answered)
         for name, server in DNS_TARGETS:
             qname = PIHOLE_NAME if name == "pihole" else "netq-%08x.example.com" % random.getrandbits(32)
             ok, ms, rcode = dns_query(server, qname)
@@ -788,7 +894,8 @@ def summary():
         "laptop": laptop_summary(), "laptop_request": laptop_state(), "laptop_wifi": laptop_wifi_diag(),
         "laptop_every_min": STATE["laptop_every_min"], "laptop_plan": dict(STATE["laptop_plan"]) if STATE["laptop_plan"] else None,
         "laptop_speed_last": ({"ts": lspeed[0][0], **json.loads(lspeed[0][1] or "{}")} if lspeed else None),
-        "labels": LABELS,
+        "labels": labels(),
+        "isp_hop": {k: STATE["isp"][k] for k in ("auto", "host", "found", "trace")},
     }
 
 
@@ -946,7 +1053,7 @@ th:first-child, td:first-child, th.txt, td.txt { text-align: left; } th { color:
   <p class="cap">Minutes when the router (LAN) or both Cloudflare and Google (internet) lost at least 80% of pings.</p>
   <div id="inc"></div></div>
 <ul class="note">
-  <li><b>Router</b> is the LAN hop. <b>ISP gateway</b> is the first hop inside the ISP's network. <b>Cloudflare</b> and <b>Google</b> are the far end.</li>
+  <li><b>Router</b> is the LAN hop. <b>ISP hop</b> is the first hop inside the ISP's network that answers ping (found by itself, shown in brackets). <b>Cloudflare</b> and <b>Google</b> are the far end.</li>
   <li>DNS through <b>Pi-hole</b> asks for a popular name (usually cached). Every other DNS probe asks for a new random name, so it measures a full lookup: through Pi-hole, through the <b>encrypted forwarder</b> (dnsproxy, DNS-over-TLS to Cloudflare and Quad9, in use since 20 Nov 2026 22:07), and straight to Cloudflare and Google over plain UDP as a control.</li>
   <li>Charts show the average of each period's per-minute medians; hover or use the arrow keys for values, or open the table under each chart.</li>
 </ul>
