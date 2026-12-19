@@ -200,7 +200,12 @@
     }
   }
   function checkAll() { document.querySelectorAll('[data-check]').forEach(check); }
-  checkAll();
+  // Extra cards kept only on the Pi, not in this repo: /local-cards.html, when it exists, is added to the grid.
+  fetch('/local-cards.html', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.text() : ''))
+    .then((t) => { if (t) document.querySelector('.grid').insertAdjacentHTML('beforeend', t); })
+    .catch(() => {})
+    .finally(checkAll);
   setInterval(checkAll, 60000);
 </script>
 </body>
