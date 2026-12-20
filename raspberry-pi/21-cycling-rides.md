@@ -96,7 +96,7 @@ The options it was chosen from are in `pi/steps/design/light-mode/` (`gen.py` bu
 | `pi/steps/test_ride_groups.py` | tests of the grouping, `python3 -I test_ride_groups.py` |
 | `pi/steps/rides.html` | the rides page, `/rides` |
 | `pi/steps/ui.html` | the bike circle, a "Cycling" bar in today's sources, ride in the chart tooltip |
-| `pi/proxy/nginx.conf` | `/api/ride` on steps.lan accepts 4 MB (the rest of steps.lan stays at 8k) |
+| proxy `nginx.conf` (in the owner's private `home-lan` repo since 2026-12-19) | `/api/ride` on steps.lan accepts 4 MB (the rest of steps.lan stays at 8k) |
 | `pi/steps/docker-compose.yml` | mounts `ride.py` |
 
 Not done: no automatic import (the file is uploaded by hand), and no sport check, so a run uploaded here is converted with the cycling formula.

@@ -79,7 +79,7 @@ Since Pi-hole forwards to dnsproxy ([09](09-encrypted-dns.md)), the page measure
 
 ## Update 2026-12-12: travel laptop tab
 
-A **Travel laptop** tab at the top of net.lan opens `net.lan/netwatch/`: the dashboard of a separate private project that records the internet quality a travel laptop sees (pinged every second). nginx forwards GETs only to it, on the laptop's Tailscale address (upstream `netwatch_laptop` in `pi/proxy/local/netwatch.conf`, not committed; see `netwatch.conf.example`). home.lan has a card for it. Nothing new runs on the Pi.
+A **Travel laptop** tab at the top of net.lan opens `net.lan/netwatch/`: the dashboard of a separate private project that records the internet quality a travel laptop sees (pinged every second). nginx forwards GETs only to it, on the laptop's Tailscale address (upstream `netwatch_laptop` in `~/proxy/local/netwatch.conf` on the Pi; the proxy config is in the owner's private home-lan repo). home.lan has a card for it. Nothing new runs on the Pi.
 
 ## Update 2026-12-19: the ISP hop is found by itself
 

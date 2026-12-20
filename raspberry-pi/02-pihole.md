@@ -16,7 +16,7 @@ The same investigation found three more problems:
 > - You re-assigned the blocklist to `Default`, so all devices are blocked again ([10-ad-blocking.md](10-ad-blocking.md)).
 > - The TV is unplugged for now, which pauses its retry storm until it reconnects.
 > - `database.DBinterval` was set to 300 here; it is 900 since 26 Nov.
-> - The web UI moved to port 8080 behind the `.lan` proxy ([07-services.md](07-services.md)).
+> - The web UI moved to port 8080 behind the `.lan` proxy (now in the owner's private `home-lan` repo).
 > - The rate limit and `dns-forward-max` are unchanged, and section 8 recommends values.
 
 ## 1. The "Maximum number of concurrent DNS queries reached (max: 150)" warning

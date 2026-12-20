@@ -19,7 +19,7 @@ Moved from the Pi on **2026-11-26** to take its RAM (134 MB of 900) and its scan
 
 - **Scans only happen while the laptop is awake and on the home network.** When it sleeps, devices keep their last state; on wake the next scan (minutes 3, 13, ... ) catches up. Short absences show as gaps, not as "down" alerts for every device, but the first scan after a long sleep can report devices as down or new.
 - `http://netalertx.lan` gives 502 while the laptop is off. The home.lan status dot goes red.
-- The laptop needs a fixed address ([../../../07-services.md](../../../07-services.md#fixed-address-for-the-laptop-needed-for-jellyfinlan)). If it changes, edit `proxy_pass` on the Pi and restart the proxy (`cd ~/proxy && docker compose restart proxy`; a plain `nginx -s reload` does not see a file replaced by `sed -i`).
+- The laptop needs a fixed address (see "Fixed address for the laptop" in the owner's private `home-lan` repo, `docs/services.md`). If it changes, edit `proxy_pass` on the Pi and restart the proxy (`cd ~/proxy && docker compose restart proxy`; a plain `nginx -s reload` does not see a file replaced by `sed -i`).
 - Moving between Wi-Fi and Ethernet changes the interface name: update `SCAN_SUBNETS`.
 
 ## Back to the Pi

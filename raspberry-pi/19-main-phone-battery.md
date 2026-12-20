@@ -1,6 +1,6 @@
 # Main phone battery: Termux investigation (29–30 Nov 2026)
 
-Findings, numbers and the bugs found while making the main phone's Termux loop cheaper. How the loop and the experiment work is in [12-sedentary-reminders.md](12-sedentary-reminders.md#main-phone-loop-and-battery). The devices page views are in [16-devices-page.md](16-devices-page.md). Each deploy and its undo is in [CHANGES.md](CHANGES.md).
+Findings, numbers and the bugs found while making the main phone's Termux loop cheaper. How the loop and the experiment work is in [12-sedentary-reminders.md](12-sedentary-reminders.md#main-phone-loop-and-battery). The devices page views are documented in the owner's private `home-lan` repo (`docs/devices-page.md`). Each deploy and its undo is in [CHANGES.md](CHANGES.md).
 
 ## Starting point
 

@@ -18,7 +18,7 @@ This folder holds:
 | Ad blocking | StevenBlack plus HaGeZi Pro for every device, with a work allowlist (320,161 domains, applied 22:08) ([10](10-ad-blocking.md)) |
 | NetAlertX | **Fixed:** pages went from 14-40 s to about 1.3 s ([03](03-netalertx.md)) |
 | Notifications | **New:** ntfy at `ntfy.lan`, alerts from the Pi, NetAlertX and a daily laptop backup ([11](11-notifications.md)). Phone setup still needed. |
-| Names | **New:** `home.lan`, `pihole.lan`, `netalertx.lan`, `beszel.lan`, `power.lan`, `net.lan` ([07](07-services.md)) |
+| Names | **New:** `home.lan`, `pihole.lan`, `netalertx.lan`, `beszel.lan`, `power.lan`, `net.lan` (moved to the owner's private `home-lan` repo) |
 | Internet quality | **New:** `net.lan`, measuring every minute; first speed test 59.7 / 42.0 Mbps, capped by the Pi ([08](08-internet-quality.md)) |
 | Laptop probe | **New (22 Nov):** the laptop reports every minute and runs full-speed tests for the Pi ([13](13-laptop-netprobe.md)) |
 | Focus blocking | **New (22 Nov):** Reddit, Globo, UOL and BBC blocked for the work laptop only; open one for 5-30 min at `focus.lan` ([15](15-focus-blocking.md)) |
@@ -94,7 +94,7 @@ This folder holds:
 | [04-resource-limits.md](04-resource-limits.md) | What is still limited, and the order to undo it |
 | [05-system-health.md](05-system-health.md) | Security, updates, SD writes, HDMI root cause, upgrade impact |
 | [06-ideas.md](06-ideas.md) | More uses for the Pi |
-| [07-services.md](07-services.md) | The `.lan` names, the proxy and the links page |
+| 07 (moved) | The `.lan` names, the proxy and the home.lan page now live in the owner's private `home-lan` repo (2026-12-19) |
 | [08-internet-quality.md](08-internet-quality.md) | netq: what it measures, speed-test limits, operations |
 | [09-encrypted-dns.md](09-encrypted-dns.md) | Encrypted upstream DNS: pros, cons, options, draft |
 | [10-ad-blocking.md](10-ad-blocking.md) | Blocking status, list comparison, what DNS can't block |
@@ -129,7 +129,7 @@ A full backup is made when no backup in the folder has a `FULL` marker from the 
 
 ## Keeping this folder in sync with the Pi
 
-- **Files authored here** (`pi/proxy`, `pi/netq`, `pi/netalertx/lang.php.patched`) are deployed with `scp` to the same path under `~` on the Pi.
+- **Files authored here** (`pi/netq`, `pi/netalertx/lang.php.patched`) are deployed with `scp` to the same path under `~` on the Pi.
 - **Files that live on the Pi** (compose files, Pi-hole settings, systemd units) are pulled with `bash raspberry-pi/scripts/sync-from-pi.sh`. Its drift check reports when a deployed file differs from the repo.
 - **Every change is logged** in [CHANGES.md](CHANGES.md).
 - **This repo is public**, so MAC addresses, the public IP, passwords and tokens are kept out, and raw DNS logs are not committed.
