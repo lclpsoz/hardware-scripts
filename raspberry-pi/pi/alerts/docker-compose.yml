@@ -28,6 +28,7 @@ services:
           create_host_path: false
       - /var/log/uv-flight:/uv-flight:ro                               # flight recorder events
       - /home/lclpsoz/ops-state:/ops-state:ro                          # last-backup.json from the laptop
+      - /home/lclpsoz/svcwatch/data:/svcwatch-data:ro                  # svcwatch is alive: skip the service probes
     read_only: true
     tmpfs:
       - /tmp

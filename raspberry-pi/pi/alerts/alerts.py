@@ -56,6 +56,9 @@ NETQ_URL = os.environ.get("NETQ_URL", "http://127.0.0.1:8098")
 BACKUP_STAMP = os.environ.get("BACKUP_STAMP", "/ops-state/last-backup.json")
 UV_EVENTS = os.environ.get("UV_EVENTS", "/uv-flight/events.jsonl")
 BACKUP_MAX_AGE_H = float(os.environ.get("BACKUP_MAX_AGE_H", "36"))
+# svcwatch (a separate service watcher) writes this file every minute. While it is fresh, svcwatch reports the
+# services and check_services stays quiet, so a failure is not announced twice; if svcwatch stops, these probes speak again.
+SVCWATCH_STATE = os.environ.get("SVCWATCH_STATE", "/svcwatch-data/state.json")
 DRY = "--selftest" in sys.argv
 # Focus blocking watch (docs: raspberry-pi/15-focus-blocking.md). Addresses and MACs live in config.env, not in the repo.
 # "Known" devices come from NetAlertX (the laptop exports them to KNOWN_FILE); the work laptop is the one in group FOCUS_LAPTOP_GROUP.
@@ -236,8 +239,26 @@ def dns_ok(server, port, name, timeout=3.0):
 
 
 # ---------------------------------------------------------------- checks
+def svcwatch_alive(max_age=300):
+    try:
+        return now() - os.path.getmtime(SVCWATCH_STATE) < max_age
+    except OSError:
+        return False
+
+
 def check_services():
-    """Is every service answering? Probes, not the Docker API, so no Docker socket is needed."""
+    """Is every service answering? Probes, not the Docker API, so no Docker socket is needed.
+
+    Backup only: while svcwatch runs it reports these, and the probes here are skipped (their state is
+    cleared without a message, so nothing is left half-announced).
+    """
+    if svcwatch_alive():
+        for k in [k for k in STATE["p"] if k.startswith("svc:")]:
+            if STATE["p"][k].get("since") is not None or STATE["p"][k].get("alerted"):
+                STATE["p"][k] = {"since": None, "alerted": False}
+                dirty()
+        _results.append(("svc:*", "skip", "svcwatch reports the services"))
+        return
     web = [("Pi-hole web", "http://127.0.0.1:8080/admin/", None, 4),
            # NetAlertX moved to the laptop on 2026-11-26: it sleeps, so it is not an alertable service here.
            ("Beszel", "http://127.0.0.1:8090/", None, 3),
