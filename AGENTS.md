@@ -11,6 +11,10 @@
 - Make small conventional commits, one topic per commit. Do not push without explicit permission each time.
 - Do not commit the owner's untracked or modified files outside the area you were asked to work on.
 
+## Every new service goes in the service watcher
+
+Since 2026-12-20 a service watcher (svcwatch, in the owner's private `~/Code/home-lan` repo, `docs/svcwatch.md`) checks every service on the Pi and the laptop and alerts when one stops working. **Every new service, from any project, must be added to its list** (`svcwatch/services.toml` there), with a check that shows it doing its job (a freshness time, a timer's result), not only that it runs. That repo is private: put nothing from it here beyond this rule.
+
 ## New services on the owner's laptop and the heat gate
 
 The owner's laptop overheats, so a "heat gate" (in the owner's private `~/Code/laptop-guard` repo, see its `docs/heat-gate.md`) starts services one at a time when the CPU is calm and shows everything the laptop runs. **Every new service that runs on the laptop (container, user service or timer) must be added to the gate's `heat-gate/config.toml`.**

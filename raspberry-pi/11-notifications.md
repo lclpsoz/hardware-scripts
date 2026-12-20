@@ -105,7 +105,7 @@ Each condition notifies **once** after it has been bad for the delay below, and 
 
 | Alert | Priority | After | Source |
 | --- | --- | --- | --- |
-| A service stops answering: Pi-hole web, NetAlertX, Beszel, proxy, power page, ntfy, netq | default (Pi-hole web high) | 2 min | HTTP probes |
+| A service stops answering: Pi-hole web, NetAlertX, Beszel, proxy, power page, ntfy, netq. **Since 2026-12-20 a separate service watcher (svcwatch, private repo) reports every service on the Pi and the laptop; these probes only speak while it is not running** (`~/svcwatch/data/state.json` older than 5 min) | default (Pi-hole web high) | 2 min | HTTP probes |
 | **Pi-hole DNS stops answering** | urgent | 1 min | DNS query to 127.0.0.1 |
 | **Internet problem** (netq status "serious" or "critical") | default, high if critical | 3 min | netq summary |
 | netq stopped sampling | default | 1 min | netq |
