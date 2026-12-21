@@ -1,0 +1,10 @@
+[Unit]
+Description=Every minute: is the router still answering the Pi?
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

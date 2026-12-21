@@ -1,0 +1,12 @@
+[Unit]
+Description=Reset the Pi's network port if the router stays silent with the link up
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/eth-heal.py
+Environment=ETH_HEAL_IFACE=eth0
+Environment=ETH_HEAL_ROUTER=192.168.0.1
+# netq reads this copy (its data folder); filled in by install.sh
+Environment=ETH_HEAL_OUT=@NETQ_DATA@/eth-heal.json
+TimeoutStartSec=120
