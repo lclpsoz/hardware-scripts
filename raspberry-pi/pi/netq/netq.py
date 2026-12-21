@@ -85,6 +85,8 @@ LAPTOP_SEEN_S = 150          # no heartbeat for this long = the laptop is gone (
 LAPTOP_REQ_TTL = 900         # a request nobody picked up in 15 min is dropped
 LAPTOP_RUN_TTL = 150         # a test that never reported back in 150 s is recorded as failed
 KEEP_DAYS = int(env("NETQ_KEEP_DAYS", "60"))
+PORT_IFACE = env("NETQ_PORT_IFACE", "eth0")   # the Pi's own network port, recorded every minute
+HEAL_FILE = env("NETQ_HEAL_FILE", "/data/eth-heal.json")   # written by the host's eth-heal timer (root)
 FLUSH_EVERY = int(env("NETQ_FLUSH_EVERY", "300"))
 UA = "netq/1.0 (home network quality logger)"
 
@@ -570,6 +572,100 @@ def laptop_light(body):
     return {"ok": True}
 
 
+# --------------------------------------------------------------------------- the Pi's own port
+# 2026-12-21: for 3.5 h the Pi could not ping the router while its link stayed up, and nothing told
+# whether the router stopped answering or the Pi's port stopped working. Every minute: link (carrier),
+# whether the router answers ARP, and packets in and out since the last minute.
+
+_port_prev = {}
+
+
+def _read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def arp_state(ip):
+    """'ok' (the router answered ARP), 'incomplete' (asked, no answer) or 'none' (no entry)."""
+    for line in (_read("/proc/net/arp") or "").splitlines()[1:]:
+        f = line.split()
+        if len(f) >= 3 and f[0] == ip:
+            return "ok" if int(f[2], 16) & 0x2 else "incomplete"
+    return "none"
+
+
+def port_sample(router_ip):
+    base = f"/sys/class/net/{PORT_IFACE}"
+    if not os.path.isdir(base):
+        return None
+    cur = {}
+    for k in ("rx_packets", "tx_packets", "rx_errors", "rx_dropped", "tx_errors"):
+        v = _read(f"{base}/statistics/{k}")
+        cur[k] = int(v) if v and v.isdigit() else None
+    carrier = _read(f"{base}/carrier") == "1"
+    extra = {"carrier": int(carrier), "arp": arp_state(router_ip) if router_ip else "none"}
+    if _port_prev and all(cur[k] is not None and _port_prev.get(k) is not None and cur[k] >= _port_prev[k] for k in cur):
+        for k, short in (("rx_packets", "rx"), ("tx_packets", "tx"), ("rx_errors", "rx_err"),
+                         ("rx_dropped", "rx_drop"), ("tx_errors", "tx_err")):
+            extra[short] = cur[k] - _port_prev[k]
+    _port_prev.clear()
+    _port_prev.update(cur)
+    return carrier and extra["arp"] == "ok", extra
+
+
+def heal_state():
+    """What the host's eth-heal timer last wrote (None if it is not installed)."""
+    try:
+        with open(HEAL_FILE) as f:
+            h = json.load(f)
+        return h if isinstance(h, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+# --------------------------------------------------------------------------- the laptop's view of a cut-off Pi
+
+LAP_REACH = ("router", "pi", "internet", "web", "dns_router", "pi_web", "dns_pi")
+LAP_DIAG = {
+    "router_down": "Laptop lost the router and the internet (Wi-Fi or router down)",
+    "router_no_ping": "Router silent to ping, internet fine (seen from the laptop)",
+    "pi_cut_off": "Pi cut off: the laptop had Wi-Fi and internet, the Pi did not answer",
+    "router_hung": "Router answered the laptop, but neither the Pi nor the internet did",
+    "pi_web_down": "Pi answered ping but not its web port (seen from the laptop)",
+    "pihole_down": "Pi up but Pi-hole gave no DNS answer (seen from the laptop)",
+    "netq_down": "Pi, proxy and Pi-hole up, but netq did not answer (seen from the laptop)",
+}
+
+
+def laptop_outage(body):
+    """Samples the laptop took while it was at home and could not reach netq (sent once it can again)."""
+    samples = body.get("samples")
+    if not isinstance(samples, list):
+        return {"ok": False, "reason": "no samples"}
+    now = time.time()
+    kept = 0
+    for smp in samples[-1000:]:
+        if not isinstance(smp, dict):
+            continue
+        ts = _num(smp.get("ts"))
+        if ts is None or not now - 4 * 86400 <= ts <= now + 120:
+            continue
+        diag = smp.get("diag") if smp.get("diag") in LAP_DIAG else None
+        for name in LAP_REACH:
+            r = smp.get(name)
+            if not isinstance(r, dict):
+                continue
+            extra = {"diag": diag} if name == "pi" and diag else None
+            loss = _num(r.get("loss"))
+            STORE.add(ts, "lap_reach", name, bool(r.get("ok")), _num(r.get("ms")),
+                      None if loss is None else loss / 100, extra)
+        kept += 1
+    return {"ok": True, "kept": kept}
+
+
 def laptop_baseline():
     """Median download of the recent laptop tests that were not disturbed by other traffic (None if too few)."""
     rows = STORE.rows("SELECT ms, extra FROM sample WHERE kind='speed' AND target='laptop' AND ok=1 AND ts>=? "
@@ -768,6 +864,9 @@ def probe_loop():
                 isp_answered, extra["host"] = r["rtt"] is not None, host
             STORE.add(start, "ping", name, r["rtt"] is not None, r["rtt"], r["loss"], extra)
         isp_tick(start, isp_answered)
+        port = port_sample(dict(PING_TARGETS).get("router"))
+        if port:
+            STORE.add(start, "port", PORT_IFACE, port[0], None, None, port[1])
         for name, server in DNS_TARGETS:
             qname = PIHOLE_NAME if name == "pihole" else "netq-%08x.example.com" % random.getrandbits(32)
             ok, ms, rcode = dns_query(server, qname)
@@ -815,16 +914,30 @@ def incidents(since):
     minutes = {}
     for ts, target, loss in rows:
         minutes.setdefault(ts // 60 * 60, {})[target] = loss
+    events = _spans(((m, "lan" if v.get("router", 0) >= 0.8 else
+                      "internet" if v.get("cloudflare", 0) >= 0.8 and v.get("google", 0) >= 0.8 else None)
+                     for m, v in sorted(minutes.items())), 2 * INTERVAL)
+    for e in events:
+        e["what"] = "Router not answering (LAN)" if e["kind"] == "lan" else "Internet unreachable"
+        if e["kind"] == "lan":
+            e["detail"] = port_detail(e["start"], e["end"] + 60)
+    # what the laptop saw while it could not reach the Pi (sent afterwards)
+    lap = STORE.rows("SELECT ts, extra FROM sample WHERE kind='lap_reach' AND target='pi' AND ts>=? ORDER BY ts", (since,))
+    lap_ev = _spans(((ts // 60 * 60, json.loads(x or "{}").get("diag")) for ts, x in lap), 3 * 60)
+    for e in lap_ev:
+        e["what"] = LAP_DIAG.get(e["kind"], e["kind"])
+        e["kind"] = "laptop"
+    events += lap_ev
+    for e in events:
+        e["minutes"] = (e["end"] - e["start"]) // 60 + 1
+    return sorted(events, key=lambda e: -e["start"])[:50]
+
+
+def _spans(minute_kinds, max_gap):
+    """[(minute, kind or None)] in time order -> [{kind, start, end}] for runs of the same kind."""
     events, current = [], None
-    for minute in sorted(minutes):
-        m = minutes[minute]
-        if m.get("router", 0) >= 0.8:
-            kind = "lan"
-        elif m.get("cloudflare", 0) >= 0.8 and m.get("google", 0) >= 0.8:
-            kind = "internet"
-        else:
-            kind = None
-        if current and (kind != current["kind"] or minute - current["end"] > 2 * INTERVAL):
+    for minute, kind in minute_kinds:
+        if current and (kind != current["kind"] or minute - current["end"] > max_gap):
             events.append(current)
             current = None
         if kind:
@@ -833,9 +946,36 @@ def incidents(since):
             current["end"] = minute
     if current:
         events.append(current)
-    for e in events:
-        e["minutes"] = (e["end"] - e["start"]) // 60 + 1
-    return sorted(events, key=lambda e: -e["start"])[:50]
+    return events
+
+
+def port_detail(t0, t1):
+    """One line on the Pi's own port during an incident: link, router ARP, packets, and any port reset."""
+    rows = STORE.rows("SELECT ok, extra FROM sample WHERE kind='port' AND ts>=? AND ts<? ORDER BY ts", (t0, t1))
+    parts = []
+    if rows:
+        ex = [json.loads(x or "{}") for _, x in rows]
+        down = sum(1 for e in ex if not e.get("carrier"))
+        noarp = sum(1 for e in ex if e.get("arp") != "ok")
+        rx = sum(e.get("rx") or 0 for e in ex)
+        tx = sum(e.get("tx") or 0 for e in ex)
+        errs = sum((e.get("rx_err") or 0) + (e.get("tx_err") or 0) for e in ex)
+        parts.append(f"Pi port: link {'down ' + str(down) + ' of ' + str(len(ex)) + ' min' if down else 'up'}; "
+                     f"router silent to ARP {noarp} of {len(ex)} min; {rx} packets in, {tx} out"
+                     + (f", {errs} errors" if errs else ""))
+        if not down and rx < 5 * len(ex):
+            parts.append("almost nothing arrived on the Pi's port")
+    heal = heal_state() or {}
+    for r in heal.get("resets") or []:
+        if isinstance(r, dict) and t0 - 300 <= (r.get("ts") or 0) < t1 + 300:
+            parts.append(f"Pi reset its port at {time.strftime('%H:%M', time.localtime(r['ts']))}"
+                         + {True: ", which fixed it", False: ", which did not help"}.get(r.get("fixed"), ""))
+    return ". ".join(parts) or None
+
+
+def port_now():
+    r = STORE.rows("SELECT ts, ok, extra FROM sample WHERE kind='port' ORDER BY ts DESC LIMIT 1")
+    return {"ts": r[0][0], "ok": bool(r[0][1]), **json.loads(r[0][2] or "{}")} if r else None
 
 
 def summary():
@@ -896,6 +1036,8 @@ def summary():
         "laptop_speed_last": ({"ts": lspeed[0][0], **json.loads(lspeed[0][1] or "{}")} if lspeed else None),
         "labels": labels(),
         "isp_hop": {k: STATE["isp"][k] for k in ("auto", "host", "found", "trace")},
+        "port": port_now(),
+        "eth_heal": heal_state(),
     }
 
 
@@ -1375,7 +1517,7 @@ laptopPresence(charts);
 (function () { const box = document.getElementById('inc'); const inc = D.incidents || [];
   if (!inc.length) { box.append(el('div', {class: 'empty'}, 'None in this range.')); return; }
   const tb = el('table'); const hr = el('tr'); ['Start', 'Duration', 'What'].forEach((h, i) => hr.append(el('th', i === 2 ? {class: 'txt'} : {}, h))); tb.append(hr);
-  for (const e of inc) { const tr = el('tr'); [fmtTime(e.start, true), e.minutes + ' min', e.kind === 'lan' ? 'Router not answering (LAN)' : 'Internet unreachable'].forEach((v, i) => tr.append(el('td', i === 2 ? {class: 'txt'} : {}, v))); tb.append(tr); }
+  for (const e of inc) { const tr = el('tr'); [fmtTime(e.start, true), e.minutes + ' min', (e.what || (e.kind === 'lan' ? 'Router not answering (LAN)' : 'Internet unreachable')) + (e.detail ? '. ' + e.detail : '')].forEach((v, i) => tr.append(el('td', i === 2 ? {class: 'txt'} : {}, v))); tb.append(tr); }
   box.append(tb); })();
 
 setTimeout(() => location.reload(), 120000);
@@ -1429,7 +1571,8 @@ class Handler(BaseHTTPRequestHandler):
         body = self._json_body()
         if body is None:
             return self._send(400, b"bad request\n", "text/plain")
-        reply = {"/api/laptop/poll": laptop_poll, "/api/laptop/light": laptop_light}.get(path, laptop_result)(body)
+        reply = {"/api/laptop/poll": laptop_poll, "/api/laptop/light": laptop_light,
+                 "/api/laptop/outage": laptop_outage}.get(path, laptop_result)(body)
         self._send(200, json.dumps(reply).encode(), "application/json")
 
     def _laptop_control(self, path):
@@ -1479,7 +1622,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         url = urlparse(self.path)
-        if url.path in ("/api/laptop/poll", "/api/laptop/result", "/api/laptop/light"):
+        if url.path in ("/api/laptop/poll", "/api/laptop/result", "/api/laptop/light", "/api/laptop/outage"):
             try:
                 return self._laptop(url.path)
             except Exception as exc:
