@@ -16,20 +16,27 @@ import json
 import os
 import re
 import signal
+import socket
 import ssl
 import statistics
+import struct
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 NETQ_URL = os.environ.get("NETQ_URL", "http://net.lan").rstrip("/")
 TOKEN = os.environ.get("NETQ_TOKEN", "")
 QBIT_URL = os.environ.get("QBIT_URL", "").rstrip("/")
 STATE_DIR = os.environ.get("PI_OPS_STATE", os.path.expanduser("~/.local/state/pi-ops"))
 STATE_FILE = os.path.join(STATE_DIR, "netprobe.hb.json")
+OUTAGE_FILE = os.path.join(STATE_DIR, "netprobe.outage.json")   # samples taken while the Pi was cut off
+OUTAGE_KEEP = 720            # samples (one a minute: 12 h); older ones are dropped
+OUTAGE_MAX_AGE = 3 * 86400   # a log the Pi never accepted is dropped after this
+INTERNET_HOST = "1.1.1.1"
 SPEED_HOST = "speed.cloudflare.com"
 UA = "netprobe/1.0 (home network quality, laptop side)"
 MAX_BETWEEN_S = 150          # a heartbeat older than this means the laptop was gone (off, asleep or away)
@@ -520,6 +527,201 @@ def light_probe(spec):
     return {"ping": ping_many(targets, float(spec.get("secs", 3))), "link": link_info(iface)}
 
 
+# --------------------------------------------------------------------------- the Pi is cut off
+# 2026-12-21: for 3.5 h the Pi could not reach the router while Wi-Fi devices still had internet. The Pi
+# recorded nothing useful (it saw "router down") and the laptop only logged "netq not reachable". Now,
+# while the laptop is on the home network and the Pi does not answer, it checks every minute what still
+# works, keeps the samples, and sends them to netq (and one summary message) once the Pi is back.
+
+def gateway_mac(gateway):
+    for line in (read("/proc/net/arp", "") or "").splitlines()[1:]:
+        f = line.split()
+        if len(f) >= 4 and f[0] == gateway and f[3] != "00:00:00:00:00:00":
+            return f[3].lower()
+    return None
+
+
+def learn_home(state):
+    """While the Pi answers: remember the home router (address and MAC) and the Pi's address."""
+    gateway, _ = default_route()
+    if gateway:
+        home = {"ip": gateway}
+        mac = gateway_mac(gateway)
+        if mac:
+            home["mac"] = mac
+        state["home_gw"] = home
+    try:
+        state["pi_ip"] = socket.gethostbyname(urlsplit(NETQ_URL).hostname or "")
+    except (OSError, UnicodeError):
+        pass
+
+
+def at_home(state):
+    """True if the default gateway is the router seen while the Pi answered (same MAC when known)."""
+    home = state.get("home_gw") or {}
+    gateway, _ = default_route()
+    if not gateway or gateway != home.get("ip"):
+        return False
+    mac = gateway_mac(gateway)
+    return not (mac and home.get("mac")) or mac == home["mac"]
+
+
+def dns_ask(server, name, timeout=2.0):
+    """(answered, ms) for one A query; NXDOMAIN counts as an answer."""
+    tid = os.urandom(2)
+    q = tid + struct.pack("!HHHHH", 0x0100, 1, 0, 0, 0)
+    q += b"".join(bytes([len(p)]) + p.encode() for p in name.split(".")) + b"\0" + struct.pack("!HH", 1, 1)
+    sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sk.settimeout(timeout)
+    t0 = time.monotonic()
+    try:
+        sk.sendto(q, (server, 53))
+        while True:
+            data, _ = sk.recvfrom(2048)
+            if data[:2] == tid:
+                return (data[3] & 0x0F) in (0, 3), round((time.monotonic() - t0) * 1000, 1)
+    except OSError:
+        return False, None
+    finally:
+        sk.close()
+
+
+def tcp_ok(host, port, timeout=2.0):
+    t0 = time.monotonic()
+    try:
+        socket.create_connection((host, port), timeout=timeout).close()
+        return True, round((time.monotonic() - t0) * 1000, 1)
+    except OSError:
+        return False, None
+
+
+def outage_probe(state):
+    """One look at what still works while the Pi does not answer. About 3 s, no data cost."""
+    gateway, iface = default_route()
+    pi = state.get("pi_ip")
+    pings = ping_many({"router": gateway, "pi": pi, "internet": INTERNET_HOST}, 2)
+    sample = {"ts": int(time.time()), "link": link_info(iface)}
+    for name in ("router", "pi", "internet"):
+        r = pings.get(name) or {}
+        sample[name] = {"ok": bool(r.get("sent")) and (r.get("loss_pct") or 0) < 100, "ms": r.get("ms"), "loss": r.get("loss_pct")}
+    checks = {"web": (tcp_ok, INTERNET_HOST, 443), "dns_router": (dns_ask, gateway, "www.google.com")}
+    if pi:
+        checks.update({"pi_web": (tcp_ok, pi, 80), "dns_pi": (dns_ask, pi, urlsplit(NETQ_URL).hostname or "home.lan")})
+    for name, (fn, host, arg) in checks.items():
+        ok, ms = fn(host, arg) if host else (False, None)
+        sample[name] = {"ok": ok, "ms": ms}
+    sample["diag"] = diagnose(sample)
+    return sample
+
+
+def diagnose(s):
+    ok = lambda k: bool((s.get(k) or {}).get("ok"))
+    if not ok("router"):
+        return "router_down" if not ok("web") else "router_no_ping"
+    if not ok("pi") and not ok("pi_web"):
+        return "pi_cut_off" if ok("web") or ok("internet") else "router_hung"
+    if not ok("pi_web"):
+        return "pi_web_down"
+    if not ok("dns_pi"):
+        return "pihole_down"
+    return "netq_down"
+
+
+DIAG_TEXT = {
+    "router_down": "the laptop cannot reach the router or the internet (Wi-Fi or router down)",
+    "router_no_ping": "the router does not answer ping but the internet works",
+    "pi_cut_off": "Wi-Fi and internet work, but the Pi does not answer (its cable, the router's wired port, or the Pi)",
+    "router_hung": "the router answers, but neither the Pi nor the internet does (router hung?)",
+    "pi_web_down": "the Pi answers ping but not its web port (proxy down?)",
+    "pihole_down": "the Pi and its web port answer, but Pi-hole gives no DNS answer",
+    "netq_down": "the Pi, its web port and Pi-hole answer, but netq did not take the heartbeat",
+}
+
+
+def load_outage():
+    try:
+        with open(OUTAGE_FILE) as f:
+            o = json.load(f)
+        return o if isinstance(o, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def save_outage(o):
+    if o is None:
+        try:
+            os.remove(OUTAGE_FILE)
+        except OSError:
+            pass
+        return
+    tmp = OUTAGE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(o, f, separators=(",", ":"))
+    os.replace(tmp, OUTAGE_FILE)
+
+
+def record_outage(state):
+    """Pi unreachable: if at home, take a sample and log when the diagnosis changes."""
+    if not at_home(state):
+        return
+    sample = outage_probe(state)
+    o = load_outage()
+    if not o:
+        o = {"since": sample["ts"], "samples": []}
+    o.pop("closed", None)                # a new outage before the last log was sent: one log for both
+    o["samples"] = (o.get("samples") or [])[-(OUTAGE_KEEP - 1):] + [sample]
+    o["last"] = sample["ts"]
+    if o.get("diag") != sample["diag"]:
+        log(f"at home and the Pi does not answer: {DIAG_TEXT[sample['diag']]}")
+        o["diag"] = sample["diag"]
+    save_outage(o)
+
+
+def outage_summary(o):
+    samples = o.get("samples") or []
+    counts = {}
+    for s in samples:
+        counts[s.get("diag")] = counts.get(s.get("diag"), 0) + 1
+    main = max(counts, key=counts.get) if counts else None
+    secs = max(60, (o.get("last") or o["since"]) - o["since"] + 60)
+    span = f"{time.strftime('%H:%M', time.localtime(o['since']))}-{time.strftime('%H:%M', time.localtime(o.get('last') or o['since']))}"
+    h, m = divmod(round(secs / 60), 60)
+    dur = f"{h} h {m} min" if h else f"{m} min"
+    return main, dur, span, len(samples)
+
+
+def send_outage(state):
+    """The Pi answers again: hand the log to netq, then one message with what the laptop saw."""
+    o = load_outage()
+    if not o or not o.get("samples"):
+        save_outage(None)
+        return
+    if time.time() - o.get("since", 0) > OUTAGE_MAX_AGE:
+        log("dropping an old outage log the Pi never accepted")
+        save_outage(None)
+        return
+    main, dur, span, n = outage_summary(o)
+    try:
+        post("/api/laptop/outage", {"since": o["since"], "until": o.get("last"), "samples": o["samples"]}, timeout=15)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:              # 404: netq without this endpoint yet; keep the log, say so once
+            raise
+        if not o.get("told_404"):
+            log("netq has no /api/laptop/outage yet; the outage log stays on the laptop until it does")
+            o["told_404"] = True
+            o["closed"] = True
+            save_outage(o)
+        return
+    except (OSError, ValueError):
+        return
+    log(f"the Pi answers again after {dur} ({span}); sent {n} samples to netq")
+    if main and n >= 3:
+        out("NOTIFY", f"The Pi was unreachable for {dur}",
+            f"{span}, seen from the laptop on home Wi-Fi: mostly {DIAG_TEXT.get(main, main)}. "
+            f"Details: http://net.lan", 3, "electric_plug")
+    save_outage(None)
+
+
 def one_round(state):
     """One heartbeat and whatever the Pi asks for. Returns True if a full test ran."""
     body, hb_state = heartbeat(state)
@@ -537,12 +739,21 @@ def one_round(state):
             log(f"netq not reachable ({type(exc).__name__}); probably away from home. Heartbeats resume on their own.")
         state["status"] = "unreachable"
         save_state(state)
+        try:
+            record_outage(state)
+        except Exception as e:           # the outage log must never break the heartbeat
+            log(f"outage probe failed: {e!r}")
         return False
     if state.get("status") not in (None, "ok"):
         log("heartbeat to netq works again")
     state["status"] = "ok"
     state["hb"] = hb_state
+    learn_home(state)
     save_state(state)
+    try:
+        send_outage(state)
+    except Exception as e:
+        log(f"sending the outage log failed: {e!r}")
 
     light = answer.get("light")
     if light:
