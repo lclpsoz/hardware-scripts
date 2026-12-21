@@ -55,7 +55,7 @@ Tiles **Laptop** (online or offline, since when, link, uptime in the last 24 h) 
 | The Pi has no router pings in the gap either | The Pi was not recording |
 | None of the above | Awake but not reachable: away from home, or Wi-Fi down |
 
-Limits: if net.lan stops resolving at home (Pi-hole down), heartbeats stop and it shows as "not reachable". Unplugging the power without a clean shutdown shows as "off" or "away" depending on the next boot.
+Limits: if net.lan stops resolving at home (Pi-hole down), heartbeats stop and it shows as "not reachable". Since 2026-12-21 the laptop then logs what still works and sends it once the Pi is back: see [22](22-pi-port-watch.md). Unplugging the power without a clean shutdown shows as "off" or "away" depending on the next boot.
 
 ## Operations
 
