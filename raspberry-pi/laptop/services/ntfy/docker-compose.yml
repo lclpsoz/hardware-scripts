@@ -1,0 +1,33 @@
+# Second ntfy server on the laptop (fallback for the Pi's ntfy). Docs: ../../../23-laptop-ntfy.md
+# Port 2586 on every address: localhost (laptop senders), the home network (the Pi's senders) and the
+# tailnet (the phone, by the laptop's Tailscale address, which needs no Pi DNS). Same model as the Pi
+# server: no login, the secret topics are the lock.
+name: ntfy
+services:
+  ntfy:
+    container_name: ntfy
+    image: binwiederhier/ntfy:v2.38.1      # same version as the Pi
+    command: ["serve"]
+    ports:
+      - "2586:2586"
+    environment:
+      TZ: America/Sao_Paulo
+    volumes:
+      - ./server.yml:/etc/ntfy/server.yml:ro
+      - ntfy_cache:/var/cache/ntfy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    cpus: "0.25"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --tries=1 -O- http://127.0.0.1:2586/v1/health | grep -q true"]
+      interval: 60s
+      timeout: 5s
+    logging:
+      options: {max-size: "200k", max-file: "2"}
+    restart: unless-stopped
+volumes:
+  ntfy_cache:

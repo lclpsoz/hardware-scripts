@@ -1,0 +1,10 @@
+# Second ntfy server, on the laptop: the fallback when the Pi's ntfy cannot be reached.
+# Senders try the Pi first and only post here when that fails, so this server is quiet on a normal day.
+# Docs: ../../../23-laptop-ntfy.md
+listen-http: ":2586"
+cache-file: "/var/cache/ntfy/cache.db"
+cache-duration: "24h"            # the phone fetches what it missed after a reconnect
+attachment-cache-dir: ""
+enable-signup: false
+enable-login: false
+log-level: warn
