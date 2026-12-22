@@ -1,6 +1,6 @@
 # Laptop-side services
 
-Things that run on the laptop (not the Pi) to look after the Pi. They are plain shell scripts started by **systemd user timers**, so no root is needed, and they share one helper library and one config file. Notifications go through the Pi's ntfy server ([../11-notifications.md](../11-notifications.md)).
+Things that run on the laptop (not the Pi) to look after the Pi. They are plain shell scripts started by **systemd user timers**, so no root is needed, and they share one helper library and one config file. Notifications go through the Pi's ntfy server ([../11-notifications.md](../11-notifications.md)), and through the laptop's own when the Pi's cannot be reached ([../23-laptop-ntfy.md](../23-laptop-ntfy.md)).
 
 ```
 laptop/
@@ -10,6 +10,7 @@ laptop/
   services/
     backup/                daily backup of the Pi to this laptop   (run.sh + pi-backup.{service,timer})
     netalertx/             NetAlertX device monitor, moved here from the Pi (docker compose, see its README)
+    ntfy/                  second ntfy server, the fallback for the Pi's (docker compose, see ../23-laptop-ntfy.md)
     netprobe/              heartbeat every minute + full-speed test when the Pi asks (probe.py, run.sh, pi-netprobe.{service,timer})
 ```
 

@@ -102,6 +102,7 @@ This folder holds:
 | [19-main-phone-battery.md](19-main-phone-battery.md) | Main phone battery (Termux): findings, night experiment results, bugs found and lessons |
 | [20-main-phone-step-counter.md](20-main-phone-step-counter.md) | Main phone step counter (6 Dec): why it froze, USB adb how-to, Termux:API sensor behaviour, step keeper, same-day fixes and open items |
 | [22-pi-port-watch.md](22-pi-port-watch.md) | When the Pi is cut off (21 Dec outage): netq port record, laptop outage log, eth-heal self-reset |
+| [23-laptop-ntfy.md](23-laptop-ntfy.md) | Second ntfy server on the laptop: senders fall back to it when the Pi's cannot be reached |
 | [16-power-supply-tests.md](16-power-supply-tests.md) | Test sequence for the generic supply against the official one, with pass criteria and the swap steps |
 | [scripts/psu-test.sh](scripts/psu-test.sh) | Runs that sequence from the laptop (uses `psu-test-pi.sh` and `psu-dns-load.py`) |
 | [laptop/](laptop/README.md) | Laptop-side services (daily backup, more later) with a shared framework |

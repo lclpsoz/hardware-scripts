@@ -95,6 +95,8 @@ To test what the phone or the watch (Gadgetbridge) drops when notifications come
 
 One-tap subscribe link for the test topic (same method as above, `ntfy://ntfy.lan/${base}-test?secure=false&display=Test`).
 
+**Second server:** since 2026-12-21 the laptop runs a second ntfy, used when this one cannot be reached; the phone subscribes the main topics there too ([23](23-laptop-ntfy.md)).
+
 **Limits:** the server is only reachable on the home network (the name `ntfy.lan` comes from Pi-hole). Away from home you get nothing until Tailscale or similar is set up ([PENDING.md](PENDING.md)). Anyone on the LAN who knows the topic can read and publish, so it is a long random string.
 
 Test from any terminal at home: `curl -d "hello" http://ntfy.lan/<topic>`. `docker exec alerts python /app/alerts.py --send-test` sends one test to each of the three alerts topics.
