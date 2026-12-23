@@ -34,7 +34,7 @@ All numbers are settings. They start from the optional values in `~/steps/config
 
 ## Web page: http://steps.lan
 
-Shows the sitting timer with the reminder levels, the mode (watching, snoozed, quiet hours, no phone data), snooze buttons, today's steps, reminders, longest sitting and how many times you got up, steps per hour, the last 14 days, and every setting (levels, step threshold and window, quiet hours, snooze lengths and when they are offered, the text, priority and repeat of every notification with a Test button, on/off).
+Shows the sitting timer with the reminder levels, the mode (watching, snoozed, quiet hours, no phone data), snooze buttons, steps in the last 5, 15, 30 and 60 min, today's steps by device, reminders, longest sitting and how many times you got up, steps per hour, the last 14 days, and every setting (levels, step threshold and window, quiet hours, snooze lengths and when they are offered, the text, priority and repeat of every notification with a Test button, on/off).
 
 - No token is needed since 2026-12-12 (the owner's choice: the port is reachable only from the home network and the tailnet). `STEPS_REQUIRE_TOKEN=1` in `config.env` turns the check back on; the page then asks for the `STEPS_TOKEN` once and keeps it in the browser. The settings are saved in `~/steps/data/settings.json` and apply at once.
 - Stats are kept for a year in `~/steps/data/stats.json` and written at every phone report (and every 15 minutes).
