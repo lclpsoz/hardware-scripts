@@ -93,6 +93,10 @@ No token needed since 2026-12-12; one sent in `X-Token` or `?t=` is accepted and
 
 The loop writes what it does to `~/main-loop.log` on the phone (`~/steps-loop.log` for the old loop; kept under about 200 KB): each report with the Pi's reply, and for an alarm the volume it set, the phrase and the exit code of the text-to-speech command (124 = it hung and was stopped after 25 s). Every Termux command has a timeout, so one stuck command cannot freeze the loop. Look with `tail -20 ~/main-loop.log`. The Pi side shows when the phone last reported on `steps.lan` (Phone data).
 
+## Timer for another home service
+
+`POST /api/alarm` with `{"say": "text", "vol": 50}` rings a 1-second Clock timer on the main phone, the same way as the sitting alarms; `{"cancel": true}` drops it or dismisses it. `main-loop.sh` needed no change: its held plan request answers within 2 s, the phone uploads and gets the timer in the reply. It also rings in quiet hours. For 60 s after it rings no step alarm or dismissal is sent, so they cannot silence it. A timer the phone does not fetch in 280 s is dropped: the sender repeats what still matters. Kept in memory only and never logged. Test: `python3 pi/steps/test_ext_alarm.py`.
+
 ## Main phone loop and battery
 
 Until 2026-11-30 the main phone ran two loops (steps every 60 s plus a plan check, the watch every 5 min plus a plan check every 30 s), about 250 wake-ups an hour on two unaligned clocks, all under a permanent `termux-wake-lock`; Android showed *Termux:Boot* as the top battery user. [pi/steps/main-loop.sh](pi/steps/main-loop.sh) replaces both:

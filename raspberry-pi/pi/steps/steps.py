@@ -60,6 +60,8 @@ scripts and the ntfy buttons keep working unchanged. STEPS_REQUIRE_TOKEN=1 turns
   POST /api/debug/steps       {"n": N} fake report with the counter raised by N (hollow dot)
   POST /api/debug/sitting     {"min": M} pretend you have been sitting M minutes
   POST /api/debug/dismiss     the phone dismisses its Clock timers at the next report
+  POST /api/alarm             {"say": text, "vol": 10-100} another home service rings a timer on the main phone;
+                              {"cancel": true} drops or dismisses it (see ext_alarm)
   POST /api/debug/alarm       {"level": 3} play that level's phone alarm once, at the next report
   GET  /health                no token
 """
@@ -1093,6 +1095,40 @@ def alarm_due(now):
                 S["l4_alarm_repeat"] = max(base, min(gap * 2, SET["backoff_max_s"]))
             return lvl
     return 0
+
+
+# A phone alarm asked for by another home service (POST /api/alarm). In memory only and never logged: what it is about
+# is not this service's business. It rings in quiet hours, while away and with the step alarms off too: the sender
+# decides. The phone's held plan request answers within 2 s, then the phone uploads and gets the alarm in the reply.
+EXT_TTL_S = 280         # not fetched by then (phone out of reach): dropped, the sender repeats what still matters
+EXT_HOLD_S = 60         # after it rings: no step alarm or dismissal this long, they would silence it
+EXT_RANG_S = 900        # a cancel dismisses the phone's timers only if ours rang this recently
+EXT = {"alarm": None, "until": 0.0, "rang": 0.0, "dismiss_until": 0.0}
+
+
+def ext_alarm(body, t):
+    """Take a request: a new alarm replaces a waiting one. Caller holds the lock."""
+    if body.get("cancel"):
+        EXT["alarm"] = None
+        if t - EXT["rang"] < EXT_RANG_S:
+            EXT.update(rang=0.0, dismiss_until=t + EXT_TTL_S)
+        return
+    say = re.sub(r'["\\\x00-\x1f]', "", str(body.get("say") or "")).strip()[:80]
+    EXT.update(alarm={"say": say or "Reminder", "vol": max(10, min(100, int(body.get("vol", 50))))}, until=t + EXT_TTL_S, dismiss_until=0.0)
+
+
+def ext_waiting(t):
+    """Something for the phone to fetch now: it is asked to report at once."""
+    return bool(EXT["alarm"] and t < EXT["until"]) or t < EXT["dismiss_until"]
+
+
+def ext_take(t):
+    """The alarm to ring on this report, once, or None."""
+    a, EXT["alarm"] = EXT["alarm"], None
+    if a and t < EXT["until"]:
+        EXT["rang"] = t
+        return a
+    return None
 
 
 def begin_snooze(minutes, kind, t):
@@ -2237,6 +2273,8 @@ def next_report_s(t):
             and (S["level_sent"] >= first - 1 or sitting_min(t) >= SET["levels_min"][first - 1] - 2
                  or (SET["brisk_on"] and (S["brisk_sent"] >= first - 1 or brisk_min(t) >= brisk_levels()[first - 1] - 2)))):
         n = min(n, 20)
+    if ext_waiting(t):
+        n = min(n, 10)
     return n
 
 
@@ -3014,14 +3052,23 @@ class H(BaseHTTPRequestHandler):
             if time.time() - S["stats_flush"] >= 60:      # at most once a minute
                 flush_stats()
             now = time.time()
-            due = alarm_due(now)
+            ext = ext_take(now) if mainloop else None
+            held = now - EXT["rang"] < EXT_HOLD_S         # another service's timer is ringing: leave it alone
+            due = 0 if held else alarm_due(now)
+            ext_dismiss = mainloop and now < EXT["dismiss_until"]
+            if ext_dismiss:
+                EXT["dismiss_until"] = 0.0
             nxt = min(nxt, next_report_s(now))            # fast reports as the alarm levels near
-            out = {"ok": True, "next_s": nxt, "sample_s": min(60, nxt), "alarm": int(bool(due)), "pkg": SET["alarm_package"]}
+            out = {"ok": True, "next_s": nxt, "sample_s": min(60, nxt), "alarm": int(bool(due or ext)), "pkg": SET["alarm_package"]}
             if mainloop:                                  # main-loop.sh: the whole plan (it may be an experiment variant)
                 out.update(main_plan(now))
                 out.update(widget_info(now))              # and its home-screen widget's numbers
-            if S["dismiss"]:
+            if S["dismiss"] and not held:
                 out["dismiss"], S["dismiss"] = 1, False       # once: the phone dismisses the timers we started
+            if ext_dismiss:
+                out["dismiss"] = 1
+            if ext:
+                out.update(level=0, mode="timer", say=ext["say"], vol=ext["vol"])
             if due:
                 cfg = SET["notif"][f"level{due % 10}"]
                 out.update(level=due % 10, mode=cfg["alarm_mode"], say=alarm_label(due), vol=cfg["alarm_volume"])
@@ -3327,6 +3374,11 @@ class H(BaseHTTPRequestHandler):
                 with lock:
                     S["dismiss"] = True
                 log("debug: the phone will dismiss its timers at the next report")
+                return self.reply(200, {"ok": True})
+            if u.path == "/api/alarm" and self.command == "POST":     # another home service; not logged on purpose
+                body = self.body_json()
+                with lock:
+                    ext_alarm(body, time.time())
                 return self.reply(200, {"ok": True})
             if u.path == "/api/debug/alarm" and self.command == "POST":
                 lvl = int(self.body_json().get("level", 4))
