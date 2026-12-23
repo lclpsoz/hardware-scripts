@@ -788,6 +788,7 @@ function showLogin() {
 function fmtAge(s) { return s == null ? '–' : s < 90 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; }
 const MODES = { watching: 'watching', away: 'away · paused', snoozed: 'reminders muted', paused: 'paused · bank', quiet: 'quiet hours', 'no-data': 'no phone data', off: 'reminders off' };
 
+const ON_OFF = ['snoozed', 'snooze_end'];      // types that can be switched off
 const NOTIF_META = [
   ['level1', 'Level 1 · light', true], ['level2', 'Level 2 · mid', true], ['level3', 'Level 3 · high', true], ['level4', 'Level 4 · constant', true],
   ['brisk1', 'Brisk walk 1 · light', 'brisk'], ['brisk2', 'Brisk walk 2 · mid', 'brisk'], ['brisk3', 'Brisk walk 3 · high', 'brisk'], ['brisk4', 'Brisk walk 4 · constant', 'brisk'], ['brisk_moved', 'Brisk walk done', false],
@@ -814,6 +815,11 @@ function buildForms() {
     const sel = document.createElement('select'); sel.id = 'n_' + key + '_prio';
     PRIOS.forEach(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); });
     f.appendChild(field('Priority', sel));
+    if (ON_OFF.includes(key)) {
+      const on = document.createElement('select'); on.id = 'n_' + key + '_on';
+      [['', 'No'], ['1', 'Yes']].forEach(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; on.appendChild(o); });
+      f.appendChild(field('Send it', on));
+    }
     if (isLevel) f.appendChild(field('Repeat every (s, 0 = once)', inp('number', 'n_' + key + '_repeat', { min: 0, max: 3600 })));
     if (isLevel === true) {
       const am = document.createElement('select'); am.id = 'n_' + key + '_alarm_mode';
@@ -849,6 +855,7 @@ function fillForm(s) {
   NOTIF_META.forEach(([key, , isLevel]) => {
     const n = s.notif[key];
     $('n_' + key + '_title').value = n.title; $('n_' + key + '_msg').value = n.msg; $('n_' + key + '_prio').value = n.prio;
+    if (ON_OFF.includes(key)) $('n_' + key + '_on').value = n.on ? '1' : '';
     if (isLevel) $('n_' + key + '_repeat').value = n.repeat_s;
     if (isLevel === true) {
       $('n_' + key + '_alarm_mode').value = n.alarm_mode; $('n_' + key + '_alarm_volume').value = n.alarm_volume;
@@ -861,6 +868,7 @@ function readForm() {
   const notif = {};
   NOTIF_META.forEach(([key, , isLevel]) => {
     notif[key] = { title: $('n_' + key + '_title').value, msg: $('n_' + key + '_msg').value, prio: Number($('n_' + key + '_prio').value) };
+    if (ON_OFF.includes(key)) notif[key].on = !!$('n_' + key + '_on').value;
     if (isLevel) notif[key].repeat_s = Number($('n_' + key + '_repeat').value);
     if (isLevel === true) Object.assign(notif[key], {
       alarm_mode: $('n_' + key + '_alarm_mode').value,

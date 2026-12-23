@@ -172,10 +172,12 @@ NOTIF_DEFAULTS = {
                "alarm_text": "\U0001F45F Brisk walk! {since} since the last"},
     "brisk_moved": {"title": "Brisk walk done", "msg": "{steps} steps in {win} min. Both clocks reset.", "prio": 4},
     "moved": {"title": "Good", "msg": "Moved enough, timer reset. You can stop walking.", "prio": 4},
-    "snoozed": {"title": "Snoozed", "msg": "Snoozed {snooze} min. Reminders are muted, the sitting timer keeps counting ({min} min now).", "prio": 1},
+    # "on": False = not sent (2026-12-22, too many messages): the tapped button shows ✔️ in the ntfy app, and the level
+    # reached is sent right after a snooze ends. Keep the types: an unknown one in settings.json voids all saved texts.
+    "snoozed": {"title": "Snoozed", "msg": "Snoozed {snooze} min. Reminders are muted, the sitting timer keeps counting ({min} min now).", "prio": 1, "on": False},
     # After the loud phase of level 4 (loud_limit_min) all sound stops and this quiet one repeats instead.
     "giveup": {"title": "Still sitting", "msg": "{min} min without moving. Sounds are paused until you move.", "prio": 2, "repeat_s": 900},
-    "snooze_end": {"title": "Snooze ended", "msg": "Snooze over, you have been sitting {min} min.", "prio": 2},
+    "snooze_end": {"title": "Snooze ended", "msg": "Snooze over, you have been sitting {min} min.", "prio": 2, "on": False},
     # Street phone battery: sent when an upload shows it at or below battery_warn_pct and unplugged; repeat_s = min gap.
     "battery": {"title": "Charge the street phone", "msg": "Street phone battery is at {battery}%. Plug it in.", "prio": 4, "repeat_s": 840},
     # Street phone answers the Pi's pings (it is home) but its job has sent nothing for street_silent_min (Doze holds it back).
@@ -851,6 +853,8 @@ def validate(d):
                     if not 1 <= p <= 5:
                         raise ValueError(f"{typ} priority must be 1-5")
                     base[typ]["prio"] = p
+                if "on" in v and "on" in base[typ]:
+                    base[typ]["on"] = bool(v["on"])
                 if "alarm_text" in base[typ] and "alarm_text" in v:
                     txt = str(v["alarm_text"]).strip()
                     # emojis allowed; no quotes, backslashes or control characters (the phone script passes it on)
@@ -949,7 +953,7 @@ def action_buttons(mins):
     """ntfy allows 3 buttons: Walk (a short snooze plus close watching of your steps), then the 2 longest
     snoozes available right now, shortest first."""
     def mk(label, path):
-        return f"http, {label}, {PUBLIC}{path}, method=POST, headers.X-Token={TOKEN}, clear=true"
+        return f"http, {label}, {PUBLIC}{path}, method=POST, headers.X-Token={TOKEN}"     # no clear: the app then shows ✔️ or ❌️ on the button
     ms = sorted(avail_snoozes(mins)[:2])
     return "; ".join([mk("Walk", "/walk")] + [mk(f"{m} min", f"/snooze?min={m}") for m in ms])
 
@@ -1007,9 +1011,11 @@ class _Fmt(dict):
         return "{" + k + "}"
 
 
-def send(typ, **ctx):
-    """Send the notification of this type with the texts and priority from the settings."""
+def send(typ, test=False, **ctx):
+    """Send the notification of this type with the texts and priority from the settings, unless it is switched off."""
     n = SET["notif"][typ]
+    if not n.get("on", True) and not test:
+        return
     mins = sitting_min()
     ctx.setdefault("min", int(mins))
     ctx.setdefault("stale", SET["stale_min"])
@@ -3395,7 +3401,7 @@ class H(BaseHTTPRequestHandler):
                     return self.reply(400, {"errors": ["unknown notification type"]})
                 alarm = False
                 with lock:
-                    send(typ, snooze=5)
+                    send(typ, test=True, snooze=5)
                     if is_reminder(typ) and SET["phone_alarm"] and int(typ[5:]) in alarm_levels():
                         S["alarm_test"] = int(typ[5:]) + (10 if typ.startswith("brisk") else 0)   # the phone plays this level's alarm too
                         S["walk_until"] = time.time() + 60         # fast reports so it plays soon
