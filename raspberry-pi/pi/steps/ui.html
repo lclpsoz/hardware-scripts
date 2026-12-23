@@ -297,7 +297,7 @@
     .hour { grid-template-columns: minmax(0, 1fr); }
     #heroCard .bar { margin-top: 10px; }
     #heroCard .hero { margin-bottom: 10px; }
-    #snz { flex-wrap: wrap; margin-left: 0 !important; width: 100%; justify-content: flex-start !important; }
+    #snz { margin-left: 0 !important; width: 100%; justify-content: flex-start !important; }
     .tchip { flex-direction: column; align-items: flex-start; gap: 3px; padding: 6px 8px; }
     .tchip > div:last-child { flex-direction: column; align-items: flex-start; gap: 0; }
     .tchip .n { white-space: normal; line-height: 1.2; }
@@ -428,8 +428,8 @@
   .bk .tr .mk span { position: absolute; top: 13px; left: 50%; transform: translateX(-50%); font-size: 11px; color: var(--muted); white-space: nowrap; }
   .card.paused .bk { opacity: .45; filter: grayscale(.7); }
   @media (max-width: 640px) { #heroCard .bar { height: 40px; border-radius: 20px; margin: 12px 0 58px; } #heroCard .fill { border-radius: 20px; } #heroCard .mark span { font-size: 17px; } #heroCard .mark span small { display: none; } }
-  /* phone: bigger Walk / Snooze buttons; the extra height (about 15 px) is taken from the empty space under the bar labels, so the card keeps its height */
-  @media (max-width: 640px) { #snz button { padding: 9px 16px; font-size: 17px; border-radius: 10px; } #heroCard .bar { margin-bottom: 43px; } }
+  /* phone: bigger Walk / Trip / Snooze buttons, always on one row: fitSnz() lowers --snzf when they do not fit */
+  @media (max-width: 640px) { #snz button { padding: 9px 16px; font-size: 17px; border-radius: 10px; } #snz > button, .snzw > button { flex: none; height: 36px; padding: 0 .65em !important; font-size: var(--snzf, 17px) !important; } #heroCard .bar { margin-bottom: 43px; } }
   /* Connections: one card per device, name | 24 h strip | age; the whole card follows the level */
   .hl { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
   .hc { display: grid; grid-template-columns: 150px minmax(0, 1fr) 92px; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); min-width: 0; --c: var(--ok); }
@@ -1307,6 +1307,7 @@ function render(d) {
     snz.appendChild(w);
   }
   if (st.mode === 'snoozed' && !rw.pause.active) add('Resume now', async () => { await api('/resume'); refresh(); }, 'primary');
+  fitSnz();
   $('snzNote').textContent = st.walk.active ? 'Walk: watching your steps closely (the phones upload every ' + settings.walk_upload_s + ' s, the watch syncs once a minute, just after it ends); it ends ' + settings.walk_idle_s + ' s after your last step (at least ' + settings.walk_wait_s + ' s after the press). ' + (st.mode === 'snoozed' ? 'Reminders muted, ' + Math.ceil(st.snooze_left_min) + ' min left.' : '') : st.mode === 'snoozed' ? 'Reminders and phone alarms are muted for ' + Math.ceil(st.snooze_left_min) + ' more min. The sitting timer keeps counting.' : '';
 
   $('tSteps').textContent = t.steps.toLocaleString();
@@ -1431,6 +1432,16 @@ function frame(svg, t0, t1, ymax, unit, g = G) {
 let GAP_MIN = 6;   // minutes without a report that count as "no data" (set from the report interval)
 
 const RG = { L: 36, R: 474, T: 7, B: 49 };
+// Phone: the buttons of the sitting card stay on one row; the text gets smaller until they
+// fit. With a fourth one (Resume now) even 12 px may not be enough: then they wrap instead of leaving the card.
+function fitSnz() {
+  const z = $('snz');
+  z.style.removeProperty('--snzf'); z.style.flexWrap = '';
+  if (!matchMedia('(max-width: 640px)').matches) return;
+  for (let f = 17; f > 12 && z.scrollWidth > z.clientWidth; f -= .5) z.style.setProperty('--snzf', f - .5 + 'px');
+  if (z.scrollWidth > z.clientWidth) { z.style.flexWrap = 'wrap'; z.style.setProperty('--snzf', '15px'); }
+}
+addEventListener('resize', fitSnz);
 function drawDevs(so) {
   $('tDevs').replaceChildren(...[['Main phone', so.phone, 'accent'], ['Street phone', so.street, 'away'], ['Watch', so.watch, 'ok'], ...(so.ride ? [['Cycling', so.ride, 'ride']] : [])].map(([n, v, c]) => {
     const r = document.createElement('div'); r.className = 'dv'; r.style.setProperty('--c', 'var(--' + c + ')');
