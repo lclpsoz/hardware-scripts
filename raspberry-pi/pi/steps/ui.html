@@ -215,7 +215,7 @@
   #heroCard .bar { margin: 6px 0 18px; }
   #heroCard .hero .hint { line-height: 1.2; }
   #heroCard .hero { gap: 0 20px; }
-  /* compact top: bell dot with options popover, (i) details, sitting card 2/3 + today tiles 1/3 */
+  /* compact top: bell dot with options popover, (i) details, sitting card, then the last hour and today's steps by device */
   main { position: relative; padding-top: 14px; }
   .hd { display: flex; align-items: center; gap: 8px; padding-right: 150px; margin: 0 0 8px; min-height: 28px; }
   .hd h1 { font-size: 20px; margin: 0; line-height: 1.2; }
@@ -266,11 +266,24 @@
   #deskCard { display: none; position: absolute; top: 34px; right: 0; width: 340px; max-width: calc(100vw - 32px); box-shadow: 0 8px 24px rgba(0,0,0,.35); }
   #deskCard.open { display: block; }
   #deskCard button { padding: 3px 8px; font-size: 13px; }
-  .topgrid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: stretch; }
+  .topgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .topgrid > #heroCard { margin: 0; display: flex; flex-direction: column; }
   #heroCard .bar { margin-top: auto; }
   #heroCard .hero { margin-bottom: 14px; }
-  .today { display: grid; grid-template-rows: repeat(4, 1fr); gap: 8px; }
+  .modes { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; align-self: center; }
+  .bankp { font-size: 13px; color: var(--muted); white-space: nowrap; } .bankp b { color: var(--warn); font-variant-numeric: tabular-nums; }
+  .hour { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 10px; }
+  .hour > .card { padding: 9px 12px; min-width: 0; }
+  .hour .ttl { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: var(--muted); }
+  .hour .ttl b { font-size: 20px; line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums; }
+  .wn { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .wn b { display: block; font-size: 22px; line-height: 1.15; font-variant-numeric: tabular-nums; } .wn small { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .dv { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 1.55; white-space: nowrap; }
+  .dv i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; } .dv b { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .hist { position: relative; height: 62px; display: flex; align-items: flex-end; gap: 1px; border-bottom: 1px solid var(--line); margin-top: 6px; }
+  .hist i { flex: 1; background: var(--accent); border-radius: 1px 1px 0 0; } .hist u { position: absolute; top: 0; bottom: 0; border-left: 1px dashed var(--muted); opacity: .55; }
+  .hx { position: relative; height: 15px; font-size: 11px; color: var(--muted); } .hx span { position: absolute; transform: translateX(-50%); white-space: nowrap; } .hx span:first-child { transform: none; }
+  .mvd { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
   .tchip { display: flex; align-items: center; gap: 9px; border-radius: 10px; padding: 3px 12px 3px 6px; min-width: 0; background: color-mix(in srgb, var(--c) 11%, var(--card)); border: 1px solid var(--line); }
   .tchip > div:last-child { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
   .tchip .ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c); flex: none; }
@@ -281,11 +294,10 @@
   .srcbox { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
   .topgrid > * { min-width: 0; }
   @media (max-width: 640px) {
-    .topgrid { grid-template-columns: minmax(0, 1fr); }
+    .hour { grid-template-columns: minmax(0, 1fr); }
     #heroCard .bar { margin-top: 10px; }
     #heroCard .hero { margin-bottom: 10px; }
     #snz { flex-wrap: wrap; margin-left: 0 !important; width: 100%; justify-content: flex-start !important; }
-    .today { grid-template-rows: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
     .tchip { flex-direction: column; align-items: flex-start; gap: 3px; padding: 6px 8px; }
     .tchip > div:last-child { flex-direction: column; align-items: flex-start; gap: 0; }
     .tchip .n { white-space: normal; line-height: 1.2; }
@@ -511,7 +523,7 @@
       </div>
       <div class="hero">
         <div><div style="display:flex;align-items:flex-start;gap:8px"><div class="big"><span id="sit">0</span> min</div><span class="info" tabindex="0" aria-label="Details" style="margin-top:9px">i<span class="tip"><div>Sitting means no <span id="goalN">300</span> steps in <span id="goalW">30</span> min. A brisk walk (<span id="bkN">300</span> steps in <span id="bkW">5</span> min) resets both clocks and is due every <span id="bkE">3 h</span>.</div><div class="hint" id="legend" style="margin:6px 0 0"></div><div id="snzNote" class="hint" style="margin-top:6px"></div></span></span></div><span id="next" class="hint" style="display:block;margin-top:-2px"></span></div>
-        <span id="mode" class="pill">…</span><span id="goalTag" class="goaltag hidden" title="Light mode after a ride"></span>
+        <span class="modes"><span id="mode" class="pill">…</span><span class="bankp" title="Pause bank: minutes you can pause the sitting clock, earned by walking">Bank <b id="tBank">0 min</b></span></span><span id="goalTag" class="goaltag hidden" title="Light mode after a ride"></span>
         <div class="row" id="snz" style="margin:0 0 0 auto;align-self:flex-start;justify-content:flex-end"></div>
       </div>
       <div class="bar" id="bar"><div class="fill" id="fill"></div></div>
@@ -529,11 +541,12 @@
       </div>
       <details class="hidden" id="reasonLog" style="margin-top:8px"><summary class="hint" style="cursor:pointer">Pauses with a reason</summary><ul id="reasonList" class="hint" style="margin:4px 0 0;padding-left:18px"></ul></details>
     </div>
-    <div class="today">
-      <div class="tchip" style="--c:var(--accent)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><ellipse cx="9" cy="8" rx="3.2" ry="4.6"/><ellipse cx="9" cy="17.5" rx="2.2" ry="2.3"/><ellipse cx="16" cy="6" rx="3" ry="4.2" opacity=".55"/><ellipse cx="16" cy="14.5" rx="2" ry="2.1" opacity=".55"/></svg></div><div><div class="v" id="tSteps">0</div><div class="n">Steps</div></div></div>
-      <div class="tchip" style="--c:var(--away)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><div class="v" id="tLong">0 min</div><div class="n">Longest sitting</div></div></div>
-      <div class="tchip" style="--c:var(--ok)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M22 7l-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/></svg></div><div><div class="v" id="tMoves">0</div><div class="n">Got up · <span id="tSnz"></span></div></div></div>
-      <div class="tchip" style="--c:var(--warn)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></div><div><div class="v" id="tBank">0 min</div><div class="n">Pause bank</div></div></div>
+    <div class="hour">
+      <div class="card"><div class="ttl"><span>Steps in the last</span></div>
+        <div class="wn"><div><b id="w5">–</b><small>5 min</small></div><div><b id="w15">–</b><small>15 min</small></div><div><b id="w30">–</b><small>30 min</small></div><div><b id="w60">–</b><small>60 min</small></div></div>
+        <div class="hist" id="hourBars" role="img" aria-label="Steps per minute in the last hour"></div>
+        <div class="hx" id="hourAxis"></div></div>
+      <div class="card"><div class="ttl" title="A minute seen by two devices counts once, so this is below their sum"><span>Steps today</span><b id="tSteps">0</b></div><div id="tDevs" style="margin-top:4px"></div></div>
     </div>
     </div>
 
@@ -597,6 +610,10 @@
     </div>
 
     <h2>Steps per hour today</h2>
+    <div class="mvd">
+      <div class="tchip" style="--c:var(--away)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><div class="v" id="tLong">0 min</div><div class="n">Longest sitting</div></div></div>
+      <div class="tchip" style="--c:var(--ok)"><div class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M22 7l-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/></svg></div><div><div class="v" id="tMoves">0</div><div class="n">Got up · <span id="tSnz"></span></div></div></div>
+    </div>
     <div class="card"><svg id="hours" viewBox="0 0 480 110" width="100%" role="img" aria-label="Steps per hour today"></svg></div>
 
     <h2>Last 14 days</h2>
@@ -1293,6 +1310,7 @@ function render(d) {
   $('snzNote').textContent = st.walk.active ? 'Walk: watching your steps closely (the phones upload every ' + settings.walk_upload_s + ' s, the watch syncs once a minute, just after it ends); it ends ' + settings.walk_idle_s + ' s after your last step (at least ' + settings.walk_wait_s + ' s after the press). ' + (st.mode === 'snoozed' ? 'Reminders muted, ' + Math.ceil(st.snooze_left_min) + ' min left.' : '') : st.mode === 'snoozed' ? 'Reminders and phone alarms are muted for ' + Math.ceil(st.snooze_left_min) + ' more min. The sitting timer keeps counting.' : '';
 
   $('tSteps').textContent = t.steps.toLocaleString();
+  drawDevs(st.sources_today);
   $('tLong').textContent = Math.round(t.longest_min) + ' min';
   $('tMoves').textContent = t.moves; $('tSnz').textContent = Object.values(t.snoozes).reduce((a, b) => a + b, 0) + ' snoozes';
   $('repNow').textContent = 'Right now the phone is asked to report every ' + st.report_every_s + ' s' + (st.walking ? ' (walking detected).' : '.') + ' The change reaches the phone after its next report.';
@@ -1413,6 +1431,23 @@ function frame(svg, t0, t1, ymax, unit, g = G) {
 let GAP_MIN = 6;   // minutes without a report that count as "no data" (set from the report interval)
 
 const RG = { L: 36, R: 474, T: 7, B: 49 };
+function drawDevs(so) {
+  $('tDevs').replaceChildren(...[['Main phone', so.phone, 'accent'], ['Street phone', so.street, 'away'], ['Watch', so.watch, 'ok'], ...(so.ride ? [['Cycling', so.ride, 'ride']] : [])].map(([n, v, c]) => {
+    const r = document.createElement('div'); r.className = 'dv'; r.style.setProperty('--c', 'var(--' + c + ')');
+    const b = document.createElement('b'); b.textContent = v.toLocaleString(); r.append(document.createElement('i'), n, b); return r;
+  }));
+}
+// The last hour at the top: one bar per clock minute, the running one included, so a window of N min is the last N + 1
+// bars. The same rule as widget_info's last hour in steps.py, so the 60 min number equals the widget's.
+function drawHour(m) {
+  const n = 61, cur = Math.floor(m.now / 60) * 60, v = new Array(n).fill(0), left = w => (n - 1 - w) / n * 100 + '%';
+  m.minutes.forEach(x => { const k = n - 1 - (cur - x[0]) / 60; if (k >= 0 && k < n) v[k] += x[4]; });
+  [5, 15, 30, 60].forEach(w => { $('w' + w).textContent = Math.round(v.slice(n - 1 - w).reduce((a, b) => a + b, 0)).toLocaleString(); });
+  const mx = Math.max(60, ...v);
+  $('hourBars').replaceChildren(...v.map((x, k) => { const i = document.createElement('i'); i.style.height = x / mx * 100 + '%'; i.title = hhmm(cur - (n - 1 - k) * 60) + ' · ' + Math.round(x) + ' steps'; return i; }),
+    ...[30, 15, 5].map(w => { const u = document.createElement('u'); u.style.left = left(w); return u; }));
+  $('hourAxis').replaceChildren(...[60, 30, 15, 5].map(w => { const e = document.createElement('span'); e.style.left = left(w); e.textContent = w === 60 ? '60 min ago' : w; return e; }));
+}
 function drawRate(m) {
   // Steps per minute from the merged per-minute series (a minute counts the larger of phone, street phone and watch),
   // the same numbers the sitting timer uses. Buckets are 1 min for 1 h, wider for longer ranges; time inside a
@@ -1531,7 +1566,7 @@ function battState(r) {            // row = [time, pct, charging, temp*10, mA, s
   return bits.length ? bits.join(' · ') + '.' : '';
 }
 async function loadSamples() {
-  try { GAP_MIN = Math.max(6, 3 * (settings.report_idle_s || 60) / 60); const j = await api('/api/samples?hours=' + range); const mm = await api('/api/minutes?hours=' + range); drawRate(mm); drawReports(j, mm); drawPings(await api('/api/pings?hours=' + range)); drawBattery(await api('/api/battery?hours=168')); } catch (e) { if (e.message !== 'token') msg('Cannot load reports: ' + e.message, 'err'); }
+  try { GAP_MIN = Math.max(6, 3 * (settings.report_idle_s || 60) / 60); const j = await api('/api/samples?hours=' + range); const mm = await api('/api/minutes?hours=' + range); drawHour(mm); drawRate(mm); drawReports(j, mm); drawPings(await api('/api/pings?hours=' + range)); drawBattery(await api('/api/battery?hours=168')); } catch (e) { if (e.message !== 'token') msg('Cannot load reports: ' + e.message, 'err'); }
 }
 document.querySelectorAll('#rng button').forEach(b => b.onclick = () => {
   range = Number(b.dataset.h);
