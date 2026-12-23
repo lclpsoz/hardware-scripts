@@ -1646,12 +1646,18 @@ def put_minute(m, i, v, add=False):
     return delta
 
 
+def restarted(n0, n1):
+    """True when a counter that went from n0 to n1 began again at 0 (the phone restarted). A small drop is an old reading
+    sent late, not a restart: on 2026-12-23 the main phone's went 83627 -> 83619 -> 83627 and the whole 83619 was counted."""
+    return n1 < n0 / 2
+
+
 def spread(i, t0, n0, t1, n1, restart_counts=False):
     """Credit the steps between two counter samples to the minutes they happened in, in proportion to the time in
-    each minute (a 15-minute street sample is spread over its 15 minutes). A lower counter means the phone restarted:
-    the street phone then counts the new value, the main phone counts nothing. A gap over an hour is credited to
+    each minute (a 15-minute street sample is spread over its 15 minutes). A much lower counter means the phone
+    restarted (see restarted): its new value counts if restart_counts. A slightly lower one counts nothing. A gap over an hour is credited to
     the minute it ended in, since nothing says when. Returns the steps credited."""
-    d = n1 - n0 if n1 >= n0 else (n1 if restart_counts else 0)
+    d = n1 - n0 if n1 >= n0 else (n1 if restart_counts and restarted(n0, n1) else 0)
     if d <= 0:
         return 0
     if t1 <= t0 or t1 - t0 > 3600:
@@ -2289,13 +2295,14 @@ def add_samples(rows, manual=False):
                 # (as for the street phone), if it is at most RESTART_SPM steps per minute since the last sample (a bad
                 # reading cannot add thousands). Before, nothing counted: fine when it sampled every minute, but with
                 # 20-min samples and the step keeper the steps from the restart to the first sample were lost (230 on 12-06).
-                fresh = n < pn and n <= RESTART_SPM * max(1.0, (ts - pt) / 60)
+                fresh = restarted(pn, n) and n <= RESTART_SPM * max(1.0, (ts - pt) / 60)
                 if spread(0, pt, pn, ts, n, restart_counts=fresh) or n > pn:
                     S["walk"]["last_step"] = max(S["walk"]["last_step"], float(ts))
                     S["main_up"], S["flat_n"] = float(ts), 0
-                if n < pn:                          # phone rebooted: counter restarted
+                if n < pn:                          # phone rebooted (counter restarted) or an old reading
                     samples.clear()
-                    log("main phone counter went down", pn, "->", n, "(restart):", "counted" if fresh else "not counted, too many for the time")
+                    log("main phone counter went down", pn, "->", n, "(restart): counted" if fresh else
+                        "(restart): not counted, too many for the time" if restarted(pn, n) else "(old reading): not counted")
             samples.append((ts, n))
             while samples and samples[0][0] < ts - SET["move_window_s"]:
                 samples.popleft()
