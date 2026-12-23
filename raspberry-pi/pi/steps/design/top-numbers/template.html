@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steps page top: options</title>
+<style>
+  :root { --bg:#151514; --card:#1f1f1d; --text:#ecece8; --muted:#a3a39c; --line:#33332f; --accent:#f06292; }
+  body.lt { --bg:#f6f6f4; --card:#fff; --text:#1d1d1b; --muted:#6b6b66; --line:#e2e2dc; --accent:#c2185b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:1360px; margin:0 auto; padding:20px 16px 150px; }
+  h1 { font-size:23px; margin:0 0 4px; } h2 { font-size:19px; margin:34px 0 4px; }
+  p { margin:4px 0; color:var(--muted); max-width:820px; } p b { color:var(--text); }
+  button { font:inherit; color:var(--text); cursor:pointer; }
+  .ctl { position:sticky; top:0; z-index:5; background:var(--bg); padding:8px 0; display:flex; flex-wrap:wrap; gap:6px 16px; border-bottom:1px solid var(--line); }
+  .ctl div { display:flex; gap:6px; align-items:center; }
+  .ctl button { font-size:13px; padding:5px 11px; border-radius:999px; border:1px solid var(--line); background:var(--card); }
+  .ctl button.on, .q button.sel { border-color:var(--accent); color:var(--accent); font-weight:600; }
+  .opt { margin:16px 0; padding:14px; border:2px solid var(--line); border-radius:14px; background:var(--card); cursor:pointer; }
+  .opt.sel { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent); }
+  .opt.ref { cursor:default; border-style:dashed; }
+  .opt h3 { margin:0; font-size:17px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .k { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; background:var(--accent); color:#fff; font-size:14px; flex:none; }
+  .tag { font-size:11px; font-weight:600; padding:1px 8px; border-radius:999px; border:1px solid var(--muted); color:var(--muted); }
+  .tag.sug { border-color:var(--accent); color:var(--accent); }
+  .opt > p { font-size:14px; margin-bottom:10px; }
+  .full { font-size:14px; color:var(--accent); margin-left:auto; font-weight:400; }
+  .frames { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+  .frames figure { margin:0; min-width:0; }
+  .desk { flex:1 1 560px; max-width:900px; } .phone { flex:0 1 390px; }
+  figcaption { font-size:12px; color:var(--muted); margin-bottom:4px; }
+  .fit { overflow:hidden; border:1px solid var(--line); border-radius:10px; }
+  .phone .fit { border-radius:20px; border-width:3px; }
+  iframe { border:0; display:block; transform-origin:0 0; pointer-events:none; }
+  .q { display:flex; flex-wrap:wrap; gap:10px; margin-top:8px; }
+  .q button { flex:1 1 230px; text-align:left; padding:10px 12px; border:2px solid var(--line); border-radius:12px; background:var(--card); }
+  .q small { display:block; color:var(--muted); font-weight:400; }
+  .copy { position:fixed; inset:auto 0 0 0; z-index:9; background:var(--card); border-top:1px solid var(--line); padding:10px 16px; display:flex; gap:10px; align-items:center; }
+  .copy textarea { flex:1; min-width:0; height:62px; resize:none; font:13px/1.4 ui-monospace,monospace; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+  .copy button { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:12px 16px; font-weight:600; }
+  body.fullview { overflow:hidden; } body.fullview main, body.fullview .copy { display:none; }
+  #fv { position:fixed; inset:0; width:100%; height:100%; pointer-events:auto; }
+  #fb { position:fixed; right:12px; bottom:12px; z-index:10; background:var(--accent); color:#fff; padding:10px 16px; border-radius:999px; text-decoration:none; font-weight:600; box-shadow:0 4px 16px #0006; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Steps page: what goes at the top</h1>
+  <p>Each frame is cut where the screen ends, so what you see is the first fold. Numbers are made up; the total is below the sum of the devices because a minute seen by two of them counts once. Tap an option to choose it, or open it full size to see it as a real page on this device.</p>
+  <div class="ctl" id="ctl">
+    <div><button data-theme="dk">Dark</button><button data-theme="lt">Light</button></div>
+    <div><button data-st="sit">Sitting</button><button data-st="walk">Just walked</button><button data-st="ride">Ride day</button></div>
+  </div>
+  <h2>1. The top of the page</h2>
+  <div id="opts"></div>
+  <h2>2. Where longest sitting and got up go</h2>
+  <p>Both are below the first fold. Open an option full size and scroll to see it in place.</p>
+  <div class="q" id="qmoved">
+    <button data-v="tiles above Steps per hour today">Tiles above "Steps per hour today" <small>Same tiles as now, in the section about the day (suggested)</small></button>
+    <button data-v="one line under Connections">One line under Connections <small>Text only, closer to the top</small></button>
+    <button data-v="only in the history table">Only in the history table <small>It already has both, per day</small></button>
+  </div>
+  <h2>3. Pause bank</h2>
+  <div class="q" id="qbank">
+    <button data-v="keep small at the top">Keep it at the top, small <small>Next to the mode, on the sitting card (suggested)</small></button>
+    <button data-v="only in the Snooze · Pause menu">Only in the Snooze · Pause menu <small>It already shows the minutes there</small></button>
+  </div>
+</main>
+<div class="copy"><textarea id="out" readonly aria-label="Your choices"></textarea><button id="cp">Copy choices</button></div>
+<script>
+const UICSS = /*UICSS*/;
+const DARK = /*DARK*/;
+const $ = id => document.getElementById(id), n = v => v.toLocaleString('en-US');
+const Q = new URLSearchParams(location.search);
+const sel = { top: Q.get('opt') || 'A', moved: 'tiles above Steps per hour today', bank: 'keep small at the top',
+  theme: Q.get('theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'lt' : 'dk'), st: Q.get('st') || 'sit' };
+if (Q.get('moved')) sel.moved = Q.get('moved');
+if (Q.get('bank')) sel.bank = Q.get('bank');
+
+// name, colour, steps in the last 5 / 15 / 30 / 60 min, today. `all` = the larger source of each minute, so below the sum.
+const DATA = {
+  sit:  { sit: 23, brisk: 72, all: [12, 51, 214, 742, 4312], dev: [['Main phone', 'accent', 0, 31, 188, 690, 2140], ['Street phone', 'away', 0, 0, 0, 0, 610], ['Watch', 'ok', 12, 48, 205, 718, 3905]] },
+  walk: { sit: 1, brisk: 3, all: [486, 812, 840, 1102, 7946], dev: [['Main phone', 'accent', 486, 798, 811, 1010, 5120], ['Street phone', 'away', 0, 0, 0, 0, 1284], ['Watch', 'ok', 210, 530, 566, 868, 7208]] },
+  ride: { sit: 41, brisk: 118, all: [0, 8, 36, 129, 12984], dev: [['Main phone', 'accent', 0, 0, 22, 95, 2140], ['Street phone', 'away', 0, 0, 0, 0, 610], ['Watch', 'ok', 0, 8, 34, 121, 3905], ['Cycling', 'ride', 0, 0, 0, 0, 8672]] },
+};
+const W = [5, 15, 30, 60];
+const D = () => DATA[sel.st];
+
+const EXTRA = `
+  body { background:var(--bg); } main { position:relative; }
+  .num { font-variant-numeric:tabular-nums; }
+  .modes { display:flex; flex-direction:column; align-items:flex-start; gap:2px; align-self:center; }
+  .bankp { display:inline-flex; gap:5px; align-items:center; font-size:13px; color:var(--muted); white-space:nowrap; } .bankp b { color:var(--warn); }
+  .ttl { font-size:12px; color:var(--muted); display:flex; justify-content:space-between; gap:8px; align-items:baseline; }
+  .ttl b { color:var(--text); font-size:20px; line-height:1.1; }
+  .bx { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:9px 12px; min-width:0; }
+  .dv { display:flex; align-items:center; gap:8px; font-size:14px; line-height:1.55; white-space:nowrap; } .dv i { width:9px; height:9px; border-radius:50%; background:var(--c); flex:none; } .dv b { margin-left:auto; padding-left:12px; }
+  .wn { display:grid; } .wn > div { min-width:0; } .wn b { display:block; font-size:22px; line-height:1.15; } .wn small { font-size:12px; color:var(--muted); white-space:nowrap; }
+  .side { display:flex; flex-direction:column; gap:8px; width:198px; } .side .bx { flex:1; display:flex; flex-direction:column; justify-content:center; }
+  .side .wn { grid-template-columns:1fr 1fr; gap:4px 12px; margin-top:3px; }
+  .one { grid-template-columns:minmax(0,1fr); }
+  .strip { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px; }
+  .w4 { grid-template-columns:repeat(4,1fr); gap:10px; } .strip .w4 { margin-top:12px; } .strip .w4 b { font-size:28px; }
+  .strip .srow { margin:3px 0; grid-template-columns:6.6em 1fr 3.6em; }
+  .mx { width:100%; border-collapse:collapse; } .mx th, .mx td { border:0; border-top:1px solid var(--line); padding:5px 4px; text-align:right; font-size:15px; white-space:nowrap; }
+  .mx th { font-size:12px; color:var(--muted); font-weight:500; } .mx tr:first-child th { border-top:0; padding-top:0; }
+  .mx td:first-child, .mx th:first-child { text-align:left; } .mx i { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--c); margin-right:7px; }
+  .mx .tot td { font-weight:700; font-size:19px; } .mx .z { color:var(--muted); opacity:.6; } .mx td:last-child, .mx th:last-child { padding-left:14px; }
+  .lead { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:10px; } .lead .bx b { display:block; font-size:32px; line-height:1.1; } .lead small { font-size:13px; color:var(--muted); white-space:nowrap; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; } .chips .bx { flex:1 1 0; padding:6px 12px; border-left:4px solid var(--c); } .chips small { display:block; font-size:12px; color:var(--muted); white-space:nowrap; } .chips b { font-size:19px; line-height:1.2; }
+  .hist { position:relative; height:62px; display:flex; align-items:flex-end; gap:1px; border-bottom:1px solid var(--line); margin-top:6px; } .hist i { flex:1; background:var(--accent); border-radius:1px 1px 0 0; }
+  .hist u { position:absolute; top:0; bottom:0; border-left:1px dashed var(--muted); opacity:.55; }
+  .hx { position:relative; height:15px; font-size:11px; color:var(--muted); } .hx span { position:absolute; transform:translateX(-50%); white-space:nowrap; } .hx span:first-child { transform:none; } .hx span:last-child { transform:translateX(-100%); }
+  .hour { display:grid; grid-template-columns:minmax(0,1fr) 200px; gap:10px; margin-top:10px; }
+  .mvd { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px; }
+  .fake { height:110px; display:flex; align-items:flex-end; gap:4px; } .fake i { flex:1; background:var(--accent); opacity:.8; border-radius:2px 2px 0 0; }
+  @media (max-width:640px) {
+    main { padding-left:12px; padding-right:12px; }
+    .side { width:auto; } .side .wn { grid-template-columns:repeat(4,1fr); gap:8px; } .side .dvs { display:grid; }
+    .strip, .hour { grid-template-columns:minmax(0,1fr); gap:8px; } .strip .w4 { margin-top:4px; } .strip .w4 b { font-size:24px; }
+    .lead { gap:6px; } .lead .bx { padding:7px 8px; } .lead .bx b { font-size:22px; } .lead small { font-size:12px; }
+    .chips { gap:6px; } .chips .bx { padding:5px 8px; flex-basis:40%; }
+    .mx th, .mx td { padding:5px 2px; font-size:14px; } .mx th { font-size:12px; } .mx .tot td { font-size:16px; } .mx td:last-child, .mx th:last-child { padding-left:8px; }
+  }`;
+
+const svg = p => '<svg class="i" viewBox="0 0 24 24">' + p + '</svg>';
+const I = {
+  steps: '<ellipse cx="9" cy="8" rx="3.2" ry="4.6"/><ellipse cx="9" cy="17.5" rx="2.2" ry="2.3"/><ellipse cx="16" cy="6" rx="3" ry="4.2" opacity=".55"/><ellipse cx="16" cy="14.5" rx="2" ry="2.1" opacity=".55"/>',
+  long: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', up: '<path d="M22 7l-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>',
+  bank: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+};
+const chip = (c, i, v, t) => '<div class="tchip" style="--c:var(--' + c + ')"><div class="ic">' + svg(I[i]) + '</div><div><div class="v">' + v + '</div><div class="n">' + t + '</div></div></div>';
+const HEAD = '<div class="hd"><h1>Steps reminders</h1><span class="info">i</span></div><div class="nwrap"><a class="ridebtn gearbtn">' +
+  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></a>' +
+  '<a class="ridebtn"><span class="rin"><svg viewBox="0 0 24 24"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg></span></a>' +
+  '<button class="awk auto"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></button>' +
+  '<button class="ndot"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></button></div>';
+const dur = m => m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0');
+
+function hero(now) {
+  const d = D(), mk = (v, t, max) => '<div class="mark" style="left:' + v / max * 100 + '%"><span><small>' + t + '</small>' + v + '</span></div>';
+  const bank = !now && sel.bank.startsWith('keep') ? '<span class="bankp">Bank <b>24 min</b></span>' : '';
+  return '<div class="card" id="heroCard"><div class="hero"><div><div style="display:flex;align-items:flex-start;gap:8px"><div class="big">' + d.sit + ' min</div><span class="info" style="margin-top:9px">i</span></div><span class="hint" style="display:block;margin-top:-2px">next reminder in ' + (50 - d.sit) + ' min</span></div>' +
+    '<span class="modes"><span class="pill watching">watching</span>' + bank + '</span><div class="row" id="snz" style="margin:0 0 0 auto;align-self:flex-start;justify-content:flex-end"><button class="primary">Walk</button><button>Trip mode</button><button>Snooze · Pause ▾</button></div></div>' +
+    '<div class="bar"><div class="fill" style="background:var(--ok);width:' + d.sit / 92 * 100 + '%"></div>' + [[50, 'Light'], [60, 'Mid'], [70, 'High'], [80, 'Constant']].map(x => mk(x[0], x[1], 92)).join('') + '</div>' +
+    '<div class="bk"><div class="lbl"><span><b>Brisk walk ' + dur(d.brisk) + '</b> · 300 in 5 min</span><span>due in ' + dur(180 - d.brisk) + '</span></div><div class="tr"><div class="f" style="width:' + d.brisk / 260 * 100 + '%"></div>' +
+    [180, 200, 220, 240].map((v, i) => '<div class="mk" style="left:' + v / 260 * 100 + '%">' + (i % 3 ? '' : '<span>' + (i ? '4 h' : '3 h') + '</span>') + '</div>').join('') + '</div></div></div>';
+}
+const devs = () => D().dev.map(x => '<div class="dv num" style="--c:var(--' + x[1] + ')"><i></i>' + x[0] + '<b>' + n(x[6]) + '</b></div>').join('');
+const wins = cls => '<div class="wn num ' + cls + '">' + W.map((w, i) => '<div><b>' + n(D().all[i]) + '</b><small>' + w + ' min</small></div>').join('') + '</div>';
+const today = () => '<div class="ttl num"><span>Steps today</span><b>' + n(D().all[4]) + '</b></div>';
+const bars = () => { const mx = Math.max(...D().dev.map(x => x[6])); return D().dev.map(x => '<div class="srow" style="--c:var(--' + x[1] + ')"><span>' + x[0] + '</span><div class="sbar"><i style="width:' + x[6] / mx * 100 + '%"></i></div><b>' + n(x[6]) + '</b></div>').join(''); };
+function matrix() {
+  const cell = v => '<td class="num' + (v ? '' : ' z') + '">' + n(v) + '</td>';
+  return '<div class="bx" style="margin-top:10px"><table class="mx"><tr><th>Last</th>' + W.map(w => '<th>' + w + ' min</th>').join('') + '<th>Today</th></tr><tr class="tot"><td>All</td>' + D().all.map(cell).join('') + '</tr>' +
+    D().dev.map(x => '<tr style="--c:var(--' + x[1] + ')"><td><i></i>' + x[0] + '</td>' + x.slice(2).map(cell).join('') + '</tr>').join('') + '</table></div>';
+}
+function hour() {                                          // one bar per minute, adding up to the four totals
+  const [a, b, c, d] = D().all, m = new Array(60).fill(0);
+  const put = (from, len, sum) => { const k = Math.max(1, Math.min(len, Math.ceil(sum / 95))), s = from + Math.floor((len - k) / 2); for (let i = 0; i < k; i++) m[s + i] = Math.floor(sum / k) + (i < sum % k ? 1 : 0); };
+  put(0, 30, d - c); put(30, 15, c - b); put(45, 10, b - a); put(55, 5, a);
+  const mx = Math.max(60, ...m), pos = w => (60 - w) / 60 * 100;
+  return '<div class="hour"><div class="bx"><div class="ttl"><span>Steps in the last</span></div>' + wins('w4') + '<div class="hist">' + m.map(v => '<i style="height:' + v / mx * 100 + '%"></i>').join('') + [30, 15, 5].map(w => '<u style="left:' + pos(w) + '%"></u>').join('') + '</div>' +
+    '<div class="hx"><span style="left:0">60 min ago</span><span style="left:50%">30</span><span style="left:75%">15</span><span style="left:91.6%">5</span></div></div><div class="bx">' + today() + '<div style="margin-top:4px">' + devs() + '</div></div></div>';
+}
+const solo = '<div class="topgrid one">';
+const OPTS = [
+  { k: 'A', name: 'Two tiles beside the sitting card', tags: ['suggested', 'keeps the current layout'], desc: 'The four tiles become two: steps today by device, and the last 5, 15, 30 and 60 minutes. On the phone they stack under the card.',
+    html: () => '<div class="topgrid">' + hero() + '<div class="side"><div class="bx">' + today() + '<div class="dvs">' + devs() + '</div></div><div class="bx"><div class="ttl"><span>Steps in the last</span></div>' + wins('') + '</div></div></div>' },
+  { k: 'B', name: 'Two cards under the sitting card', tags: ['reuses the device bars'], desc: 'The sitting card takes the full width. Below it, larger recent numbers and device bars like the ones further down the page. On a computer it is taller than A.',
+    html: () => solo + hero() + '</div><div class="strip"><div class="bx"><div class="ttl"><span>Steps in the last</span></div>' + wins('w4') + '</div><div class="bx">' + today() + '<div style="margin-top:4px">' + bars() + '</div></div></div>' },
+  { k: 'C', name: 'One table', tags: ['most detail'], desc: 'Every device in every window, so you can also see which device counted the last 5 minutes and which one is behind. Smaller numbers, more to read.',
+    html: () => solo + hero() + '</div>' + matrix() },
+  { k: 'D', name: 'Recent steps first', tags: [], desc: 'The four recent numbers are the first thing on the page, then the sitting card, then one chip per device.',
+    html: () => '<div class="lead num">' + W.map((w, i) => '<div class="bx"><b>' + n(D().all[i]) + '</b><small>last ' + w + ' min</small></div>').join('') + '</div>' + solo + hero() + '</div><div class="chips num">' + [['All today', 'text', 0, 0, 0, 0, D().all[4]], ...D().dev].map(x => '<div class="bx" style="--c:var(--' + x[1] + ')"><b>' + n(x[6]) + '</b><small>' + x[0] + '</small></div>').join('') + '</div>' },
+  { k: 'E', name: 'Last hour chart', tags: [], desc: 'The four numbers over a bar per minute, so you also see when you walked. The tallest option, and it partly repeats the "Steps per minute" chart below.',
+    html: () => solo + hero() + '</div>' + hour() },
+];
+const NOW = { k: 'now', html: () => '<div class="topgrid">' + hero(true) + '<div class="today">' + chip('accent', 'steps', n(D().all[4]), 'Steps') + chip('away', 'long', '48 min', 'Longest sitting') + chip('ok', 'up', '5', 'Got up · 1 snoozes') + chip('warn', 'bank', '24 min', 'Pause bank') + '</div></div>' };
+
+function below(now) {                                      // enough of the rest of the page to judge the fold and the moved numbers
+  const hc = (nm, t) => '<div class="hc ok"><div class="nm"><span class="dt"></span>' + nm + '</div><div class="hs"><i style="flex:70"></i><i class="n" style="flex:6"></i><i style="flex:24"></i></div><div class="tm">' + t + '</div></div>';
+  const h = [0, 0, 0, 0, 0, 0, 0, 14, 40, 22, 61, 35, 80, 18, 30, 52, 24];
+  const v = now ? '' : sel.moved;
+  return '<h2>Connections, last 24 h</h2><div class="hl">' + hc('Main phone', '20 s') + hc('Watch', '4 min') + hc('Street phone', '2 h') + '</div>' +
+    (v.startsWith('one line') ? '<p class="hint" style="margin-top:12px">Longest sitting today <b style="color:var(--text)">48 min</b> · got up <b style="color:var(--text)">5</b> times · 1 snooze</p>' : '') +
+    '<h2>Steps per minute</h2><div class="card"><div class="fake">' + h.concat(h).map(x => '<i style="height:' + x + '%"></i>').join('') + '</div></div>' +
+    '<p class="hint" style="text-align:center;margin:22px 0">… the other charts stay as they are …</p><h2>Steps per hour today</h2>' +
+    (v.startsWith('tiles') ? '<div class="mvd">' + chip('away', 'long', '48 min', 'Longest sitting') + chip('ok', 'up', '5', 'Got up · 1 snooze') + '</div>' : '') +
+    '<div class="card"><div class="fake">' + h.map(x => '<i style="height:' + x + '%"></i>').join('') + '</div></div>';
+}
+const doc = o => '<!DOCTYPE html><meta name="viewport" content="width=device-width"><style>' + UICSS + (sel.theme === 'dk' ? DARK : '') + EXTRA + '</style><main>' + HEAD + o.html() + below(o === NOW) + '</main>';
+
+function frame(cls, label, w, h, o) {
+  const fig = document.createElement('figure'); fig.className = cls; fig.innerHTML = '<figcaption>' + label + '</figcaption><div class="fit"></div>';
+  const f = document.createElement('iframe'); f.width = w; f.height = h; f.tabIndex = -1; f.title = label; f.setAttribute('scrolling', 'no'); f.srcdoc = doc(o);
+  const box = fig.lastChild; box.appendChild(f);
+  new ResizeObserver(() => { const s = Math.min(1, box.clientWidth / w); f.style.transform = 'scale(' + s + ')'; box.style.height = h * s + (box.offsetHeight - box.clientHeight) + 'px'; f.style.marginBottom = -h + 'px'; }).observe(fig);
+  return fig;
+}
+const link = k => '?' + new URLSearchParams({ full: 1, opt: k, theme: sel.theme, st: sel.st, moved: sel.moved, bank: sel.bank });
+function card(o, title, desc, tags) {
+  const d = document.createElement('div'); d.className = 'opt' + (o === NOW ? ' ref' : ''); d.dataset.k = o.k;
+  d.innerHTML = '<h3>' + (o === NOW ? '' : '<span class="k">' + o.k + '</span>') + title + tags.map(t => '<span class="tag' + (t === 'suggested' ? ' sug' : '') + '">' + t + '</span>').join('') + '<a class="full" href="' + link(o.k) + '">Open full size</a></h3><p>' + desc + '</p>';
+  const fr = document.createElement('div'); fr.className = 'frames'; fr.append(frame('desk', 'Computer', 900, 620, o), frame('phone', 'Phone', 390, 720, o)); d.appendChild(fr);
+  if (o !== NOW) d.onclick = e => { if (!e.target.closest('a')) { sel.top = o.k; mark(); } };
+  return d;
+}
+function mark() {
+  document.querySelectorAll('.opt').forEach(x => x.classList.toggle('sel', x.dataset.k === sel.top));
+  document.querySelectorAll('#ctl button').forEach(b => b.classList.toggle('on', b.dataset.theme === sel.theme || b.dataset.st === sel.st));
+  document.querySelectorAll('.q').forEach(q => q.querySelectorAll('button').forEach(b => b.classList.toggle('sel', b.dataset.v === sel[q.id.slice(1)])));
+  $('out').value = 'Steps page top: option ' + sel.top + ' (' + OPTS.find(o => o.k === sel.top).name + '); longest sitting and got up: ' + sel.moved + '; pause bank: ' + sel.bank + '.';
+}
+function draw() {
+  document.body.classList.toggle('lt', sel.theme === 'lt');
+  $('opts').replaceChildren(card(NOW, 'Now', 'The current page, to compare.', []), ...OPTS.map(o => card(o, o.name, o.desc, o.tags)));
+  mark();
+}
+if (!OPTS.some(o => o.k === sel.top)) sel.top = 'A';
+if (Q.get('full')) {
+  document.body.classList.add('fullview'); document.body.classList.toggle('lt', sel.theme === 'lt');
+  const f = document.createElement('iframe'); f.id = 'fv'; f.title = 'Full size preview'; f.srcdoc = doc(Q.get('opt') === 'now' ? NOW : OPTS.find(o => o.k === sel.top));
+  const b = document.createElement('a'); b.id = 'fb'; b.textContent = 'Back to options'; Q.delete('full'); b.href = '?' + Q;
+  document.body.append(f, b);
+} else draw();
+$('ctl').onclick = e => { const b = e.target.closest('button'); if (!b) return; Object.assign(sel, b.dataset); draw(); };
+document.querySelectorAll('.q').forEach(q => q.onclick = e => { const b = e.target.closest('button'); if (!b) return; sel[q.id.slice(1)] = b.dataset.v; draw(); });
+$('cp').onclick = async () => {
+  const t = $('out'); let ok = false;
+  try { await navigator.clipboard.writeText(t.value); ok = true; } catch (e) { t.select(); ok = document.execCommand('copy'); }
+  $('cp').textContent = ok ? 'Copied' : 'Select and copy'; setTimeout(() => { $('cp').textContent = 'Copy choices'; }, 1500);
+};
+</script>
+</body>
+</html>
