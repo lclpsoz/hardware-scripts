@@ -172,7 +172,7 @@ NOTIF_DEFAULTS = {
                "alarm_text": "\U0001F45F Brisk walk! {since} since the last"},
     "brisk_moved": {"title": "Brisk walk done", "msg": "{steps} steps in {win} min. Both clocks reset.", "prio": 4},
     "moved": {"title": "Good", "msg": "Moved enough, timer reset. You can stop walking.", "prio": 4},
-    # "on": False = not sent (2026-12-22, too many messages): the tapped button shows ✔️ in the ntfy app, and the level
+    # "on": False = not sent (2026-12-22, too many messages): a tapped button's notification turns into a ✅ one (confirm), and the level
     # reached is sent right after a snooze ends. Keep the types: an unknown one in settings.json voids all saved texts.
     "snoozed": {"title": "Snoozed", "msg": "Snoozed {snooze} min. Reminders are muted, the sitting timer keeps counting ({min} min now).", "prio": 1, "on": False},
     # After the loud phase of level 4 (loud_limit_min) all sound stops and this quiet one repeats instead.
@@ -949,11 +949,11 @@ def avail_snoozes(mins):
     return sorted({m for m, below in SET["snooze_opts"] if not below or mins < below}, reverse=True)
 
 
-def action_buttons(mins):
+def action_buttons(mins, seq=""):
     """ntfy allows 3 buttons: Walk (a short snooze plus close watching of your steps), then the 2 longest
-    snoozes available right now, shortest first."""
+    snoozes available right now, shortest first. seq = this notification's id, so its button can replace it (confirm)."""
     def mk(label, path):
-        return f"http, {label}, {PUBLIC}{path}, method=POST, headers.X-Token={TOKEN}"     # no clear: the app then shows ✔️ or ❌️ on the button
+        return f"http, {label}, {PUBLIC}{path}{'&' if '?' in path else '?'}n={seq}, method=POST, headers.X-Token={TOKEN}"     # no clear: a failure shows ❌️ on the button, a success is replaced by confirm()
     ms = sorted(avail_snoozes(mins)[:2])
     return "; ".join([mk("Walk", "/walk")] + [mk(f"{m} min", f"/snooze?min={m}") for m in ms])
 
@@ -968,7 +968,18 @@ NTFY_PUBLIC_HOST = E("NTFY_PUBLIC_HOST", "ntfy.lan")       # how the phones reac
 ICON_GOOD = ("moved", "snoozed", "snooze_end")
 
 
-def notify(msg, prio=3, title="Move!", tags="walking", mins=None, topic_suffix="", icon="steps-remind", cache=True):
+def confirm(seq, title, msg):
+    """A tapped button worked: replace its notification by a silent one with a green check (ntfy tag white_check_mark).
+    2 s later, because the app first redraws the old one with its own grey tick and would overwrite ours."""
+    if not re.fullmatch(r"s[0-9a-f]{12}", seq or ""):
+        return                                            # pressed on the web page, which shows it itself
+    suffix = "-street" if route_street() else ""
+    th = threading.Timer(2, notify, (msg, 2, title, "white_check_mark"), {"topic_suffix": suffix, "icon": "steps-good", "cache": False, "seq": seq})
+    th.daemon = True
+    th.start()
+
+
+def notify(msg, prio=3, title="Move!", tags="walking", mins=None, topic_suffix="", icon="steps-remind", cache=True, seq=""):
     """Send to ntfy. mins is given for reminders: they get the buttons. cache=False: ntfy delivers it only to apps
     connected right now and keeps no copy for later (see uncached)."""
     if not TOPIC:
@@ -978,7 +989,10 @@ def notify(msg, prio=3, title="Move!", tags="walking", mins=None, topic_suffix="
     if not cache:
         h["Cache"] = "no"
     if mins is not None:
-        h["Actions"] = action_buttons(mins)
+        seq = "s" + os.urandom(6).hex()
+        h["Actions"] = action_buttons(mins, seq)
+    if seq:
+        h["X-Sequence-ID"] = seq
     try:
         req = urllib.request.Request(f"{NTFY_URL}/{TOPIC}{topic_suffix}", data=msg.encode(), headers=h, method="POST")
         urllib.request.urlopen(req, timeout=5).read()
@@ -3203,6 +3217,7 @@ class H(BaseHTTPRequestHandler):
                     begin_snooze(m, "walk", now)
                     S["walk"]["start"] = now
                     send("snoozed", snooze=m)
+                    confirm((q.get("n") or [""])[0], "Walk started", "Reminders are muted while you walk.")
                     log("walk pressed: snoozed", m, "min, fast mode for at least", SET["walk_wait_s"], "s, then until", SET["walk_idle_s"], "s without a step")
                 return self.reply(200, {"snoozed_min": m, "next_s": SET["walk_upload_s"]})
             if u.path == "/snooze":
@@ -3215,6 +3230,8 @@ class H(BaseHTTPRequestHandler):
                                                 "available": ok})
                     begin_snooze(m, "snooze", now)
                     send("snoozed", snooze=m)
+                    confirm((q.get("n") or [""])[0], f"Snoozed {m} min",
+                            "Reminders are muted until " + time.strftime("%H:%M", time.localtime(now + m * 60)) + ".")
                 return self.reply(200, {"snoozed_min": m})
             if u.path == "/resume":
                 with lock:
