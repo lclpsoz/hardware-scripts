@@ -11,7 +11,7 @@ def check(ok, what):
     fails += not ok
 
 sent = []
-s.notify = lambda msg, prio=3, title="", tags="", mins=None, topic_suffix="", icon="", cache=True: sent.append((title, topic_suffix))
+s.notify = lambda msg, prio=3, title="", tags="", mins=None, topic_suffix="", icon="", cache=True, seq="": sent.append((title, topic_suffix))
 
 t = time.time()
 # --- pause with a reason: 90 min sitting, 45 min pause -> 45 min, frozen

@@ -968,15 +968,38 @@ NTFY_PUBLIC_HOST = E("NTFY_PUBLIC_HOST", "ntfy.lan")       # how the phones reac
 ICON_GOOD = ("moved", "snoozed", "snooze_end")
 
 
+SHOWN = {}      # type -> (topic suffix, id) of its newest reminder, so a repeat can take its place
+
+
+def take_down(typ):
+    """Remove the last copy of this reminder from the phone, right before a repeat is sent: one notification per level
+    instead of a pile. Each copy has its own id on purpose. Re-using the id would update it without a sound (the app
+    alerts once per id), and ntfy keeps removals in its cache, so one replayed after a reconnect could remove the
+    current copy; this way it only names one that is already gone."""
+    suffix, seq = SHOWN.pop(typ, ("", ""))
+    if not (TOPIC and seq):
+        return
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"{NTFY_URL}/{TOPIC}{suffix}/{seq}", method="DELETE"), timeout=5).read()
+    except Exception as e:  # the old copy just stays; the reminder itself matters more
+        log("could not remove the previous reminder:", e)
+
+
 def confirm(seq, title, msg):
     """A tapped button worked: replace its notification by a silent one with a green check (ntfy tag white_check_mark).
     2 s later, because the app first redraws the old one with its own grey tick and would overwrite ours."""
     if not re.fullmatch(r"s[0-9a-f]{12}", seq or ""):
         return                                            # pressed on the web page, which shows it itself
     suffix = "-street" if route_street() else ""
+    for typ in [k for k, v in SHOWN.items() if v[1] == seq]:
+        del SHOWN[typ]                                    # it becomes the green check: a later repeat must not remove it
     th = threading.Timer(2, notify, (msg, 2, title, "white_check_mark"), {"topic_suffix": suffix, "icon": "steps-good", "cache": False, "seq": seq})
     th.daemon = True
     th.start()
+
+
+def new_seq():
+    return "s" + os.urandom(6).hex()
 
 
 def notify(msg, prio=3, title="Move!", tags="walking", mins=None, topic_suffix="", icon="steps-remind", cache=True, seq=""):
@@ -989,7 +1012,7 @@ def notify(msg, prio=3, title="Move!", tags="walking", mins=None, topic_suffix="
     if not cache:
         h["Cache"] = "no"
     if mins is not None:
-        seq = "s" + os.urandom(6).hex()
+        seq = seq or new_seq()
         h["Actions"] = action_buttons(mins, seq)
     if seq:
         h["X-Sequence-ID"] = seq
@@ -1025,8 +1048,9 @@ class _Fmt(dict):
         return "{" + k + "}"
 
 
-def send(typ, test=False, **ctx):
-    """Send the notification of this type with the texts and priority from the settings, unless it is switched off."""
+def send(typ, test=False, again=False, **ctx):
+    """Send the notification of this type with the texts and priority from the settings, unless it is switched off.
+    again = a repeat: it takes the place of the last one of this type (take_down)."""
     n = SET["notif"][typ]
     if not n.get("on", True) and not test:
         return
@@ -1045,10 +1069,15 @@ def send(typ, test=False, **ctx):
         msg, title = n["msg"], n["title"]
     if typ.startswith("level"):
         msg += brisk_note(t)
-    notify(msg, n["prio"], title, TAGS.get(typ, "walking"), mins if is_reminder(typ) else None,
-           "-phone" if typ in PHONE_TYPES else "-street" if route_street(t) else "",
+    suffix, seq = "-phone" if typ in PHONE_TYPES else "-street" if route_street(t) else "", ""
+    if again:
+        take_down(typ)
+    if not test and (is_reminder(typ) or typ == "giveup"):
+        seq = new_seq()
+        SHOWN[typ] = (suffix, seq)
+    notify(msg, n["prio"], title, TAGS.get(typ, "walking"), mins if is_reminder(typ) else None, suffix,
            PHONE_ICONS.get(typ, "steps-phone") if typ in PHONE_TYPES else "steps-good" if typ in ICON_GOOD else "steps-remind",
-           cache=not uncached(typ, n))
+           cache=not uncached(typ, n), seq=seq)
 
 
 def alarm_label(code):
@@ -2722,7 +2751,7 @@ def tick():
                 gap = SET["notif"]["giveup"]["repeat_s"]
                 if gap and t - S["last_repeat"] >= gap:
                     S["last_repeat"] = t
-                    send("giveup", min=int(mins))
+                    send("giveup", again=True, min=int(mins))
             elif limit and S["l4_since"] and t - S["l4_since"] >= limit:
                 S["quiet_phase"], S["last_repeat"] = True, t       # enough noise: only quiet notifications from now
                 want_dismiss()                                       # and the last timer stops ringing
@@ -2730,11 +2759,11 @@ def tick():
                 send("giveup", min=int(mins))
             elif S["l4_repeat"] and t - S["last_repeat"] >= S["l4_repeat"]:
                 S["last_repeat"] = t
-                send("level4", min=int(mins))
+                send("level4", again=True, min=int(mins))
                 S["l4_repeat"] = min(S["l4_repeat"] * 2, max(SET["notif_backoff_max_s"], cfg["repeat_s"]))
         elif cfg["repeat_s"] and t - S["last_repeat"] >= cfg["repeat_s"]:
             S["last_repeat"] = t
-            send(f"level{lvl}", min=int(mins))
+            send(f"level{lvl}", again=True, min=int(mins))
 
 
 def brisk_tick(t):
@@ -2765,11 +2794,11 @@ def brisk_tick(t):
             log("brisk level 4 loud phase over, quiet until a brisk walk")
         elif S["b4_repeat"] and t - S["brisk_repeat"] >= S["b4_repeat"]:
             S["brisk_repeat"] = t
-            send("brisk4")
+            send("brisk4", again=True)
             S["b4_repeat"] = min(S["b4_repeat"] * 2, max(SET["notif_backoff_max_s"], cfg["repeat_s"]))
     elif cfg["repeat_s"] and t - S["brisk_repeat"] >= cfg["repeat_s"]:
         S["brisk_repeat"] = t
-        send(f"brisk{lvl}")
+        send(f"brisk{lvl}", again=True)
 
 
 def loop():
