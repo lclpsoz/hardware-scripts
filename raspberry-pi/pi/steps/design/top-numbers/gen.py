@@ -1,4 +1,6 @@
-"""Builds preview.html from template.html with the CSS of ../../ui.html, so the mocks look like steps.lan."""
+"""Builds preview.html from template.html with the CSS of ../../ui.html, so the mocks look like steps.lan.
+Option E was built on 2026-12-23. preview.html was made from the page before that; a rebuild uses the current CSS, which no
+longer has the "Now" tiles' .today rules."""
 import json, pathlib, re
 here = pathlib.Path(__file__).parent
 ui = (here / "../../ui.html").read_text()
