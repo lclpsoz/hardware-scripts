@@ -83,6 +83,7 @@
   .seg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
   .seg button { padding: 6px 12px; }
   .seg button[aria-pressed=true] { background: var(--ride); border-color: var(--ride); color: var(--card); font-weight: 600; }
+  .col { width: 64px; height: 38px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
   .ttl { font: inherit; color: var(--text); padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
   .mapout { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
   .mapout img { max-width: 100%; max-height: 60vh; border-radius: 10px; }
@@ -344,7 +345,8 @@ const MAP_INFO = {
   temp: ['Temperature', (r, sm) => sm.tmp_max != null ? [String(sm.tmp_max), '°C'] : null], steps: ['Steps', r => [r.steps.toLocaleString('pt-BR'), '']], effort: ['Effort', r => r.effort ? [r.effort + '/10', ''] : null] };
 const MAP_SHAPES = { post: ['Post 4:5', 540, 675], square: ['Square', 540, 540], story: ['Story 9:16', 540, 960], wide: ['Wide 16:9', 860, 484] };
 const RAMP = ['#2b83ba', '#4db6ac', '#fdd835', '#fb8c00', '#d32f2f'];
-const mapOpt = { style: 'positron', shape: 'post', color: 'solid', layout: 'bar', info: ['dist', 'time', 'speed'], title: 'Ride', date: true, trimStart: 200, trimEnd: 200 };
+const mapOpt = { style: 'positron', shape: 'post', color: 'solid', layout: 'bar', info: ['dist', 'time', 'speed'], title: 'Ride', date: true, trimStart: 200, trimEnd: 200,
+  over: false, bg: 'auto', bgColor: '', bgAlpha: 60, ink: 'auto' };     // the info: over the route's space or beside it, and what is behind it ('' = the style's colour)
 try { const o = JSON.parse(localStorage.getItem('rideMap') || '{}'); for (const k in mapOpt) if (typeof o[k] === typeof mapOpt[k]) mapOpt[k] = o[k]; if (o.trim === false && o.trimStart == null) mapOpt.trimStart = mapOpt.trimEnd = 0; } catch (e) {}   // the last choices, kept in this browser
 if (!MAP_STYLES[mapOpt.style] || mapOpt.style === 'photo') mapOpt.style = 'positron';
 if (!MAP_SHAPES[mapOpt.shape]) mapOpt.shape = 'post';
@@ -396,9 +398,10 @@ async function renderMap(r, P, d) {
   const wide = W > H, bar = rows(cells, wide ? 6 : cells.length === 4 ? 4 : 3), big = rows(cells, cells.length > 3 || wide ? (wide ? 4 : 2) : 1);
   const barH = (cells.length || head) ? bar.length * 48 + (head ? 26 : 0) + 34 : 0, bigH = (head ? 34 : 0) + big.length * 74 + 20;
   const pad = { top: 44, left: 36, right: 36, bottom: 44 };
-  if (o.layout === 'bar') pad.bottom = Math.max(44, barH + 24);
-  if (o.layout === 'big') pad.top = Math.min(H * .7, bigH + 34);
-  if (o.layout === 'side' && (cells.length || head)) pad.left = 176;
+  if (o.over) { /* the words lie on the map: the route keeps the whole picture */ }
+  else if (o.layout === 'bar') pad.bottom = Math.max(44, barH + 24);
+  else if (o.layout === 'big') pad.top = Math.min(H * .7, bigH + 34);
+  else if (o.layout === 'side' && (cells.length || head)) pad.left = 176;
   if (o.color !== 'solid' && o.layout !== 'big') pad.top += 14;
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;left:-9999px;top:0;width:' + W + 'px;height:' + H + 'px'; document.body.appendChild(host);
@@ -433,16 +436,28 @@ async function renderMap(r, P, d) {
       g.drawImage(photo, (cv.width - w) / 2, (cv.height - h) / 2, w, h); g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(0, 0, cv.width, cv.height);
     }
     g.drawImage(map.getCanvas(), 0, 0, cv.width, cv.height); g.scale(R, R);
-    const ink = dark ? '#ffffff' : '#1d1d1b', soft = dark ? 'rgba(255,255,255,.8)' : 'rgba(29,29,27,.65)', F = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', veil = dark ? '16,18,24' : '255,255,255';
-    const shade = (x0, y0, x1, y1, x, y, w, h) => { const f = g.createLinearGradient(x0, y0, x1, y1); f.addColorStop(0, 'rgba(' + veil + ',0)'); f.addColorStop(.4, 'rgba(' + veil + ',.88)'); f.addColorStop(1, 'rgba(' + veil + ',.97)'); g.fillStyle = f; g.fillRect(x, y, w, h); };
+    const F = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', veil = dark ? '16,18,24' : '255,255,255', styleInk = dark ? '#ffffff' : '#1d1d1b';
+    // behind the info: automatic is a fade on the maps (see-through when it lies over them) and nothing elsewhere
+    const kind = o.bg === 'auto' ? (real ? 'fade' : 'none') : o.bg, alpha = kind === 'none' ? 0 : o.bg === 'auto' ? (o.over ? .6 : .97) : o.bgAlpha / 100;
+    const back = o.bg !== 'auto' && /^#[0-9a-f]{6}$/i.test(o.bgColor) ? [1, 3, 5].map(k => parseInt(o.bgColor.slice(k, k + 2), 16)) : veil.split(',').map(Number);
+    const backDark = back[0] * .299 + back[1] * .587 + back[2] * .114 < 150, light = o.ink === 'auto' ? (alpha >= .45 ? backDark : dark) : o.ink === 'white';
+    const ink = light ? '#ffffff' : '#1d1d1b', soft = light ? 'rgba(255,255,255,.85)' : 'rgba(29,29,27,.72)', halo = real && alpha < .8 ? (light ? 'rgba(0,0,0,.55)' : 'rgba(255,255,255,.8)') : '';
+    const shade = (x0, y0, x1, y1, x, y, w, h) => { const c = back.join(','), f = g.createLinearGradient(x0, y0, x1, y1); f.addColorStop(0, 'rgba(' + c + ',0)'); f.addColorStop(.4, 'rgba(' + c + ',' + alpha * .9 + ')'); f.addColorStop(1, 'rgba(' + c + ',' + alpha + ')'); g.fillStyle = f; g.fillRect(x, y, w, h); };
+    const box = (x, y, w, h) => { g.fillStyle = 'rgba(' + back.join(',') + ',' + alpha + ')'; g.beginPath(); g.roundRect(x, y, w, h, 14); g.fill(); };
     const shadow = on => { g.shadowColor = on ? 'rgba(0,0,0,.65)' : 'transparent'; g.shadowBlur = on ? 8 * R : 0; };
-    const word = (t, x, y, font, color) => { g.font = font + ' ' + F; g.fillStyle = color; g.fillText(t, x, y); return g.measureText(t).width; };
+    const word = (t, x, y, font, color, edged = true) => { g.font = font + ' ' + F; if (halo && edged) { g.strokeStyle = halo; g.lineWidth = 3; g.lineJoin = 'round'; g.strokeText(t, x, y); } g.fillStyle = color; g.fillText(t, x, y); return g.measureText(t).width; };
     const fit = (t, px, max) => { do g.font = '700 ' + px + 'px ' + F; while (g.measureText(t).width > max && --px > 10); return px; };
     const words = cells.length || head;
-    if (words && real) {
+    const step = Math.min(66, (H - 100) / Math.max(1, cells.length)), named = o.title.trim();      // the side column's row height
+    const sideH = cells.length * step + (named ? 20 : 0) + (o.date ? 30 : 0), sideY = Math.max(40, (H - sideH) / 2);
+    if (words && kind === 'fade') {
       if (o.layout === 'bar') shade(0, H - barH - 50, 0, H, 0, H - barH - 50, W, barH + 50);
       if (o.layout === 'big') shade(0, bigH + 60, 0, 0, 0, 0, W, bigH + 60);
       if (o.layout === 'side') shade(200, 0, 0, 0, 0, 0, 200, H);
+    } else if (words && kind === 'box') {
+      if (o.layout === 'bar') box(12, H - barH - 8, W - 24, barH - 18);
+      if (o.layout === 'big') box(12, 12, W - 24, bigH - 8);
+      if (o.layout === 'side') box(10, sideY - 18, 158, sideH + 18);
     }
     if (!real && !plain) shadow(true);
     if (o.layout === 'bar') {
@@ -461,8 +476,8 @@ async function renderMap(r, P, d) {
       }); y += 74; });
       g.textAlign = 'left';
     } else if (o.layout === 'side') {
-      const step = Math.min(66, (H - 100) / Math.max(1, cells.length)); let y = Math.max(40, (H - cells.length * step - (head ? 40 : 0)) / 2);
-      if (o.title.trim() && head) { word(o.title.trim(), 22, y + 6, '700 ' + fit(o.title.trim(), 18, 140) + 'px', ink); y += 20; }
+      let y = sideY;
+      if (named) { word(named, 22, y + 6, '700 ' + fit(named, 18, 140) + 'px', ink); y += 20; }
       if (o.date) { word(brDay(r.start), 22, y + 4, '13px', soft); y += 30; }
       cells.forEach(([k, v, u]) => { word(k, 22, y + 8, '12px', soft); const w = word(v, 22, y + 34, '700 ' + Math.min(fit(v, 26, 105), step * .5) + 'px', ink); word(u, 26 + w, y + 34, '12px', soft); y += step; });
     }
@@ -471,12 +486,13 @@ async function renderMap(r, P, d) {
       g.font = '600 12px ' + F; const w = g.measureText(txt).width;
       shadow(false); g.fillStyle = 'rgba(' + veil + ',.85)'; g.beginPath(); g.roundRect(x, y, w + 106, 28, 14); g.fill();
       const f = g.createLinearGradient(x + 12, 0, x + 84, 0); RAMP.forEach((c, i) => f.addColorStop(i / (RAMP.length - 1), c)); g.fillStyle = f; g.beginPath(); g.roundRect(x + 12, y + 10, 72, 8, 4); g.fill();
-      word(txt, x + 92, y + 18, '600 12px', ink);
+      word(txt, x + 92, y + 18, '600 12px', styleInk, false);
     }
     if (real) {         // the map data's licence asks for this line on every picture with the map
       const t = 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap'; g.font = '9px ' + F; const w = g.measureText(t).width;
-      if (!(words && o.layout === 'bar')) { g.fillStyle = 'rgba(' + veil + ',.8)'; g.fillRect(W - w - 14, H - 18, w + 14, 18); }
-      word(t, W - w - 8, H - 7, '9px', soft);
+      const strip = !(words && o.layout === 'bar' && kind === 'fade' && alpha >= .8);
+      if (strip) { g.fillStyle = 'rgba(' + veil + ',.8)'; g.fillRect(W - w - 14, H - 18, w + 14, 18); }
+      word(t, W - w - 8, H - 7, '9px', strip ? styleInk : soft, false);
     }
     return await new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('the picture could not be made')), 'image/png'));
   } finally { clearTimeout(timer); if (map) map.remove(); host.remove(); }
@@ -535,10 +551,20 @@ function drawMap(r) {
       finally { file.value = ''; }
       styleBtns.mark(); draw();
     };
-    const styleBtns = pick1('Background', 'style', Object.entries(MAP_STYLES).map(([k, v]) => [k, v[0]]), v => { if (v !== 'photo') return true; file.click(); return false; });
+    const styleBtns = pick1('Background', 'style', Object.entries(MAP_STYLES).map(([k, v]) => [k, v[0]]), v => { setTimeout(() => showBg()); if (v !== 'photo') return true; file.click(); return false; });
     pick1('Shape', 'shape', Object.entries(MAP_SHAPES).map(([k, v]) => [k, v[0]]));
     pick1('Line colour', 'color', colors);
     pick1('Info layout', 'layout', [['bar', 'Bar at the bottom'], ['big', 'Big, on top'], ['side', 'Column at the side'], ['off', 'No info']]);
+    pick1('Info place', 'over', [[false, 'Its own space'], [true, 'Over the map']]);
+    const bw = document.createElement('div'); bw.className = 'row'; bw.style.cssText = 'margin-top:0;align-items:flex-end';
+    const cl = document.createElement('label'); cl.className = 'f'; cl.textContent = 'Its colour'; const ci = document.createElement('input'); ci.type = 'color'; ci.className = 'col'; cl.appendChild(ci);
+    const al = document.createElement('label'); al.className = 'f'; const as = document.createElement('span'); const ai = document.createElement('input'); ai.type = 'range'; ai.min = 5; ai.max = 100; ai.step = 5; al.append(as, ai);
+    const showBg = () => { bw.classList.toggle('hidden', mapOpt.bg === 'auto' || mapOpt.bg === 'none'); ci.value = mapOpt.bgColor || (MAP_STYLES[mapOpt.style][3] ? '#101218' : '#ffffff'); ai.value = mapOpt.bgAlpha; as.textContent = 'Its opacity: ' + ai.value + ' %'; };
+    pick1('Info background', 'bg', [['auto', 'Automatic'], ['none', 'None'], ['fade', 'Fade'], ['box', 'Box']], v => { if (v === 'auto') mapOpt.bgColor = ''; setTimeout(showBg); return true; });
+    ci.onchange = () => { mapOpt.bgColor = ci.value; draw(); };
+    ai.oninput = () => { as.textContent = 'Its opacity: ' + ai.value + ' %'; }; ai.onchange = () => { mapOpt.bgAlpha = +ai.value; draw(); };
+    bw.append(cl, al); ctl.appendChild(bw); showBg();
+    pick1('Info text', 'ink', [['auto', 'Automatic'], ['white', 'White'], ['black', 'Black']]);
     const iw = document.createElement('div'), is = document.createElement('span'); is.className = 'hint'; is.style.margin = '0'; is.textContent = 'Info to show (tap to add or remove)'; iw.appendChild(is);
     const ir = document.createElement('div'); ir.className = 'seg'; iw.appendChild(ir); ctl.appendChild(iw);
     const toggle = (name, on, set) => { const b = document.createElement('button'); b.textContent = name; b.setAttribute('aria-pressed', on()); b.onclick = () => { set(!on()); b.setAttribute('aria-pressed', on()); draw(); }; ir.appendChild(b); };
