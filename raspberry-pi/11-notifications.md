@@ -25,6 +25,8 @@ Messages are split by kind, one ntfy topic each, so the phone can give each its 
 
 A "Resolved: ..." message goes to the same topic as its alert. The suffix lives in `TOPIC_SUFFIX` in [pi/alerts/alerts.py](pi/alerts/alerts.py) (`category()` decides which topic a condition uses), in `notify` in [laptop/lib/common.sh](laptop/lib/common.sh) (fifth argument) and in `PHONE_TYPES` in [pi/steps/steps.py](pi/steps/steps.py).
 
+**New topic or suffix:** besides the sender, this table and the phone, add it to the notification history (`ntfy.lan/history`, in the private home-lan repo: a `[[topic]]` in `ntfy-history/topics.toml`, then `scripts/deploy-ntfy-history.sh`). The history keeps the listed topics for 30 days and does not find new ones by itself.
+
 ## Icons
 
 Every message carries an `Icon` header, so the phone shows a coloured icon at the right of the notification, collapsed and expanded. The small icon and the app name on the left are drawn by Android and stay "ntfy"; the title of each message is what names it.
