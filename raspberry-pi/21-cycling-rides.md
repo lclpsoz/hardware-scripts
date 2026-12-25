@@ -70,6 +70,17 @@ A ride is identified by its start, end and distance. Sending it again replaces i
 
 The uploaded file is kept as it came in `data/rides/<id>.<fit|tcx|gpx>`, and the **Download** button next to Delete gives it back unchanged (`GET /api/ride/file?id=`), named after the ride's date and time. Rides uploaded before this was added have no file: send the file again to keep it. The file is removed when you delete its ride.
 
+## Map picture
+
+**Make a picture** (the Map card) draws the route and gives a PNG to download, 1620 pixels wide (2580 for Wide), with a preview that follows every choice. The choices are remembered in the browser:
+
+- **Background:** four city maps (light, dark, night blue, city colours), transparent (to put over anything), white, black, two gradients, or your own photo, which never leaves the browser.
+- **Shape:** 4:5, square, 9:16, 16:9. **Line:** one colour, or coloured by speed or heart rate with a small scale.
+- **Info:** any of date, distance, moving time, average and max speed, climb, average and max heart rate, calories, total time, temperature, steps and effort, plus a title; as a bar at the bottom, big on top, a column at the side, or none.
+- **First and last 200 m:** hidden (the default, so a shared picture does not show where you live) or shown.
+
+It needs the ride's kept file, and one with positions. `GET /api/ride/track?id=` reads the positions from that file each time; they are stored nowhere else. The picture is made in the browser with [MapLibre](https://maplibre.org/) (loaded from jsDelivr with a pinned hash) and [OpenFreeMap](https://openfreemap.org/) (free, no key, OpenStreetMap data). Nothing is loaded from them until the button is pressed; then they see your address and, for the map backgrounds, which area is asked for, not the route. The credit line in the corner is required by the map data's licence. Test: `test_ride_track.py`.
+
 ## Effort, note and the text for a coach
 
 Under a ride's charts you can give an **effort** (1 to 10) and a **note** (up to 1000 characters: sleep, pain, wind). They are stored with the ride and stay when its file is sent again.

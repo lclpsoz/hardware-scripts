@@ -390,6 +390,42 @@ def from_bytes(b, cfg=None):
     return r
 
 
+# ---------- the route, for the map ----------
+def track(b):
+    """[[unix time, latitude, longitude], ...] of a file's bytes, in time order; [] when it has no positions. Read from
+    the kept file when the map asks for it: positions are stored nowhere else."""
+    raw, k = [], kind(b)
+    if k == "fit":
+        raw = [(r[253] + FIT_EPOCH, r[0] * 180 / 2 ** 31, r[1] * 180 / 2 ** 31) for gm, r in _fit_messages(b)
+               if gm == 20 and 253 in r and 0 in r and 1 in r]
+    elif k:
+        for ev, tp in _xml(b, "Trackpoint" if k == "tcx" else "trkpt"):
+            if ev == "start":
+                continue
+            t, lat, lon = None, _num(tp.get("lat")), _num(tp.get("lon"))
+            for c in tp.iter():
+                n = _local(c.tag)
+                if n in ("Time", "time") and c.text:
+                    t = _time(c.text)
+                elif n == "LatitudeDegrees":
+                    lat = _num(c.text)
+                elif n == "LongitudeDegrees":
+                    lon = _num(c.text)
+            if None not in (t, lat, lon):
+                raw.append((t, lat, lon))
+            if len(raw) > MAX_POINTS:
+                raise RideError("too many points")
+    out = []
+    for t, lat, lon in sorted(raw):
+        if not (-85 <= lat <= 85 and -180 <= lon <= 180) or (abs(lat) < 1e-6 and abs(lon) < 1e-6):
+            continue                                            # no satellite fix yet
+        if out and (t <= out[-1][0] or _hav(out[-1][1:], (lat, lon)) > 40 * (t - out[-1][0]) + 30):
+            if t - out[-1][0] < 60:                             # a jump no bike makes (40 m/s): a bad reading
+                continue
+        out.append([round(t, 1), round(lat, 6), round(lon, 6)])
+    return out
+
+
 # ---------- text for a coach (an LLM the owner pastes it into) ----------
 ZONE_NAMES = ["under Z1", "Z1", "Z2", "Z3", "Z4", "Z5"]
 

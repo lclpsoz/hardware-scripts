@@ -41,6 +41,7 @@ scripts and the ntfy buttons keep working unchanged. STEPS_REQUIRE_TOKEN=1 turns
                               again replaces its earlier steps. GET /api/rides lists them, GET /api/ride?id=... gives one whole
                               (per-minute steps, speed and heart rate, and hr_zones), GET /api/ride/points?id=... every point of the file and its summary,
                               GET /api/ride/file?id=... downloads the file as it was uploaded (rides sent since 2026-12-25),
+                              GET /api/ride/track?id=... the route read from the kept file, for the map picture,
                               GET /api/ride/coach?id=... a text about the ride and the ones before it, to paste into an LLM,
                               POST /api/ride/note?id=... {"effort": 1-10 or null, "note": text} how it felt,
                               POST /api/ride/delete?id=... removes one. The page: /rides.
@@ -3437,7 +3438,7 @@ class H(BaseHTTPRequestHandler):
                         return self.reply(200, f.read())
                 except (OSError, TypeError):
                     return self.reply(404, {"error": "no points for this ride: send its file again"})
-            if u.path == "/api/ride/file":         # the file as it was uploaded
+            if u.path in ("/api/ride/file", "/api/ride/track"):     # the file as it was uploaded; the route in it
                 with lock:
                     rec = next((x for x in rides if x["id"] == (q.get("id") or [""])[0]), None)
                     orig = rec and ride_orig(rec["id"])
@@ -3448,6 +3449,11 @@ class H(BaseHTTPRequestHandler):
                         raw = f.read()
                 except OSError:                             # the ride was deleted just now
                     return self.reply(404, {"error": "no file for this ride"})
+                if u.path == "/api/ride/track":
+                    try:
+                        return self.reply(200, {"track": ridelib.track(raw)})
+                    except ridelib.RideError as e:
+                        return self.reply(400, {"error": str(e)})
                 return self.reply(200, raw, RIDE_TYPES[orig[1]],
                                   time.strftime("ride-%Y-%m-%d-%H%M.", time.localtime(rec["start"])) + orig[1])
             if u.path == "/api/rides":

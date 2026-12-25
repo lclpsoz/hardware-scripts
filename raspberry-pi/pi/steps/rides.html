@@ -79,6 +79,14 @@
   .eff button { width: 40px; height: 40px; padding: 0; }
   .eff button[aria-pressed=true] { background: var(--ride); border-color: var(--ride); color: var(--card); font-weight: 600; }
   textarea { font: inherit; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); resize: vertical; }
+  .mapctl { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 16px 0 4px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .seg button { padding: 6px 12px; }
+  .seg button[aria-pressed=true] { background: var(--ride); border-color: var(--ride); color: var(--card); font-weight: 600; }
+  .ttl { font: inherit; color: var(--text); padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .mapout { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+  .mapout img { max-width: 100%; max-height: 60vh; border-radius: 10px; }
+  .mapout img:not([src]) { display: none; }
   #coachText { font: 12px/1.45 ui-monospace, monospace; margin-top: 10px; }
   .hidden { display: none !important; }
 </style>
@@ -97,6 +105,7 @@
       </div>
       <div class="card detail" id="detail"><p class="hint">No rides yet. Upload one on the left.</p></div>
     </div>
+    <div class="card hidden" id="map" style="margin-top:14px"></div>
     <div class="card hidden" id="deep" style="margin-top:14px"></div>
 
     <p class="hint" style="margin-top:18px">How rides become steps, and your heart-rate numbers: <a href="/settings#cycling">Settings → Cycling</a>.</p>
@@ -248,6 +257,7 @@ function drawDetail(r) {
   };
   wrap.onpointerleave = () => { cursor.style.display = 'none'; };
   drawFelt(r, box);
+  drawMap(r);
   loadDeep(r);
 }
 
@@ -291,6 +301,238 @@ function drawFelt(r, box) {
       catch (e) { out.focus(); out.select(); try { ok = document.execCommand('copy'); } catch (e2) {} }
       msg.textContent = ok ? 'Copied. Paste it into a chat with an LLM.' : 'Could not copy by itself: select the text below and copy it.';
     } catch (e) { msg.textContent = 'Failed: ' + e.message; }
+  };
+}
+
+// ---------- the map picture ----------
+// Drawn in the browser: MapLibre renders the city (OpenFreeMap, OpenStreetMap data) and the route off screen at the
+// picture's full size, then the numbers go on top on a canvas. The map servers see which area is asked for, never the
+// route. Loaded only when "Make a map" is pressed. The hashes pin the library: a changed file does not run.
+const ML = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl';
+const ML_JS = 'sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF', ML_CSS = 'sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK';
+let mlReady = null;
+const loadML = () => mlReady = mlReady || new Promise((ok, no) => {
+  const c = document.createElement('link'); c.rel = 'stylesheet'; c.href = ML + '.css'; c.integrity = ML_CSS; c.crossOrigin = 'anonymous'; document.head.appendChild(c);
+  const s = document.createElement('script'); s.src = ML + '.js'; s.integrity = ML_JS; s.crossOrigin = 'anonymous';
+  s.onload = ok; s.onerror = () => { mlReady = null; s.remove(); no(new Error('the map library did not load (is there internet?)')); }; document.head.appendChild(s);
+});
+// name, line, its edge, dark background, plain background (one colour or a gradient of two; absent for the maps)
+const MAP_STYLES = { positron: ['Map: light', '#fc4c02', '#ffffff', false], dark: ['Map: dark', '#ff6a2b', '#1a0d06', true], fiord: ['Map: night blue', '#ffb74d', '#1c2433', true],
+  liberty: ['Map: city colours', '#d81b60', '#ffffff', false], none: ['Transparent', '#fc4c02', 'rgba(0,0,0,.35)', true], white: ['White', '#fc4c02', '#ffffff', false, ['#ffffff', '#ffffff']],
+  black: ['Black', '#ff6a2b', '#000000', true, ['#101012', '#101012']], teal: ['Teal', '#ffffff', '#00695c', true, ['#26a69a', '#00504a']], sunset: ['Sunset', '#ffffff', '#8e2450', true, ['#ff8a3d', '#8e2475']],
+  photo: ['My photo', '#fc4c02', 'rgba(0,0,0,.45)', true] };
+const isMap = k => ['positron', 'dark', 'fiord', 'liberty'].includes(k);
+// every number the picture can show: key -> [name, value and unit from the ride r and its points d, or null when the file has none]
+const MAP_INFO = {
+  dist: ['Distance', r => [km(r.dist_m), 'km']], time: ['Moving time', r => [dur(r.moving_s), '']], speed: ['Average speed', r => [(r.dist_m / r.moving_s * 3.6).toFixed(1), 'km/h']],
+  max: ['Max speed', (r, sm) => sm.max_kmh != null ? [String(sm.max_kmh), 'km/h'] : null], climb: ['Climb', (r, sm) => sm.ascent_m != null ? [String(sm.ascent_m), 'm'] : null],
+  hr: ['Heart rate', r => r.avg_hr ? [String(r.avg_hr), 'bpm'] : null], hrmax: ['Max heart rate', r => r.max_hr ? [String(r.max_hr), 'bpm'] : null],
+  cal: ['Calories', (r, sm) => sm.calories ? [String(sm.calories), 'kcal'] : null], elapsed: ['Total time', r => [dur(r.end - r.start), '']],
+  temp: ['Temperature', (r, sm) => sm.tmp_max != null ? [String(sm.tmp_max), '°C'] : null], steps: ['Steps', r => [r.steps.toLocaleString('pt-BR'), '']], effort: ['Effort', r => r.effort ? [r.effort + '/10', ''] : null] };
+const MAP_SHAPES = { post: ['Post 4:5', 540, 675], square: ['Square', 540, 540], story: ['Story 9:16', 540, 960], wide: ['Wide 16:9', 860, 484] };
+const RAMP = ['#2b83ba', '#4db6ac', '#fdd835', '#fb8c00', '#d32f2f'];
+const mapOpt = { style: 'positron', shape: 'post', color: 'solid', layout: 'bar', info: ['dist', 'time', 'speed'], title: 'Ride', date: true, trim: true };
+try { const o = JSON.parse(localStorage.getItem('rideMap') || '{}'); for (const k in mapOpt) if (typeof o[k] === typeof mapOpt[k]) mapOpt[k] = o[k]; } catch (e) {}   // the last choices, kept in this browser
+if (!MAP_STYLES[mapOpt.style] || mapOpt.style === 'photo') mapOpt.style = 'positron';
+if (!MAP_SHAPES[mapOpt.shape]) mapOpt.shape = 'post';
+if (!Array.isArray(mapOpt.info)) mapOpt.info = ['dist', 'time', 'speed'];
+let mapPhoto = null;       // the owner's picture for the background; it never leaves the browser
+const rows = (a, n) => a.length ? [a.slice(0, n), ...rows(a.slice(n), n)] : [];
+
+const metres = (a, b) => { const k = Math.PI / 180, x = (b[2] - a[2]) * k * Math.cos((a[1] + b[1]) / 2 * k), y = (b[1] - a[1]) * k; return Math.hypot(x, y) * 6371000; };
+function rampColor(f) {
+  f = Math.min(1, Math.max(0, f)) * (RAMP.length - 1); const i = Math.min(RAMP.length - 2, Math.floor(f)), g = f - i;
+  const h = c => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)), a = h(RAMP[i]), b = h(RAMP[i + 1]);
+  return 'rgb(' + a.map((v, k) => Math.round(v + (b[k] - v) * g)).join(',') + ')';
+}
+// the route without its first and last 200 m, so the picture does not show where you live
+function trimEnds(P, m) {
+  let a = 0, b = P.length - 1;
+  while (a < b && metres(P[0], P[a]) < m) a++;
+  while (b > a && metres(P[P.length - 1], P[b]) < m) b--;
+  return b - a > 5 ? P.slice(a, b + 1) : null;
+}
+// colour stops along the line for speed or heart rate: {stops, lo, hi} (5th to 95th percentile), or null without data
+function routeColors(P, d, key) {
+  const T = d && d.cols.t, V = d && d.cols[key];
+  if (!V) return null;
+  let j = 0, sum = 0; const at = [], val = [];
+  P.forEach((p, i) => {
+    if (i) sum += metres(P[i - 1], p);
+    const t = p[0] - d.t0; while (j < T.length - 1 && T[j + 1] <= t + .5) j++;
+    at.push(sum); val.push(V[j]);
+  });
+  const s = val.filter(v => v != null).sort((a, b) => a - b);
+  if (!s.length || !sum) return null;
+  const lo = s[Math.floor(s.length * .05)], hi = Math.max(lo + 1, s[Math.floor(s.length * .95)]), N = 160, acc = Array.from({ length: N }, () => [0, 0]);
+  at.forEach((x, i) => { if (val[i] != null) { const c = acc[Math.min(N - 1, Math.floor(x / sum * N))]; c[0] += val[i]; c[1]++; } });
+  const stops = []; let last = lo;
+  acc.forEach((c, i) => { if (c[1]) last = c[0] / c[1]; stops.push((i + .5) / N, rampColor((last - lo) / (hi - lo))); });
+  return { stops, lo, hi };
+}
+const brDay = t => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(t * 1000));
+
+async function renderMap(r, P, d) {
+  const o = { ...mapOpt, info: [...mapOpt.info] }, photo = mapPhoto;      // the choices as they are now
+  const [, W, H] = MAP_SHAPES[o.shape], [, line, edge, dark, plain] = MAP_STYLES[o.style], R = 3;   // 3 picture pixels per map pixel: 1620 wide
+  const real = isMap(o.style), sm = (d && d.summary) || {};
+  const cells = Object.keys(MAP_INFO).filter(k => o.info.includes(k)).map(k => { const v = MAP_INFO[k][1](r, sm); return v && [MAP_INFO[k][0], ...v]; }).filter(Boolean);
+  const head = [o.title.trim(), o.date ? brDay(r.start) : ''].filter(Boolean).join(' · ');
+  // where the words go, and so the room left for the route
+  const wide = W > H, bar = rows(cells, wide ? 6 : cells.length === 4 ? 4 : 3), big = rows(cells, cells.length > 3 || wide ? (wide ? 4 : 2) : 1);
+  const barH = (cells.length || head) ? bar.length * 48 + (head ? 26 : 0) + 34 : 0, bigH = (head ? 34 : 0) + big.length * 74 + 20;
+  const pad = { top: 44, left: 36, right: 36, bottom: 44 };
+  if (o.layout === 'bar') pad.bottom = Math.max(44, barH + 24);
+  if (o.layout === 'big') pad.top = Math.min(H * .7, bigH + 34);
+  if (o.layout === 'side' && (cells.length || head)) pad.left = 176;
+  if (o.color !== 'solid' && o.layout !== 'big') pad.top += 14;
+  const host = document.createElement('div');
+  host.style.cssText = 'position:fixed;left:-9999px;top:0;width:' + W + 'px;height:' + H + 'px'; document.body.appendChild(host);
+  let map, timer;
+  try {
+    const co = P.map(p => [p[2], p[1]]), lon = co.map(c => c[0]), lat = co.map(c => c[1]);
+    const col = o.color === 'solid' ? null : routeColors(P, d, o.color);
+    map = new maplibregl.Map({ container: host, style: real ? 'https://tiles.openfreemap.org/styles/' + o.style : { version: 8, sources: {}, layers: [] }, pixelRatio: R,
+      interactive: false, attributionControl: false, fadeDuration: 0, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true },
+      bounds: [[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], fitBoundsOptions: { padding: pad, maxZoom: 16 } });
+    await new Promise((ok, no) => {
+      timer = setTimeout(() => no(new Error('the map took too long to load')), 45000);
+      map.on('error', e => { if (!map.getSource('route')) no(new Error('the map did not load' + (e.error && e.error.message ? ': ' + e.error.message : ''))); });
+      map.once('load', () => {
+        map.addSource('route', { type: 'geojson', lineMetrics: true, tolerance: .1, data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: co } } });
+        const L = map.getStyle().layers, under = (L[L.findLastIndex(l => l.type !== 'symbol') + 1] || {}).id;   // over every street, under the names that come after them
+        if (o.style === 'dark') L.forEach(l => {                    // this style is close to black: lift the streets and the water
+          if (l.type === 'line' && l['source-layer'] === 'transportation') map.setPaintProperty(l.id, 'line-color', '#454a55');
+          if (l.type === 'fill' && l['source-layer'] === 'water') map.setPaintProperty(l.id, 'fill-color', '#1b2a3d');
+        });
+        const look = { 'line-join': 'round', 'line-cap': 'round' };
+        map.addLayer({ id: 'edge', type: 'line', source: 'route', layout: look, paint: { 'line-color': edge, 'line-width': 7.5, 'line-opacity': .9 } }, under);
+        map.addLayer({ id: 'line', type: 'line', source: 'route', layout: look, paint: { 'line-width': 4.2, ...(col ? { 'line-gradient': ['interpolate', ['linear'], ['line-progress'], ...col.stops] } : { 'line-color': line }) } }, under);
+        map.once('idle', ok);
+      });
+    });
+    const cv = document.createElement('canvas'); cv.width = W * R; cv.height = H * R;
+    const g = cv.getContext('2d');
+    if (plain) { const f = g.createLinearGradient(0, 0, cv.width * .4, cv.height); f.addColorStop(0, plain[0]); f.addColorStop(1, plain[1]); g.fillStyle = f; g.fillRect(0, 0, cv.width, cv.height); }
+    if (o.style === 'photo' && photo) {        // fills the picture, cut at the sides or top, a little darker so the words read
+      const z = Math.max(cv.width / photo.width, cv.height / photo.height), w = photo.width * z, h = photo.height * z;
+      g.drawImage(photo, (cv.width - w) / 2, (cv.height - h) / 2, w, h); g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(0, 0, cv.width, cv.height);
+    }
+    g.drawImage(map.getCanvas(), 0, 0, cv.width, cv.height); g.scale(R, R);
+    const ink = dark ? '#ffffff' : '#1d1d1b', soft = dark ? 'rgba(255,255,255,.8)' : 'rgba(29,29,27,.65)', F = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', veil = dark ? '16,18,24' : '255,255,255';
+    const shade = (x0, y0, x1, y1, x, y, w, h) => { const f = g.createLinearGradient(x0, y0, x1, y1); f.addColorStop(0, 'rgba(' + veil + ',0)'); f.addColorStop(.4, 'rgba(' + veil + ',.88)'); f.addColorStop(1, 'rgba(' + veil + ',.97)'); g.fillStyle = f; g.fillRect(x, y, w, h); };
+    const shadow = on => { g.shadowColor = on ? 'rgba(0,0,0,.65)' : 'transparent'; g.shadowBlur = on ? 8 * R : 0; };
+    const word = (t, x, y, font, color) => { g.font = font + ' ' + F; g.fillStyle = color; g.fillText(t, x, y); return g.measureText(t).width; };
+    const fit = (t, px, max) => { do g.font = '700 ' + px + 'px ' + F; while (g.measureText(t).width > max && --px > 10); return px; };
+    const words = cells.length || head;
+    if (words && real) {
+      if (o.layout === 'bar') shade(0, H - barH - 50, 0, H, 0, H - barH - 50, W, barH + 50);
+      if (o.layout === 'big') shade(0, bigH + 60, 0, 0, 0, 0, W, bigH + 60);
+      if (o.layout === 'side') shade(200, 0, 0, 0, 0, 0, 200, H);
+    }
+    if (!real && !plain) shadow(true);
+    if (o.layout === 'bar') {
+      let y = H - barH;
+      if (head) { word(head, 24, y + 14, '600 ' + Math.min(15, fit(head, 15, W - 48)) + 'px', soft); y += 26; }
+      bar.forEach(row => { row.forEach(([k, v, u], i) => {
+        const cw = (W - 48) / Math.max(row.length, bar[0].length), x = 24 + i * cw, px = fit(v, 25, cw - (u ? 38 : 8));
+        word(k, x, y + 10, '12px', soft); const w = word(v, x, y + 36, '700 ' + px + 'px', ink); word(u, x + w + 4, y + 36, '12px', soft);
+      }); y += 48; });
+    } else if (o.layout === 'big') {
+      g.textAlign = 'center'; let y = 30;
+      if (head) { word(head, W / 2, y + 8, '600 ' + fit(head, 17, W - 48) + 'px', soft); y += 34; }
+      big.forEach(row => { row.forEach(([k, v, u], i) => {
+        const cw = (W - 48) / row.length, x = 24 + cw * (i + .5), t = v + (u ? ' ' + u : '');
+        word(k, x, y + 8, '600 14px', soft); word(t, x, y + 46, '700 ' + fit(t, 38, cw - 12) + 'px', ink);
+      }); y += 74; });
+      g.textAlign = 'left';
+    } else if (o.layout === 'side') {
+      const step = Math.min(66, (H - 100) / Math.max(1, cells.length)); let y = Math.max(40, (H - cells.length * step - (head ? 40 : 0)) / 2);
+      if (o.title.trim() && head) { word(o.title.trim(), 22, y + 6, '700 ' + fit(o.title.trim(), 18, 140) + 'px', ink); y += 20; }
+      if (o.date) { word(brDay(r.start), 22, y + 4, '13px', soft); y += 30; }
+      cells.forEach(([k, v, u]) => { word(k, 22, y + 8, '12px', soft); const w = word(v, 22, y + 34, '700 ' + Math.min(fit(v, 26, 105), step * .5) + 'px', ink); word(u, 26 + w, y + 34, '12px', soft); y += step; });
+    }
+    if (col) {          // what the colours mean: top left, or bottom left when the words are on top
+      const txt = Math.round(col.lo) + ' – ' + Math.round(col.hi) + (o.color === 'hr' ? ' bpm' : ' km/h'), y = o.layout === 'big' ? H - 44 : 14, x = o.layout === 'side' ? W - 14 - 106 - (g.font = '600 12px ' + F, g.measureText(txt).width) : 14;
+      g.font = '600 12px ' + F; const w = g.measureText(txt).width;
+      shadow(false); g.fillStyle = 'rgba(' + veil + ',.85)'; g.beginPath(); g.roundRect(x, y, w + 106, 28, 14); g.fill();
+      const f = g.createLinearGradient(x + 12, 0, x + 84, 0); RAMP.forEach((c, i) => f.addColorStop(i / (RAMP.length - 1), c)); g.fillStyle = f; g.beginPath(); g.roundRect(x + 12, y + 10, 72, 8, 4); g.fill();
+      word(txt, x + 92, y + 18, '600 12px', ink);
+    }
+    if (real) {         // the map data's licence asks for this line on every picture with the map
+      const t = 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap'; g.font = '9px ' + F; const w = g.measureText(t).width;
+      if (!(words && o.layout === 'bar')) { g.fillStyle = 'rgba(' + veil + ',.8)'; g.fillRect(W - w - 14, H - 18, w + 14, 18); }
+      word(t, W - w - 8, H - 7, '9px', soft);
+    }
+    return await new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('the picture could not be made')), 'image/png'));
+  } finally { clearTimeout(timer); if (map) map.remove(); host.remove(); }
+}
+
+function drawMap(r) {
+  const box = $('map'); box.textContent = ''; box.classList.remove('hidden');
+  const h = document.createElement('b'); h.style.fontSize = '17px'; h.textContent = 'Map'; box.appendChild(h);
+  const hint = document.createElement('p'); hint.className = 'hint'; box.appendChild(hint);
+  if (!r.file) { hint.textContent = 'The map needs the ride’s file, and this one was uploaded before files were kept. Upload it again to get its map.'; return; }
+  hint.textContent = 'A picture of your route to download, like Strava’s: on the city map, a plain colour, your photo, or nothing. The map comes from OpenFreeMap, which learns the area you look at, not your route.';
+  const go = document.createElement('button'); go.className = 'btn primary'; go.textContent = 'Make a picture'; box.appendChild(go);
+  go.onclick = async () => {
+    go.disabled = true; go.textContent = 'Loading…';
+    let P, d;
+    try {
+      const [t, pts] = await Promise.all([api('/api/ride/track?id=' + r.id), r.has_points ? api('/api/ride/points?id=' + r.id) : null, loadML()]);
+      P = t.track; d = pts;
+      if (P.length < 2) { hint.textContent = 'This file has no positions, so there is no route to draw.'; go.remove(); return; }
+    } catch (e) { hint.textContent = 'No map: ' + e.message; go.disabled = false; go.textContent = 'Try again'; return; }
+    go.remove();
+    const ctl = document.createElement('div'); ctl.className = 'mapctl';
+    const out = document.createElement('div'); out.className = 'mapout'; box.append(out, ctl);      // the picture first: on a phone the choices below it stay a short scroll away
+    const img = document.createElement('img'); img.alt = 'Map of the ride'; const msg = document.createElement('p'); msg.className = 'hint'; msg.setAttribute('role', 'status');
+    const a = document.createElement('a'); a.className = 'btn primary hidden'; a.textContent = 'Download map'; a.style.textDecoration = 'none';
+    out.append(msg, img, a);
+    let run = 0, busy = Promise.resolve();
+    const draw = () => {
+      const n = ++run; try { localStorage.setItem('rideMap', JSON.stringify(mapOpt)); } catch (e) {} msg.textContent = 'Drawing…'; img.style.opacity = .5;
+      busy = busy.then(async () => {
+        if (n !== run) return;                       // a newer choice is waiting
+        try {
+          const Q = mapOpt.trim ? trimEnds(P, 200) : P;
+          if (!Q) throw new Error('the ride is too short to hide its ends');
+          const b = await renderMap(r, Q, d);
+          if (n !== run || !box.contains(out)) return;
+          if (img.src) URL.revokeObjectURL(img.src);
+          img.src = a.href = URL.createObjectURL(b); a.download = 'ride-' + brDay(r.start).split('/').reverse().join('-') + '-' + hhmm(r.start).replace(':', '') + '-map.png';
+          a.classList.remove('hidden'); msg.textContent = '';
+        } catch (e) { msg.textContent = 'No map: ' + e.message; a.classList.add('hidden'); }
+        img.style.opacity = 1;
+      });
+    };
+    const pick1 = (label, key, opts, allow = () => true) => {
+      const w = document.createElement('div'), s = document.createElement('span'); s.className = 'hint'; s.style.margin = '0'; s.textContent = label; w.appendChild(s);
+      const row = document.createElement('div'); row.className = 'seg'; w.appendChild(row); ctl.appendChild(w);
+      const bs = opts.map(([v, n]) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { if (!allow(v)) return; mapOpt[key] = v; mark(); draw(); }; row.appendChild(b); return [v, b]; });
+      const mark = () => bs.forEach(([v, b]) => b.setAttribute('aria-pressed', mapOpt[key] === v)); mark(); return { mark };
+    };
+    const colors = [['solid', 'One colour'], ...(d && d.cols.v ? [['v', 'Speed']] : []), ...(d && d.cols.hr ? [['hr', 'Heart rate']] : [])];
+    if (!colors.some(c => c[0] === mapOpt.color)) mapOpt.color = 'solid';
+    const file = document.createElement('input'); file.type = 'file'; file.accept = 'image/*'; file.className = 'hidden'; box.appendChild(file);
+    file.onchange = async () => {
+      if (!file.files.length) return;
+      try { mapPhoto = await createImageBitmap(file.files[0]); mapOpt.style = 'photo'; } catch (e) { msg.textContent = 'This photo cannot be opened. Try a JPG or PNG.'; return; }
+      finally { file.value = ''; }
+      styleBtns.mark(); draw();
+    };
+    const styleBtns = pick1('Background', 'style', Object.entries(MAP_STYLES).map(([k, v]) => [k, v[0]]), v => { if (v !== 'photo') return true; file.click(); return false; });
+    pick1('Shape', 'shape', Object.entries(MAP_SHAPES).map(([k, v]) => [k, v[0]]));
+    pick1('Line colour', 'color', colors);
+    pick1('Info layout', 'layout', [['bar', 'Bar at the bottom'], ['big', 'Big, on top'], ['side', 'Column at the side'], ['off', 'No info']]);
+    const iw = document.createElement('div'), is = document.createElement('span'); is.className = 'hint'; is.style.margin = '0'; is.textContent = 'Info to show (tap to add or remove)'; iw.appendChild(is);
+    const ir = document.createElement('div'); ir.className = 'seg'; iw.appendChild(ir); ctl.appendChild(iw);
+    const toggle = (name, on, set) => { const b = document.createElement('button'); b.textContent = name; b.setAttribute('aria-pressed', on()); b.onclick = () => { set(!on()); b.setAttribute('aria-pressed', on()); draw(); }; ir.appendChild(b); };
+    toggle('Date', () => mapOpt.date, v => { mapOpt.date = v; });
+    Object.entries(MAP_INFO).forEach(([k, [name, get]]) => { if (get(r, (d && d.summary) || {})) toggle(name, () => mapOpt.info.includes(k), v => { mapOpt.info = v ? [...mapOpt.info, k] : mapOpt.info.filter(x => x !== k); }); });
+    const tw = document.createElement('label'); tw.className = 'f'; tw.textContent = 'Title'; const ti = document.createElement('input'); ti.className = 'ttl'; ti.maxLength = 40; ti.value = mapOpt.title; ti.onchange = () => { mapOpt.title = ti.value; draw(); }; tw.appendChild(ti); ctl.appendChild(tw);
+    pick1('First and last 200 m', 'trim', [[true, 'Hide'], [false, 'Show']]);
+    draw();
   };
 }
 
@@ -404,7 +646,7 @@ async function load() {
   rides = j.rides;
   if (!rides.some(r => r.id === sel)) sel = rides.length ? rides[0].id : '';
   drawList();
-  if (sel) await pick(sel); else { $('detail').innerHTML = '<p class="hint">No rides yet. Upload one on the left.</p>'; $('deep').classList.add('hidden'); }
+  if (sel) await pick(sel); else { $('detail').innerHTML = '<p class="hint">No rides yet. Upload one on the left.</p>'; $('deep').classList.add('hidden'); $('map').classList.add('hidden'); }
 }
 
 $('file').onchange = async () => {
