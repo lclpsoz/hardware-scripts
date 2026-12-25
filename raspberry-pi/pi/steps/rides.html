@@ -29,6 +29,7 @@
   .hint { color: var(--muted); font-size: 13px; margin: 6px 0; }
   button, .btn { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; }
   .btn.primary { display: inline-block; background: var(--accent); border-color: var(--accent); color: #fff; text-align: center; }
+  button:disabled { opacity: .5; cursor: default; }
   button:focus-visible, .btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
   .split { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
   .list { flex: 1 1 260px; display: flex; flex-direction: column; gap: 8px; }
@@ -192,7 +193,13 @@ function drawDetail(r) {
     if (!confirm('Delete this ride and its ' + r.steps.toLocaleString() + ' steps?')) return;
     try { await api('/api/ride/delete?id=' + r.id, { method: 'POST' }); sel = ''; history.replaceState(null, '', '/rides'); load(); } catch (e) { alert(e.message); }
   };
-  title.append(h, del); box.appendChild(title);
+  const acts = document.createElement('div'); acts.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
+  const dl = document.createElement('button');
+  dl.textContent = r.file ? 'Download .' + r.file : 'No file kept';
+  dl.disabled = !r.file;
+  dl.title = r.file ? 'The file as you uploaded it' : 'Uploaded before files were kept. Upload it again to be able to download it.';
+  dl.onclick = () => { location.href = '/api/ride/file?id=' + r.id + (token ? '&t=' + encodeURIComponent(token) : ''); };
+  acts.append(dl, del); title.append(h, acts); box.appendChild(title);
   const st = document.createElement('div'); st.className = 'stats';
   const mv = r.moving_s / 60;
   [['Distance', km(r.dist_m) + ' km'], ['Moving', Math.round(mv) + ' min'], ['Average speed', (r.dist_m / 1000 / (mv / 60 || 1)).toFixed(1) + ' km/h'],

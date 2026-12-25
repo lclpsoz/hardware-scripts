@@ -40,6 +40,7 @@ scripts and the ntfy buttons keep working unchanged. STEPS_REQUIRE_TOKEN=1 turns
                               (distance, time and heart rate, see ride.py) and added as the "ride" source; the same ride sent
                               again replaces its earlier steps. GET /api/rides lists them, GET /api/ride?id=... gives one whole
                               (per-minute steps, speed and heart rate, and hr_zones), GET /api/ride/points?id=... every point of the file and its summary,
+                              GET /api/ride/file?id=... downloads the file as it was uploaded (rides sent since 2026-12-25),
                               POST /api/ride/delete?id=... removes one. The page: /rides.
                               /settings: the main page in settings mode
   POST /walk                  the Walk button: snooze for at least walk_snooze_min (it grows while you keep walking) and run fast mode until walk_idle_s without a step (but at least walk_wait_s after the press)
@@ -1850,6 +1851,42 @@ def ride_file(rid):
     return os.path.join(RIDE_DIR, rid + ".json") if re.fullmatch(r"[0-9a-f]{12}", rid or "") else None
 
 
+RIDE_TYPES = {"fit": "application/vnd.ant.fit", "tcx": "application/vnd.garmin.tcx+xml", "gpx": "application/gpx+xml"}
+
+
+def ride_orig(rid):
+    """(path, extension) of the file a ride was uploaded as, or None (rides sent before the files were kept)."""
+    base = ride_file(rid)
+    for ext in RIDE_TYPES if base else ():
+        path = base[:-len("json")] + ext
+        if os.path.exists(path):
+            return path, ext
+    return None
+
+
+def ride_remove_files(rid):
+    """Remove a ride's stored points and its uploaded file."""
+    orig = ride_orig(rid)
+    for path in (ride_file(rid), orig and orig[0]):
+        try:
+            if path:
+                os.remove(path)
+        except OSError:
+            pass
+
+
+def ride_save_orig(rid, raw):
+    """Keep the uploaded file as it came, for the download on the rides page. A ride has one: sent again in another
+    format, the new file takes the place of the old one."""
+    path = ride_file(rid)[:-len("json")] + ridelib.kind(raw)
+    prev = ride_orig(rid)
+    with open(path + ".tmp", "wb") as f:
+        f.write(raw)
+    os.replace(path + ".tmp", path)
+    if prev and prev[0] != path:
+        os.remove(prev[0])
+
+
 def hr_zones():
     """Lower bounds of heart-rate zones 1-5: 50, 60, 70, 80 and 90 % of the reserve between resting and maximum."""
     return [round(SET["hr_rest"] + p * (SET["hr_max"] - SET["hr_rest"])) for p in (.5, .6, .7, .8, .9)]
@@ -1894,8 +1931,9 @@ def add_ride(raw, t):
         with open(ride_file(r["id"]) + ".tmp", "w") as f:
             json.dump(det, f, separators=(",", ":"))
         os.replace(ride_file(r["id"]) + ".tmp", ride_file(r["id"]))
+        ride_save_orig(r["id"], raw)
     except OSError as e:
-        log("ride details not saved:", e)
+        log("ride details or file not saved:", e)
     r["added"] = sum(put_minute(m, 3, n) for m, n in r["mins"])
     r["replaced"] = bool(old)
     r["up"] = int(t)
@@ -1903,10 +1941,7 @@ def add_ride(raw, t):
     keep = [x for x in rides if x["start"] >= t - RIDE_MAX_AGE_D * 86400][-RIDE_KEEP:]
     for x in rides:
         if x not in keep:
-            try:
-                os.remove(ride_file(x["id"]))
-            except OSError:
-                pass
+            ride_remove_files(x["id"])
     rides[:] = keep
     write_json("rides.json", rides)
     r["bank"] = ride_bank(r, old, t)
@@ -2004,10 +2039,7 @@ def del_ride(rid):
         return False
     ride_forget(rec)
     rides.remove(rec)
-    try:
-        os.remove(ride_file(rid))
-    except OSError:
-        pass
+    ride_remove_files(rid)
     write_json("rides.json", rides)
     flush_stats()
     log("ride", rid, "deleted:", rec["steps"], "steps taken out")
@@ -3090,12 +3122,14 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def reply(self, code, body, ctype="application/json"):
+    def reply(self, code, body, ctype="application/json", download=None):
         b = body if isinstance(body, bytes) else (json.dumps(body, ensure_ascii=False) + "\n").encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "no-store")
+        if download:                                        # the browser saves it under this name
+            self.send_header("Content-Disposition", f'attachment; filename="{download}"')
         try:
             self.end_headers()
             self.wfile.write(b)
@@ -3384,7 +3418,8 @@ class H(BaseHTTPRequestHandler):
                     rec = next((x for x in rides if x["id"] == (q.get("id") or [""])[0]), None)
                     if not rec:
                         return self.reply(404, {"error": "no such ride"})
-                    return self.reply(200, dict(rec, hr_zones=hr_zones(), has_points=os.path.exists(ride_file(rec["id"]))))
+                    return self.reply(200, dict(rec, hr_zones=hr_zones(), has_points=os.path.exists(ride_file(rec["id"])),
+                                                file=(ride_orig(rec["id"]) or (None, None))[1]))
             if u.path == "/api/ride/points":       # every point of a ride and its summary, as stored at upload
                 path = ride_file((q.get("id") or [""])[0])
                 try:
@@ -3392,6 +3427,19 @@ class H(BaseHTTPRequestHandler):
                         return self.reply(200, f.read())
                 except (OSError, TypeError):
                     return self.reply(404, {"error": "no points for this ride: send its file again"})
+            if u.path == "/api/ride/file":         # the file as it was uploaded
+                with lock:
+                    rec = next((x for x in rides if x["id"] == (q.get("id") or [""])[0]), None)
+                    orig = rec and ride_orig(rec["id"])
+                if not orig:
+                    return self.reply(404, {"error": "no file for this ride: send it again to keep it"})
+                try:
+                    with open(orig[0], "rb") as f:
+                        raw = f.read()
+                except OSError:                             # the ride was deleted just now
+                    return self.reply(404, {"error": "no file for this ride"})
+                return self.reply(200, raw, RIDE_TYPES[orig[1]],
+                                  time.strftime("ride-%Y-%m-%d-%H%M.", time.localtime(rec["start"])) + orig[1])
             if u.path == "/api/rides":
                 with lock:
                     return self.reply(200, {"now": int(time.time()), "rides": [{k: v for k, v in x.items() if k not in ("mins", "detail")} for x in reversed(rides)]})

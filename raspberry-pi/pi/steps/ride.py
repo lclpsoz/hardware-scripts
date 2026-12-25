@@ -226,18 +226,22 @@ def parse_gpx(b):
     return pts, {"sport": "other"}
 
 
+def kind(b):
+    """The format of a file from its content: "fit", "tcx", "gpx", or None."""
+    if b[8:12] == b".FIT":
+        return "fit"
+    head = b[:2048].lower()
+    return "tcx" if b"<trainingcenterdatabase" in head else "gpx" if b"<gpx" in head else None
+
+
 def parse(b):
     """Detect the format from the content. Returns (points, info); a point is (unix time, metres since the start or
     None, heart rate or None, m/s or None, altitude m or None, temperature °C or None). info: sport, and from some
     files total_m, summary (elapsed_s, timer_s, calories, ascent_m, descent_m, max_kmh) and pauses [[stop, start]]."""
-    if b[8:12] == b".FIT":
-        return parse_fit(b)
-    head = b[:2048].lower()
-    if b"<trainingcenterdatabase" in head:
-        return parse_tcx(b)
-    if b"<gpx" in head:
-        return parse_gpx(b)
-    raise RideError("not a FIT, TCX or GPX file")
+    parser = {"fit": parse_fit, "tcx": parse_tcx, "gpx": parse_gpx}.get(kind(b))
+    if not parser:
+        raise RideError("not a FIT, TCX or GPX file")
+    return parser(b)
 
 
 # ---------- conversion ----------

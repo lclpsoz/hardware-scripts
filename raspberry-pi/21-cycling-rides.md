@@ -66,6 +66,10 @@ The TCX holds the same data in a file ten times larger, and it is recognised as 
 
 A ride is identified by its start, end and distance. Sending it again replaces its steps (so you can change the settings and re-send); it is never counted twice. **Delete** on the list takes its steps out; the sitting timer is not wound back. Minutes older than 26 h are no longer in the minute series, so deleting an old ride subtracts its steps from the day totals directly.
 
+## Download the original file
+
+The uploaded file is kept as it came in `data/rides/<id>.<fit|tcx|gpx>`, and the **Download** button next to Delete gives it back unchanged (`GET /api/ride/file?id=`), named after the ride's date and time. Rides uploaded before this was added have no file: send the file again to keep it. The file is removed with its ride (Delete, or when the ride is over 60 days old at a later upload).
+
 ## Light mode after a ride
 
 For some hours after a ride **ends** (the ride's own time, not the upload), fewer steps count as moving: `light_steps` (150) instead of 300, both for the sitting clock (in 30 min) and for the brisk walk (in 5 min, see [12](12-sedentary-reminders.md)); the brisk one also starts pause-bank runs. The hours come from the ride's steps, the first tier it reaches (`light_tiers`, editable under Settings → Cycling):
@@ -92,7 +96,8 @@ The options it was chosen from are in `pi/steps/design/light-mode/` (`gen.py` bu
 | Piece | What |
 | --- | --- |
 | `pi/steps/ride.py` | parser (FIT, TCX, GPX; XML read piece by piece to stay within the container's 48 MB), converter, and `details()` for the full-resolution view; stdlib only; `python3 -I ride.py file.fit` prints a summary |
-| `pi/steps/steps.py` | fourth source in `mins` (`[main, street, watch, ride]`), `POST /api/ride`, `GET /api/rides`, `GET /api/ride?id=` (with per-minute speed and heart rate), `POST /api/ride/delete?id=`, `rides.json`, `last_ride` in the state, six settings |
+| `pi/steps/steps.py` | fourth source in `mins` (`[main, street, watch, ride]`), `POST /api/ride`, `GET /api/rides`, `GET /api/ride?id=` (with per-minute speed and heart rate), `GET /api/ride/file?id=` (the uploaded file), `POST /api/ride/delete?id=`, `rides.json`, `last_ride` in the state, six settings |
+| `pi/steps/test_ride_file.py` | tests of the kept file and its download |
 | `pi/steps/test_ride_groups.py` | tests of the grouping, `python3 -I test_ride_groups.py` |
 | `pi/steps/rides.html` | the rides page, `/rides` |
 | `pi/steps/ui.html` | the bike circle, a "Cycling" bar in today's sources, ride in the chart tooltip |
