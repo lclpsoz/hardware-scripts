@@ -41,6 +41,8 @@ scripts and the ntfy buttons keep working unchanged. STEPS_REQUIRE_TOKEN=1 turns
                               again replaces its earlier steps. GET /api/rides lists them, GET /api/ride?id=... gives one whole
                               (per-minute steps, speed and heart rate, and hr_zones), GET /api/ride/points?id=... every point of the file and its summary,
                               GET /api/ride/file?id=... downloads the file as it was uploaded (rides sent since 2026-12-25),
+                              GET /api/ride/coach?id=... a text about the ride and the ones before it, to paste into an LLM,
+                              POST /api/ride/note?id=... {"effort": 1-10 or null, "note": text} how it felt,
                               POST /api/ride/delete?id=... removes one. The page: /rides.
                               /settings: the main page in settings mode
   POST /walk                  the Walk button: snooze for at least walk_snooze_min (it grows while you keep walking) and run fast mode until walk_idle_s without a step (but at least walk_wait_s after the press)
@@ -1842,8 +1844,8 @@ def add_watch(rows, through, t, syncs=None, study=None):
     return kept, added
 
 
-RIDE_MAX_AGE_D = 60          # rides older than this are refused, and forgotten from the list after it
-RIDE_KEEP = 100
+RIDE_MAX_AGE_D = 3650        # rides older than this are refused (a wrong clock). Uploaded rides are kept for good since 2026-12-25
+RIDE_NOTE_MAX = 1000         # characters in a ride's note
 RIDE_DIR = os.path.join(DATA, "rides")   # <id>.json: every point and the summary of a ride (ride.details), for the rides page
 
 
@@ -1937,18 +1939,26 @@ def add_ride(raw, t):
     r["added"] = sum(put_minute(m, 3, n) for m, n in r["mins"])
     r["replaced"] = bool(old)
     r["up"] = int(t)
+    r.update({k: old[k] for k in ("effort", "note") if old and k in old})      # the owner's words outlive a new upload
     rides[:] = sorted([x for x in rides if x["id"] != r["id"]] + [r], key=lambda x: x["start"])
-    keep = [x for x in rides if x["start"] >= t - RIDE_MAX_AGE_D * 86400][-RIDE_KEEP:]
-    for x in rides:
-        if x not in keep:
-            ride_remove_files(x["id"])
-    rides[:] = keep
     write_json("rides.json", rides)
     r["bank"] = ride_bank(r, old, t)
     scan_walk(t)
     flush_stats()
     log(f"ride {r['id']}:", r["sport"], f"{r['dist_m'] / 1000:.1f} km,", r["steps"], "steps,", r["added"], "added to the merged series" + (" (replaced the earlier upload)" if old else ""))
     return r
+
+
+def ride_note(rec, d):
+    """The owner's effort (1 to 10) and note for a ride. Returns an error text or None. Caller holds the lock."""
+    effort, note = d.get("effort"), d.get("note")
+    if effort is not None and (type(effort) is not int or not 1 <= effort <= 10):
+        return "effort must be 1 to 10"
+    if note is not None and (not isinstance(note, str) or len(note) > RIDE_NOTE_MAX):
+        return f"the note must be a text of at most {RIDE_NOTE_MAX} characters"
+    rec["effort"], rec["note"] = effort, (note or "").strip()
+    write_json("rides.json", rides)
+    return None
 
 
 def ride_bank(r, old, t):
@@ -3443,6 +3453,26 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/rides":
                 with lock:
                     return self.reply(200, {"now": int(time.time()), "rides": [{k: v for k, v in x.items() if k not in ("mins", "detail")} for x in reversed(rides)]})
+            if u.path == "/api/ride/coach":        # a text to paste into an LLM
+                with lock:
+                    snap, zones, rest, top = [dict(x) for x in rides], hr_zones(), SET["hr_rest"], SET["hr_max"]
+                rec = next((x for x in snap if x["id"] == (q.get("id") or [""])[0]), None)
+                if not rec:
+                    return self.reply(404, {"error": "no such ride"})
+                try:
+                    with open(ride_file(rec["id"])) as f:
+                        det = json.load(f)
+                except (OSError, ValueError):               # no points kept: the text goes without zones and splits
+                    det = None
+                return self.reply(200, {"text": ridelib.coach_text(rec, det, snap, zones, rest, top)})
+            if u.path == "/api/ride/note" and self.command == "POST":
+                d = self.body_json(8192)
+                with lock:
+                    rec = next((x for x in rides if x["id"] == (q.get("id") or [""])[0]), None)
+                    if not rec:
+                        return self.reply(404, {"error": "no such ride"})
+                    err = ride_note(rec, d) if isinstance(d, dict) else "bad request"
+                    return self.reply(400, {"error": err}) if err else self.reply(200, {"ok": True, "effort": rec["effort"], "note": rec["note"]})
             if u.path == "/api/ride/delete" and self.command == "POST":
                 with lock:
                     ok = del_ride((q.get("id") or [""])[0])

@@ -14,8 +14,9 @@ import hashlib
 import re
 import struct
 import sys
+import time
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timedelta
 from math import asin, cos, radians, sin, sqrt
 
 FIT_EPOCH = 631065600          # 1989-12-31 00:00 UTC in Unix time
@@ -387,6 +388,136 @@ def from_bytes(b, cfg=None):
     r["sport"] = info["sport"]
     r["_details"] = details(pts, info, r)                      # not kept in rides.json: steps.py stores it in its own file
     return r
+
+
+# ---------- text for a coach (an LLM the owner pastes it into) ----------
+ZONE_NAMES = ["under Z1", "Z1", "Z2", "Z3", "Z4", "Z5"]
+
+
+def _dur(s):
+    s = round(s)
+    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def _kmh(m, s):
+    return f"{m / s * 3.6:.1f}" if s > 0 else "-"
+
+
+def _zone(hr, zones):
+    return sum(hr >= z for z in zones)
+
+
+def _legs(det):
+    """The recorded stretches between two points, stops and pauses left out: (index of the first point, seconds)."""
+    T, pauses = det["cols"]["t"], det["pauses"]
+    for i in range(1, len(T)):
+        dt = T[i] - T[i - 1]
+        if 0 < dt <= 30 and not any(a <= T[i - 1] < b for a, b in pauses):
+            yield i - 1, dt
+
+
+def zone_seconds(det, zones):
+    """Seconds under zone 1 and in zones 1-5 (the same rule as the rides page), or None without heart rate."""
+    H = det["cols"].get("hr")
+    if not H:
+        return None
+    out = [0.0] * 6
+    for i, dt in _legs(det):
+        if H[i] is not None:
+            out[_zone(H[i], zones)] += dt
+    return out
+
+
+def splits(det, step):
+    """The ride cut every `step` metres: [from m, to m, seconds, average heart rate or None, climb m or None]."""
+    C = det["cols"]
+    D, H, A = C.get("d"), C.get("hr"), C.get("alt")
+    if not D:
+        return []
+    parts = {}
+    for i, dt in _legs(det):
+        if D[i] is None:
+            continue
+        p = parts.setdefault(int(D[i] // step), {"s": 0.0, "h": 0.0, "hs": 0.0, "alt": []})
+        p["s"] += dt
+        if H and H[i] is not None:
+            p["h"] += H[i] * dt
+            p["hs"] += dt
+        if A:
+            p["alt"].append(A[i])
+    end = max((x for x in D if x is not None), default=0)
+    return [[k * step, min((k + 1) * step, end), p["s"], round(p["h"] / p["hs"]) if p["hs"] else None,
+             _climb(p["alt"])[0] if any(a is not None for a in p["alt"]) else None]
+            for k, p in sorted(parts.items()) if min((k + 1) * step, end) - k * step >= 50]
+
+
+def _past_line(x, zones):
+    hard = [d for d in x.get("detail") or [] if d[2]]
+    z = f"{round(100 * sum(_zone(d[2], zones) >= 4 for d in hard) / len(hard))}%" if hard else "-"
+    note = " ".join((x.get("note") or "").split()).replace("|", "/")
+    return (f"| {time.strftime('%d/%m/%Y', time.localtime(x['start']))} | {x['dist_m'] / 1000:.1f} | {_dur(x['moving_s'])} | "
+            f"{_kmh(x['dist_m'], x['moving_s'])} | {x['avg_hr'] or '-'} | {x['max_hr'] or '-'} | {z} | {x.get('effort') or '-'} | {note or '-'} |")
+
+
+def coach_text(r, det, rides, zones, hr_rest, hr_max, weeks=8):
+    """One Markdown text with everything a coach needs about ride r: the ride, its zones and splits, similar and recent
+    rides, and weekly totals. Only rides before r are used. det is ride.details() or None. The files' positions are never
+    stored, so the text holds no location."""
+    clock = lambda t: time.strftime("%H:%M", time.localtime(t))
+    before = sorted((x for x in rides if x["start"] < r["start"]), key=lambda x: -x["start"])
+    sm = (det or {}).get("summary") or {}
+    o = ["You are my cycling coach. Analyse the ride below against my earlier rides and my notes. Tell me: how it went, "
+         "what improved or got worse, whether my recent load looks right, and what to do on my next rides. Point out data "
+         "that looks wrong (such as a heart-rate spike) instead of building on it. Ask me what you need to know before "
+         "you give a plan.", "",
+         "## This ride", "",
+         f"- Date: {time.strftime('%d/%m/%Y', time.localtime(r['start']))}, {clock(r['start'])} to {clock(r['end'])}",
+         f"- Distance: {r['dist_m'] / 1000:.1f} km",
+         f"- Moving time: {_dur(r['moving_s'])} (elapsed {_dur(r['end'] - r['start'])})",
+         f"- Average speed: {_kmh(r['dist_m'], r['moving_s'])} km/h" + (f", max {sm['max_kmh']} km/h" if sm.get("max_kmh") is not None else "")]
+    if r["avg_hr"]:
+        o.append(f"- Heart rate: average {r['avg_hr']}, max {r['max_hr']} bpm")
+    if sm.get("ascent_m") is not None:
+        o.append(f"- Climb: {sm['ascent_m']} m")
+    if sm.get("calories"):
+        o.append(f"- Calories (device estimate): {sm['calories']} kcal")
+    if sm.get("tmp_min") is not None:
+        o.append(f"- Temperature: {sm['tmp_min']} to {sm['tmp_max']} °C")
+    o.append(f"- My effort (1 to 10): {r.get('effort') or 'not given'}")
+    o.append(f"- My note: {' '.join((r.get('note') or '').split()) or 'none'}")
+    zs = zone_seconds(det, zones) if det else None
+    if zs and sum(zs):
+        o += ["", "## Time in heart-rate zones", "",
+              f"Zones are 50, 60, 70, 80 and 90 % of the reserve between resting ({hr_rest}) and maximum ({hr_max}) heart rate, as set by hand.", ""]
+        o += [f"- {ZONE_NAMES[i]} ({f'under {zones[0]}' if i == 0 else f'{zones[i - 1]}+' if i == 5 else f'{zones[i - 1]} to {zones[i] - 1}'} bpm): "
+              f"{_dur(v)} ({round(100 * v / sum(zs))}%)" for i, v in enumerate(zs)]
+    if det:
+        step = 1000 if r["dist_m"] <= 12000 else 2000 if r["dist_m"] <= 30000 else 5000
+        rows = splits(det, step)
+        if rows:
+            o += ["", f"## Splits, every {step // 1000} km", "", "| km | moving time | km/h | avg bpm | climb m (rough) |", "|---|---|---|---|---|"]
+            o += [f"| {a / 1000:.0f}-{f'{b / 1000:.1f}'.removesuffix('.0')} | {_dur(s)} | {_kmh(b - a, s)} | {h or '-'} | {'-' if up is None else up} |"
+                  for a, b, s, h, up in rows]
+    head = ["", "| date | km | moving time | km/h | avg bpm | max bpm | minutes in Z4-Z5 | effort | note |", "|---|---|---|---|---|---|---|---|---|"]
+    near = sorted((x for x in before if abs(x["dist_m"] - r["dist_m"]) <= 0.3 * r["dist_m"]),
+                  key=lambda x: abs(x["dist_m"] - r["dist_m"]))[:5]
+    near.sort(key=lambda x: -x["start"])
+    if near:
+        o += ["", "## Similar past rides (distance within 30 %)"] + head + [_past_line(x, zones) for x in near]
+    rest = [x for x in before if x not in near][:10]
+    if rest:
+        o += ["", "## Other recent rides"] + head + [_past_line(x, zones) for x in rest]
+    d = datetime.fromtimestamp(r["start"])
+    monday = datetime(d.year, d.month, d.day) - timedelta(days=d.weekday())
+    o += ["", f"## Weekly totals, last {weeks} weeks up to this ride (weeks start on Monday)", "",
+          "| week of | rides | km | moving time |", "|---|---|---|---|"]
+    for k in range(weeks):
+        a = monday - timedelta(days=7 * k)
+        w = [x for x in before + [r] if a.timestamp() <= x["start"] < (a + timedelta(days=7)).timestamp()]
+        o.append(f"| {a:%d/%m/%Y} | {len(w)} | {sum(x['dist_m'] for x in w) / 1000:.1f} | {_dur(sum(x['moving_s'] for x in w))} |")
+    if not before:
+        o += ["", "There are no earlier rides on record."]
+    return "\n".join(o) + "\n"
 
 
 if __name__ == "__main__":

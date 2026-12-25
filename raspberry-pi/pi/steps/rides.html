@@ -73,6 +73,13 @@
   label.f { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
   input[type=number] { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+  #rides { max-height: 460px; overflow-y: auto; }
+  .felt { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+  .eff { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+  .eff button { width: 40px; height: 40px; padding: 0; }
+  .eff button[aria-pressed=true] { background: var(--ride); border-color: var(--ride); color: var(--card); font-weight: 600; }
+  textarea { font: inherit; width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); resize: vertical; }
+  #coachText { font: 12px/1.45 ui-monospace, monospace; margin-top: 10px; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -126,7 +133,7 @@ function drawList() {
     const b = document.createElement('button'); b.className = 'ride' + (r.id === sel ? ' sel' : '');
     b.setAttribute('aria-pressed', r.id === sel);
     const t = document.createElement('b'); t.textContent = dayName(r.start) + ' ' + hhmm(r.start);
-    const s = document.createElement('span'); s.textContent = km(r.dist_m) + ' km · ' + Math.round(r.moving_s / 60) + ' min · ' + r.steps.toLocaleString() + ' steps';
+    const s = document.createElement('span'); s.textContent = km(r.dist_m) + ' km · ' + Math.round(r.moving_s / 60) + ' min · ' + r.steps.toLocaleString() + ' steps' + (r.effort ? ' · effort ' + r.effort : '');
     b.append(t, s); b.onclick = () => pick(r.id); box.appendChild(b);
   });
 }
@@ -240,7 +247,51 @@ function drawDetail(r) {
     out.textContent = hhmm(m) + ' · ' + (steps.get(m) || 0) + ' steps' + (x ? ' · ' + x[1] + ' km/h' + (x[2] ? ' · ' + x[2] + ' bpm' : '') : ' · not recording');
   };
   wrap.onpointerleave = () => { cursor.style.display = 'none'; };
+  drawFelt(r, box);
   loadDeep(r);
+}
+
+// ---------- how it felt, and the text for a coach ----------
+function drawFelt(r, box) {
+  const w = document.createElement('div'); w.className = 'felt'; box.appendChild(w);
+  let effort = r.effort || null;
+  const h = document.createElement('b'); h.textContent = 'How hard was it?'; w.appendChild(h);
+  const eh = document.createElement('div'); eh.className = 'hint'; eh.textContent = '1 is very easy, 10 is all you had. Tap again to clear.'; w.appendChild(eh);
+  const row = document.createElement('div'); row.className = 'eff'; w.appendChild(row);
+  const msg = document.createElement('span'); msg.className = 'hint'; msg.setAttribute('role', 'status');
+  const dirty = () => { msg.textContent = 'Not saved yet.'; };
+  const bs = Array.from({ length: 10 }, (_, i) => {
+    const b = document.createElement('button'); b.textContent = i + 1; b.setAttribute('aria-label', 'Effort ' + (i + 1));
+    b.onclick = () => { effort = effort === i + 1 ? null : i + 1; mark(); dirty(); }; row.appendChild(b); return b;
+  });
+  const mark = () => bs.forEach((b, i) => b.setAttribute('aria-pressed', effort === i + 1)); mark();
+  const ta = document.createElement('textarea'); ta.rows = 2; ta.maxLength = 1000; ta.value = r.note || ''; ta.oninput = dirty;
+  ta.placeholder = 'Note: sleep, pain, wind, food, how it felt…'; ta.setAttribute('aria-label', 'Note about the ride'); w.appendChild(ta);
+  const save = async () => {
+    const j = await api('/api/ride/note?id=' + r.id, { method: 'POST', body: JSON.stringify({ effort, note: ta.value }) });
+    r.effort = j.effort; r.note = j.note;
+    const x = rides.find(x => x.id === r.id); if (x) { x.effort = j.effort; x.note = j.note; }
+    drawList();
+  };
+  const acts = document.createElement('div'); acts.className = 'row';
+  const sb = document.createElement('button'); sb.textContent = 'Save';
+  sb.onclick = async () => { try { await save(); msg.textContent = 'Saved.'; } catch (e) { msg.textContent = 'Not saved: ' + e.message; } };
+  const cb = document.createElement('button'); cb.textContent = 'Copy for coach'; cb.title = 'A text about this ride and the ones before it, to paste into an LLM';
+  acts.append(sb, cb, msg); w.appendChild(acts);
+  cb.onclick = async () => {
+    msg.textContent = 'Preparing…';
+    try {
+      if ((r.effort || null) !== effort || (r.note || '') !== ta.value.trim()) await save();
+      const text = (await api('/api/ride/coach?id=' + r.id)).text;
+      let out = w.querySelector('#coachText');
+      if (!out) { out = document.createElement('textarea'); out.id = 'coachText'; out.readOnly = true; out.rows = 12; out.setAttribute('aria-label', 'Text for the coach'); w.appendChild(out); }
+      out.value = text;
+      let ok = false;
+      try { await navigator.clipboard.writeText(text); ok = true; }       // needs https; else the old way
+      catch (e) { out.focus(); out.select(); try { ok = document.execCommand('copy'); } catch (e2) {} }
+      msg.textContent = ok ? 'Copied. Paste it into a chat with an LLM.' : 'Could not copy by itself: select the text below and copy it.';
+    } catch (e) { msg.textContent = 'Failed: ' + e.message; }
+  };
 }
 
 // ---------- everything in the file: every point of every channel ----------

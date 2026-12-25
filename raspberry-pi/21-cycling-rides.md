@@ -6,7 +6,7 @@ The rides page (`steps.lan/rides`, the bike circle in the top right of the steps
 
 - **FIT** is the best format: every record has time, distance, speed and heart rate. Bike computers and apps (iGPSport included) export it. Check the app's export or share menu for "FIT" or "original file".
 - **TCX** works (time, distance, heart rate). **GPX** works too; distance is then computed from the positions, and heart rate is read when the file has it.
-- Up to 4 MB, rides up to 60 days old. Upload from the page (pick several files at once: each is sent in turn and stays its own ride), or `curl --data-binary @ride.fit http://steps.lan/api/ride`.
+- Up to 4 MB, rides up to 10 years old. Every ride is kept until you delete it (until 2026-12-25: 60 days, at most 100 rides). Upload from the page (pick several files at once: each is sent in turn and stays its own ride), or `curl --data-binary @ride.fit http://steps.lan/api/ride`.
 
 ## Pause minutes for a ride (since 2026-12-12)
 
@@ -68,7 +68,15 @@ A ride is identified by its start, end and distance. Sending it again replaces i
 
 ## Download the original file
 
-The uploaded file is kept as it came in `data/rides/<id>.<fit|tcx|gpx>`, and the **Download** button next to Delete gives it back unchanged (`GET /api/ride/file?id=`), named after the ride's date and time. Rides uploaded before this was added have no file: send the file again to keep it. The file is removed with its ride (Delete, or when the ride is over 60 days old at a later upload).
+The uploaded file is kept as it came in `data/rides/<id>.<fit|tcx|gpx>`, and the **Download** button next to Delete gives it back unchanged (`GET /api/ride/file?id=`), named after the ride's date and time. Rides uploaded before this was added have no file: send the file again to keep it. The file is removed when you delete its ride.
+
+## Effort, note and the text for a coach
+
+Under a ride's charts you can give an **effort** (1 to 10) and a **note** (up to 1000 characters: sleep, pain, wind). They are stored with the ride and stay when its file is sent again.
+
+**Copy for coach** saves them and copies one Markdown text to paste into any LLM, also shown on the page before you paste it. It opens with a short request to act as a cycling coach, then holds: the ride's numbers, effort and note, time in each heart-rate zone, splits (every 1, 2 or 5 km by distance), up to 5 similar past rides (distance within 30 %), up to 10 other recent ones, and weekly totals for 8 weeks. Only rides before the chosen one are used. It holds no positions, because they are never stored outside the original file. Nothing is sent anywhere by the Pi: you do the pasting. Zones depend on the resting and maximum heart rate in Settings → Cycling, so set your own.
+
+Code: `coach_text()` in `ride.py`; `GET /api/ride/coach?id=`, `POST /api/ride/note?id=`; test `test_ride_coach.py`.
 
 ## Light mode after a ride
 
