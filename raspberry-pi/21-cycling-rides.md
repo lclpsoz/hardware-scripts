@@ -60,15 +60,19 @@ For iGPSport rides, upload the **.fit**. Comparing the three exports of the 20 N
 | .tcx (218 KB) | the same 582 | yes | the same | 6,829, minute for minute |
 | .gpx (41 KB) | 291 | no | 16,007 m (from positions) | 6,507 |
 
-The TCX holds the same data in a file ten times larger, and it is recognised as the same ride (sending it replaces the FIT's steps with identical ones). The GPX has half the points and no heart rate, so it counts on speed alone. Uploading several files adds nothing: a ride that overlaps one already uploaded is refused (the ride source holds one value per minute); delete the old one first to use another file.
+The TCX holds the same data in a file ten times larger, and it is recognised as the same ride (sending it replaces the FIT's steps with identical ones). The GPX has half the points and no heart rate, so it counts on speed alone. Uploading several files of one ride adds nothing: the last one replaces the ride (see below).
 
 ## Sending a ride twice
 
-A ride is identified by its start, end and distance. Sending it again replaces its steps (so you can change the settings and re-send); it is never counted twice. **Delete** on the list takes its steps out; the sitting timer is not wound back. Minutes older than 26 h are no longer in the minute series, so deleting an old ride subtracts its steps from the day totals directly.
+Safe: it replaces the ride and is never counted twice. Its steps are computed again with the current settings, and the effort and note stay. This holds for the very same file and for another export of the same ride (at least 80 % of the time shared and distances within 10 %). A file without heart rate does not silently replace one that has it. A different ride at the same time is refused.
+
+On a ride, **Add its file** (or **Replace file**) sends a file for that ride only: it takes its place if the times overlap at all, and a file of another day is refused instead of becoming a new ride (`POST /api/ride?for=<id>`). Test: `test_ride_again.py`.
+
+**Delete** on the list takes its steps out; the sitting timer is not wound back. Minutes older than 26 h are no longer in the minute series, so deleting an old ride subtracts its steps from the day totals directly.
 
 ## Download the original file
 
-The uploaded file is kept as it came in `data/rides/<id>.<fit|tcx|gpx>`, and the **Download** button next to Delete gives it back unchanged (`GET /api/ride/file?id=`), named after the ride's date and time. Rides uploaded before this was added have no file: send the file again to keep it. The file is removed when you delete its ride.
+The uploaded file is kept as it came in `data/rides/<id>.<fit|tcx|gpx>`, and the **Download** button next to Delete gives it back unchanged (`GET /api/ride/file?id=`), named after the ride's date and time. Rides uploaded before this was added have no file: press **Add its file** on the ride. The file is removed when you delete its ride.
 
 ## Map picture
 

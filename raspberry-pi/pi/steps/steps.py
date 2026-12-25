@@ -38,7 +38,7 @@ scripts and the ntfy buttons keep working unchanged. STEPS_REQUIRE_TOKEN=1 turns
   GET  /api/exp?days=14       main phone battery experiment: drain per variant (see EXP_VARIANTS_ALL)
   POST /api/ride              a cycling activity file (FIT, TCX or GPX) as the raw body, up to 4 MB: converted to steps per minute
                               (distance, time and heart rate, see ride.py) and added as the "ride" source; the same ride sent
-                              again replaces its earlier steps. GET /api/rides lists them, GET /api/ride?id=... gives one whole
+                              again (or another export of it) replaces its earlier steps; ?for=<id> says which ride it is for. GET /api/rides lists them, GET /api/ride?id=... gives one whole
                               (per-minute steps, speed and heart rate, and hr_zones), GET /api/ride/points?id=... every point of the file and its summary,
                               GET /api/ride/file?id=... downloads the file as it was uploaded (rides sent since 2026-12-25),
                               GET /api/ride/track?id=... the route read from the kept file, for the map picture,
@@ -1909,25 +1909,47 @@ def ride_forget(rec):
             d["src"][3] = max(0, d["src"][3] - n)
 
 
-def add_ride(raw, t):
+def same_ride(a, b):
+    """True when two files are recordings of one ride: they share at least 80 % of the longer one's time and their
+    distances differ by at most 10 % (another export of it, or one cut a little shorter)."""
+    both = min(a["end"], b["end"]) - max(a["start"], b["start"])
+    return (both >= 0.8 * max(a["end"] - a["start"], b["end"] - b["start"], 1)
+            and abs(a["dist_m"] - b["dist_m"]) <= 0.1 * max(a["dist_m"], b["dist_m"]))
+
+
+def add_ride(raw, t, target=None):
     """A cycling activity file (FIT, TCX or GPX, see ride.py) becomes the minutes of the "ride" source. The same ride
     (same start, end and distance) sent again replaces its earlier steps, so settings can be tuned and the file sent
     once more. Like every source, a minute counts the larger of the sources. scan_walk then resets the sitting timer
     to the end of the ride if it ended after the last movement. Caller holds the lock. Returns the ride record
     (with `replaced`: True if it was sent before, and `added`: how much the merged series grew) or raises
-    ridelib.RideError, also when it overlaps another ride (the ride source holds one value per minute)."""
+    ridelib.RideError. Another recording of a stored ride (same_ride) takes its place too, unless it would lose the heart
+    rate; any other overlap is refused (the ride source holds one value per minute). target: the id of the ride this file
+    is for (the button on that ride): it replaces that one if they overlap at all, and never becomes a new ride."""
     r = ridelib.from_bytes(raw, SET)
     if r["end"] > t + 3600:
         raise ridelib.RideError("the ride ends in the future")
     if r["start"] < t - RIDE_MAX_AGE_D * 86400:
         raise ridelib.RideError(f"the ride is older than {RIDE_MAX_AGE_D} days")
-    clash = next((x for x in rides if x["id"] != r["id"] and x["start"] < r["end"] and r["start"] < x["end"]), None)
-    if clash:                       # the same ride in another format (a GPX of a FIT) or a second device: one value per minute, so refuse
-        raise ridelib.RideError("it overlaps the ride of " + time.strftime("%d %b %H:%M", time.localtime(clash["start"])) +
-                                f" ({clash['dist_m'] / 1000:.1f} km) already uploaded; delete that one first to use this file instead")
     old = next((x for x in rides if x["id"] == r["id"]), None)
+    clashes = [x for x in rides if x["id"] != r["id"] and x["start"] < r["end"] and r["start"] < x["end"]]
+    if target and target not in [x["id"] for x in clashes + [r]]:
+        raise ridelib.RideError("this file is another ride: " + time.strftime("%d/%m/%Y %H:%M", time.localtime(r["start"])) +
+                                f", {r['dist_m'] / 1000:.1f} km. Use Upload rides for it")
+    if not old and len(clashes) == 1 and (target or same_ride(r, clashes[0])):
+        if target or r["avg_hr"] or not clashes[0]["avg_hr"]:
+            old, clashes = clashes[0], []
+        else:
+            raise ridelib.RideError("this ride is already here with heart rate, which this file does not have. To use the file "
+                                    "anyway, open the ride and press Replace file")
+    if clashes:                     # a different ride at the same time: one value per minute, so refuse
+        clash = clashes[0]
+        raise ridelib.RideError("it overlaps the ride of " + time.strftime("%d/%m/%Y %H:%M", time.localtime(clash["start"])) +
+                                f" ({clash['dist_m'] / 1000:.1f} km) already uploaded; delete that one first to use this file instead")
     if old:
         ride_forget(old)
+        if old["id"] != r["id"]:
+            ride_remove_files(old["id"])
     det = r.pop("_details")
     try:
         os.makedirs(RIDE_DIR, exist_ok=True)
@@ -1941,7 +1963,7 @@ def add_ride(raw, t):
     r["replaced"] = bool(old)
     r["up"] = int(t)
     r.update({k: old[k] for k in ("effort", "note") if old and k in old})      # the owner's words outlive a new upload
-    rides[:] = sorted([x for x in rides if x["id"] != r["id"]] + [r], key=lambda x: x["start"])
+    rides[:] = sorted([x for x in rides if x["id"] != r["id"] and x is not old] + [r], key=lambda x: x["start"])
     write_json("rides.json", rides)
     r["bank"] = ride_bank(r, old, t)
     scan_walk(t)
@@ -3420,7 +3442,7 @@ class H(BaseHTTPRequestHandler):
                     return self.reply(413, {"error": "file over 4 MB"})
                 with lock:
                     try:
-                        r = add_ride(raw, time.time())
+                        r = add_ride(raw, time.time(), (q.get("for") or [None])[0])
                     except ridelib.RideError as e:
                         return self.reply(400, {"error": str(e)})
                 return self.reply(200, {k: v for k, v in r.items() if k not in ("mins", "detail")})

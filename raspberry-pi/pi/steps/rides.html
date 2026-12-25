@@ -211,11 +211,24 @@ function drawDetail(r) {
   };
   const acts = document.createElement('div'); acts.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
   const dl = document.createElement('button');
-  dl.textContent = r.file ? 'Download .' + r.file : 'No file kept';
-  dl.disabled = !r.file;
-  dl.title = r.file ? 'The file as you uploaded it' : 'Uploaded before files were kept. Upload it again to be able to download it.';
+  dl.textContent = 'Download .' + r.file; dl.title = 'The file as you uploaded it'; if (!r.file) dl.className = 'hidden';
   dl.onclick = () => { location.href = '/api/ride/file?id=' + r.id + (token ? '&t=' + encodeURIComponent(token) : ''); };
-  acts.append(dl, del); title.append(h, acts); box.appendChild(title);
+  // another file for this same ride: it takes the ride's place, so nothing counts twice
+  const up = document.createElement('label'); up.className = 'btn upl' + (r.file ? '' : ' primary'); up.title = 'The new file takes this ride’s place. Effort and note stay.';
+  const ut = document.createElement('span'); ut.textContent = r.file ? 'Replace file' : 'Add its file';
+  const ui = document.createElement('input'); ui.type = 'file'; ui.accept = '.fit,.tcx,.gpx'; up.append(ut, ui);
+  const um = document.createElement('div'); um.className = 'hint'; um.setAttribute('role', 'status');
+  if (!r.file) um.textContent = 'Uploaded before files were kept. Add its file to download it and to make the map: it replaces this ride and does not count twice.';
+  ui.onchange = async () => {
+    if (!ui.files.length) return;
+    um.style.color = ''; um.textContent = 'Uploading ' + ui.files[0].name + '…';
+    try {
+      const j = await api('/api/ride?for=' + r.id, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: ui.files[0] });
+      sel = j.id; await load();
+      const m = $('upMsg'); m.className = 'hint'; m.textContent = 'Ride replaced: ' + r.steps.toLocaleString() + ' → ' + j.steps.toLocaleString() + ' steps.';
+    } catch (e) { um.style.color = 'var(--bad)'; um.textContent = 'Not replaced: ' + e.message; ui.value = ''; }
+  };
+  acts.append(dl, up, del); title.append(h, acts); box.append(title, um);
   const st = document.createElement('div'); st.className = 'stats';
   const mv = r.moving_s / 60;
   [['Distance', km(r.dist_m) + ' km'], ['Moving', Math.round(mv) + ' min'], ['Average speed', (r.dist_m / 1000 / (mv / 60 || 1)).toFixed(1) + ' km/h'],
@@ -472,7 +485,7 @@ function drawMap(r) {
   const box = $('map'); box.textContent = ''; box.classList.remove('hidden');
   const h = document.createElement('b'); h.style.fontSize = '17px'; h.textContent = 'Map'; box.appendChild(h);
   const hint = document.createElement('p'); hint.className = 'hint'; box.appendChild(hint);
-  if (!r.file) { hint.textContent = 'The map needs the ride’s file, and this one was uploaded before files were kept. Upload it again to get its map.'; return; }
+  if (!r.file) { hint.textContent = 'The map needs the ride’s file, and this one was uploaded before files were kept. Press “Add its file” above to get its map.'; return; }
   hint.textContent = 'A picture of your route to download, like Strava’s: on the city map, a plain colour, your photo, or nothing. The map comes from OpenFreeMap, which learns the area you look at, not your route.';
   const go = document.createElement('button'); go.className = 'btn primary'; go.textContent = 'Make a picture'; box.appendChild(go);
   go.onclick = async () => {
