@@ -345,9 +345,10 @@ const MAP_INFO = {
   temp: ['Temperature', (r, sm) => sm.tmp_max != null ? [String(sm.tmp_max), '°C'] : null], steps: ['Steps', r => [r.steps.toLocaleString('pt-BR'), '']], effort: ['Effort', r => r.effort ? [r.effort + '/10', ''] : null] };
 const MAP_SHAPES = { post: ['Post 4:5', 540, 675], square: ['Square', 540, 540], story: ['Story 9:16', 540, 960], wide: ['Wide 16:9', 860, 484] };
 const RAMP = ['#2b83ba', '#4db6ac', '#fdd835', '#fb8c00', '#d32f2f'];
-const mapOpt = { style: 'positron', shape: 'post', color: 'solid', layout: 'bar', info: ['dist', 'time', 'speed'], title: 'Ride', date: true, trimStart: 200, trimEnd: 200,
+const mapOpt = { style: 'positron', shape: 'post', color: 'solid', layout: 'bar', info: ['dist', 'time', 'speed'], title: 'Ride', date: true, trimStart: 400, trimEnd: 400, v: 2,
   over: false, bg: 'auto', bgColor: '', bgAlpha: 60, ink: 'auto' };     // the info: over the route's space or beside it, and what is behind it ('' = the style's colour)
-try { const o = JSON.parse(localStorage.getItem('rideMap') || '{}'); for (const k in mapOpt) if (typeof o[k] === typeof mapOpt[k]) mapOpt[k] = o[k]; if (o.trim === false && o.trimStart == null) mapOpt.trimStart = mapOpt.trimEnd = 0; } catch (e) {}   // the last choices, kept in this browser
+try { const o = JSON.parse(localStorage.getItem('rideMap') || '{}'); if (!o.v) for (const k of ['trimStart', 'trimEnd']) if (o[k] === 200) delete o[k];   // v 1 saved its default of 200 m: take the new one
+  for (const k in mapOpt) if (typeof o[k] === typeof mapOpt[k]) mapOpt[k] = o[k]; if (o.trim === false && !o.v) mapOpt.trimStart = mapOpt.trimEnd = 0; } catch (e) {}   // the last choices, kept in this browser
 if (!MAP_STYLES[mapOpt.style] || mapOpt.style === 'photo') mapOpt.style = 'positron';
 if (!MAP_SHAPES[mapOpt.shape]) mapOpt.shape = 'post';
 if (!Array.isArray(mapOpt.info)) mapOpt.info = ['dist', 'time', 'speed'];

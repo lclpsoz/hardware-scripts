@@ -82,7 +82,7 @@ The uploaded file is kept as it came in `data/rides/<id>.<fit|tcx|gpx>`, and the
 - **Shape:** 4:5, square, 9:16, 16:9. **Line:** one colour, or coloured by speed or heart rate with a small scale.
 - **Info:** any of date, distance, moving time, average and max speed, climb, average and max heart rate, calories, total time, temperature, steps and effort, plus a title; as a bar at the bottom, big on top, a column at the side, or none.
 - **Info place and background:** in its own space, or over the map so the route uses the whole picture. Behind it: automatic, none, a fade or a rounded box, in any colour and opacity; text automatic, white or black.
-- **Hide at the start / at the end:** metres to leave out, each on its own (200 by default, 0 hides nothing), so a shared picture does not show where you live. Measured in a straight line from the first and the last point.
+- **Hide at the start / at the end:** metres to leave out, each on its own (400 by default, 0 hides nothing), so a shared picture does not show where you live. Measured in a straight line from the first and the last point.
 
 It needs the ride's kept file, and one with positions. `GET /api/ride/track?id=` reads the positions from that file each time; they are stored nowhere else. The picture is made in the browser with [MapLibre](https://maplibre.org/) (loaded from jsDelivr with a pinned hash) and [OpenFreeMap](https://openfreemap.org/) (free, no key, OpenStreetMap data). Nothing is loaded from them until the button is pressed; then they see your address and, for the map backgrounds, which area is asked for, not the route. The credit line in the corner is required by the map data's licence. Test: `test_ride_track.py`.
 
